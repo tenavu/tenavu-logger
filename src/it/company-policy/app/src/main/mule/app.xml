@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <configuration-properties file="app.properties" doc:name="Application properties"/>
+
+  <flow name="first-flow">
+    <tenavu-logger:log-to-target message="first" target="first" doc:name="Log with hash"
+      content="#[{customerReference: 'synthetic-reference', loyaltyId: 'synthetic-loyalty', orderId: 'A-1'}]"/>
+    <tenavu-logger:log-to-target message="second" target="second" doc:name="Log with hash again"
+      content="#[{loyaltyId: 'synthetic-loyalty'}]"/>
+    <flow-ref name="other-flow" doc:name="Log from another flow"/>
+    <tenavu-logger:log-to-target level="DEBUG" message="payload" target="diagnostic" doc:name="Log a payload the environment does not enable"
+      payload="#[{orderId: 'A-1'}]"/>
+  </flow>
+
+  <sub-flow name="other-flow">
+    <tenavu-logger:log-to-target message="third" target="third" doc:name="Log with hash a third time"
+      content="#[{loyaltyId: 'synthetic-loyalty'}]"/>
+    <tenavu-logger:log message="fourth" content="#[{loyaltyId: 'synthetic-loyalty'}]" doc:name="Log with hash a fourth time"/>
+  </sub-flow>
+</mule>

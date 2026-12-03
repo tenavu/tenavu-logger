@@ -1,0 +1,32 @@
+name: CI
+
+# The checks of this repository (AGENTS.md, Test). No secret: a pull request from a fork runs the
+# same.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    uses: tenavu/.github/.github/workflows/mule-extension.yml@369e5942a2db5494c7b98450c8ac5c003446696f # main, 2026-12-03
+    permissions:
+      contents: read
+    with:
+      check-contract-files: true
+
+  openspec:
+    uses: tenavu/.github/.github/workflows/openspec.yml@369e5942a2db5494c7b98450c8ac5c003446696f # main, 2026-12-03
+    permissions:
+      contents: read
+
+  workflows:
+    uses: tenavu/.github/.github/workflows/actionlint.yml@369e5942a2db5494c7b98450c8ac5c003446696f # main, 2026-12-03
+    permissions:
+      contents: read

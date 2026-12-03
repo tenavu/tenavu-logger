@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tenavu:schema:pack:1.0",
+  "title": "tenavu pack",
+  "description": "A pack of the tenavu contract 1.0: declarative, no code. Field-name synonyms per class and, in a pack that ships with tenavu only, value detectors (a regular expression plus, optionally, one of the core's generic checksums). A name with a hyphen is a company pack: names only, no detectors. uk is the first shipped pack. Draft, 2026-12-02.",
+  "type": "object",
+  "required": [
+    "tenavu_pack",
+    "name"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "tenavu_pack": {
+      "description": "Version of the pack format.",
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "description": {
+      "type": "string"
+    },
+    "names": {
+      "description": "Field names (normalised as in the policy) that belong to each class.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "secret": {
+          "$ref": "#/$defs/names"
+        },
+        "pci": {
+          "$ref": "#/$defs/names"
+        },
+        "personal": {
+          "$ref": "#/$defs/names"
+        }
+      }
+    },
+    "detectors": {
+      "description": "Shipped packs only.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "class",
+          "regex"
+        ],
+        "properties": {
+          "id": {
+            "description": "Unique across packs: <pack>_<thing>.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "class": {
+            "enum": [
+              "secret",
+              "pci",
+              "personal"
+            ]
+          },
+          "regex": {
+            "description": "Java regular expression; the match is replaced, not the whole string.",
+            "type": "string",
+            "minLength": 1
+          },
+          "checksum": {
+            "description": "A core checksum, defined in docs/contract.md: luhn and mod11 run on the digits of the match, mod97 is the IBAN check on the whole match. A match that fails it is left alone.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "algorithm"
+            ],
+            "properties": {
+              "algorithm": {
+                "enum": [
+                  "luhn",
+                  "mod97",
+                  "mod11"
+                ]
+              },
+              "weights": {
+                "description": "For mod11: the weight of each digit before the check digit.",
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "minItems": 1
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "algorithm": {
+                      "const": "mod11"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "weights"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "algorithm": {
+                      "enum": [
+                        "luhn",
+                        "mod97"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "required": [
+                      "weights"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "description": "A company pack (its name has a hyphen) lists field names only.",
+      "if": {
+        "properties": {
+          "name": {
+            "pattern": "-"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "then": {
+        "properties": {
+          "detectors": false
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "names": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    }
+  }
+}

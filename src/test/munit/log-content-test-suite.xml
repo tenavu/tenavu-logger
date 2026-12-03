@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  "content" and "payload" as a Mule application hands them over: the media type decides how a
+  value is read, and a stream is left as the next processor needs it. Only a runtime shows what
+  class and media type reach the operation.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:file="http://www.mulesoft.org/schema/mule/file"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="log-content-test-suite.xml"/>
+
+  <file:config name="content-files" doc:name="Test files"/>
+
+  <sub-flow name="read-non-repeatable">
+    <file:read config-ref="content-files" path='#[p("tenavu.test.data") ++ "/order.json"]' outputMimeType="application/json" doc:name="Read a non-repeatable stream">
+      <non-repeatable-stream/>
+    </file:read>
+  </sub-flow>
+
+  <munit:test name="json-and-java-values" description="JSON and Java values">
+    <munit:execution>
+      <set-variable variableName="text" mimeType="application/json" doc:name="A JSON string"
+        value='{"user": "u-1", "password": "synthetic-password"}'/>
+      <tenavu-logger:log-to-target message="json" target="fromJson" doc:name="Log JSON"
+        content='#[output application/json --- {user: "u-1", password: "synthetic-password"}]'/>
+      <tenavu-logger:log-to-target message="text" target="fromText" content="#[vars.text]" doc:name="Log a JSON string"/>
+      <tenavu-logger:log-to-target message="java" target="fromJava" doc:name="Log a Java value"
+        content='#[{user: "u-1", password: "synthetic-password"}]'/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.fromJson.'tenavu.content' == {user: 'u-1'}]"
+        is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that expression="#[vars.fromText.'tenavu.content' == {user: 'u-1'}]"
+        is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that expression="#[vars.fromJava.'tenavu.content' == {user: 'u-1'}]"
+        is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="xml-content" description="XML content">
+    <munit:execution>
+      <set-variable variableName="textXml" mimeType="text/xml" doc:name="A text/xml value"
+        value="&lt;user&gt;&lt;password&gt;synthetic-password&lt;/password&gt;&lt;/user&gt;"/>
+      <tenavu-logger:log-to-target message="text-xml" target="first" content="#[vars.textXml]" doc:name="Log text/xml"/>
+      <tenavu-logger:log-to-target message="application-xml" target="second" doc:name="Log application/xml"
+        content='#[output application/xml --- {user: {password: "synthetic-password"}}]'/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.first.'tenavu.content']" is="#[MunitTools::equalTo('[REDACTED]')]"/>
+      <munit-tools:assert-that expression="#[vars.second.'tenavu.content']" is="#[MunitTools::equalTo('[REDACTED]')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="unaccepted-java-value" description="Unaccepted Java value">
+    <munit:execution>
+      <tenavu-logger:log-to-target message="date" target="event" content='#[{when: |2026-01-02|, keep: "yes"}]' doc:name="Log a date"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.event.'tenavu.content' == {when: '[REDACTED]', keep: 'yes'}]"
+        is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="no-content" description="No content">
+    <munit:execution>
+      <set-payload value='#[output application/json --- {name: "synthetic"}]' doc:name="Set a payload with data"/>
+      <tenavu-logger:log-to-target level="DEBUG" message="no content" target="event" doc:name="Log without content"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that
+        expression="#[keysOf(vars.event) map ($ as String) filter ($ == 'tenavu.content' or $ == 'tenavu.payload')]"
+        is="#[MunitTools::equalTo([])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="enabled-at-debug" description="Enabled at DEBUG">
+    <munit:execution>
+      <set-payload value='#[output application/json --- {orderId: "A-1", password: "synthetic-password"}]' doc:name="Set a payload"/>
+      <tenavu-logger:log-to-target level="DEBUG" message="payload" target="event" payload="#[payload]" doc:name="Log the payload at DEBUG"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.event.'tenavu.payload' == {orderId: 'A-1'}]"
+        is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that expression="#[vars.event.'tenavu.masked_fields' contains 'payload.password']"
+        is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that expression="#[payload.password]" is="#[MunitTools::equalTo('synthetic-password')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="info-has-no-payload" description="INFO or not enabled: INFO (the absent property is in src/it/company-policy)">
+    <munit:execution>
+      <flow-ref name="read-non-repeatable" doc:name="A payload that can be read once"/>
+      <tenavu-logger:log-to-target level="INFO" message="info" target="event" payload="#[payload]" doc:name="Log the payload at INFO"/>
+      <set-variable variableName="after" value="#[payload.orderId]" doc:name="Read the whole payload"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[keysOf(vars.event) map ($ as String) contains 'tenavu.payload']"
+        is="#[MunitTools::equalTo(false)]"/>
+      <munit-tools:assert-that expression="#[vars.after]" is="#[MunitTools::equalTo('A-1')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="non-repeatable-stream" description="Non-repeatable stream">
+    <munit:execution>
+      <flow-ref name="read-non-repeatable" doc:name="A payload that can be read once"/>
+      <tenavu-logger:log-to-target message="stream" target="event" content="#[payload]" doc:name="Log the stream as content"/>
+      <set-variable variableName="after" value="#[payload.orderId ++ ' ' ++ payload.customer.email ++ ' ' ++ payload.password]"
+        doc:name="Read the whole payload"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.event.'tenavu.content']" is="#[MunitTools::equalTo('[REDACTED]')]"/>
+      <munit-tools:assert-that expression="#[vars.after]"
+        is="#[MunitTools::equalTo('A-1 synthetic.person@example.com synthetic-password')]"/>
+      <munit-tools:assert-that expression='#[readUrl("file://" ++ p("tenavu.warnings"), "text/plain")]'
+        is='#[MunitTools::containsString("content is a stream that is not repeatable")]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="repeatable-stream-content" description="JSON and Java values: a repeatable stream is read and stays readable">
+    <munit:execution>
+      <file:read config-ref="content-files" path='#[p("tenavu.test.data") ++ "/order.json"]' outputMimeType="application/json" doc:name="Read a repeatable stream"/>
+      <tenavu-logger:log-to-target message="stream" target="event" content="#[payload]" doc:name="Log the stream as content"/>
+      <set-variable variableName="after" value="#[payload.password]" doc:name="Read the payload again"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.event.'tenavu.content' == {orderId: 'A-1', customer: {email: '[REDACTED]'}}]"
+        is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that expression="#[vars.after]" is="#[MunitTools::equalTo('synthetic-password')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="string-expression" description="JSON and Java values: a plain string from an expression is a Java value">
+    <munit:execution>
+      <tenavu-logger:log-to-target message="expression" target="expression" content='#["a computed note"]' doc:name="Log a string"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.expression.'tenavu.content']" is="#[MunitTools::equalTo('a computed note')]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The hash key in app.properties is a synthetic test value. -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <configuration-properties file="app.properties" doc:name="Application properties"/>
+
+  <flow name="log-flow">
+    <tenavu-logger:log-to-target level="DEBUG" message="hash" target="event" doc:name="Log with hash"
+      content="#[{loyaltyId: 'synthetic-loyalty'}]" payload="#[{orderId: 'A-1'}]"/>
+  </flow>
+</mule>

@@ -1,0 +1,165 @@
+/*
+ * The public names, read from the XML schema of the built extension. Why: they are what
+ * applications write, and a published name cannot be taken back. The schema is derived from
+ * the extension model of the build, as the runtime derives it.
+ */
+package com.tenavu.logger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.io.IOException;
+import java.io.StringReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mule.runtime.api.dsl.DslResolvingContext;
+import org.mule.runtime.api.meta.model.ExtensionModel;
+import org.mule.runtime.extension.api.persistence.ExtensionModelJsonSerializer;
+import org.mule.runtime.module.extension.internal.capability.xml.schema.DefaultExtensionSchemaGenerator;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
+
+class SchemaIT {
+
+  private static final String NAMESPACE = "http://tenavu.com/schema/mule/tenavu-logger";
+  private static final List<String> PARAMETERS = List.of("level", "message", "eventName", "tracePoint",
+      "processStage", "outcome", "content", "payload", "attributes");
+
+  @Test
+  @DisplayName("Names in the schema")
+  void namesInTheSchema() throws Exception {
+    Document schema = schema();
+    Element root = schema.getDocumentElement();
+    assertEquals(NAMESPACE, root.getAttribute("targetNamespace"));
+    assertEquals("Tenavu Logger", model().getName());
+    assertEquals("tenavu-logger", model().getXmlDslModel().getPrefix());
+
+    // The elements an application can write. The two operations, and "config": the Java SDK
+    // adds it to every extension that declares no configuration of its own. No operation
+    // refers to it, and the only thing it takes is its name: a parameter added there fails.
+    Map<String, String> topLevel = new LinkedHashMap<>();
+    List<String> others = new ArrayList<>();
+    for (Element element : children(root, "element")) {
+      if (element.getAttribute("substitutionGroup").endsWith(":abstract-operator")) {
+        topLevel.put(element.getAttribute("name"), localName(element.getAttribute("type")));
+      } else {
+        others.add(element.getAttribute("name"));
+        assertEquals(Set.of("name"), parameters(element).keySet());
+      }
+    }
+    assertEquals(Set.of("log", "log-to-target", "log-request"), topLevel.keySet(), topLevel.toString());
+    assertEquals(List.of("config"), others);
+
+    String scope = topLevel.remove("log-request");
+    Map<String, Boolean> scopeParameters = parameters(complexType(root, scope));
+    assertEquals(Set.of("level", "message", "eventName", "processStage", "attributes", "target", "targetValue"),
+        scopeParameters.keySet());
+    assertEquals(List.of(), scopeParameters.entrySet().stream().filter(Map.Entry::getValue).toList());
+
+    for (Map.Entry<String, String> operation : topLevel.entrySet()) {
+      Element type = complexType(root, operation.getValue());
+      Map<String, Boolean> parameters = parameters(type);
+      List<String> expected = new ArrayList<>(PARAMETERS);
+      if (operation.getKey().equals("log-to-target")) {
+        expected.add("target");
+        expected.add("targetValue");
+      }
+      assertEquals(Set.copyOf(expected), parameters.keySet(), operation.getKey());
+      assertEquals(List.of("message"),
+          parameters.entrySet().stream().filter(Map.Entry::getValue).map(Map.Entry::getKey).toList(),
+          operation.getKey());
+    }
+  }
+
+  private static ExtensionModel model() throws IOException {
+    Path json = Path.of(System.getProperty("tenavu.build.directory"), "temporal-extension-model.json");
+    return new ExtensionModelJsonSerializer().deserialize(Files.readString(json));
+  }
+
+  private static Document schema() throws Exception {
+    ExtensionModel model = model();
+    String xsd = new DefaultExtensionSchemaGenerator().generate(model,
+        DslResolvingContext.getDefault(Set.of(model)));
+    Files.writeString(Path.of(System.getProperty("tenavu.build.directory"), "mule-tenavu-logger.xsd"), xsd);
+    DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+    factory.setNamespaceAware(true);
+    return factory.newDocumentBuilder().parse(new InputSource(new StringReader(xsd)));
+  }
+
+  /**
+   * The parameters of an operation's type with whether each is required: its attributes, and
+   * the child elements a parameter may be written as. Mule's own children are left out.
+   */
+  private static Map<String, Boolean> parameters(Element type) {
+    Map<String, Boolean> parameters = new LinkedHashMap<>();
+    NodeList attributes = type.getElementsByTagNameNS(XMLConstants.W3C_XML_SCHEMA_NS_URI, "attribute");
+    for (int i = 0; i < attributes.getLength(); i++) {
+      Element attribute = (Element) attributes.item(i);
+      // Not those nested inside a child element, such as the key and value of a map entry.
+      if (!attribute.getParentNode().getLocalName().equals("extension")) {
+        continue;
+      }
+      parameters.put(attribute.getAttribute("name"), attribute.getAttribute("use").equals("required"));
+    }
+    NodeList elements = type.getElementsByTagNameNS(XMLConstants.W3C_XML_SCHEMA_NS_URI, "element");
+    for (int i = 0; i < elements.getLength(); i++) {
+      Element element = (Element) elements.item(i);
+      String name = element.getAttribute("name");
+      if (name.isEmpty() || !element.getParentNode().getParentNode().getParentNode().getLocalName().equals("extension")) {
+        continue;
+      }
+      String camel = camelCase(name);
+      parameters.putIfAbsent(camel, !element.getAttribute("minOccurs").equals("0"));
+    }
+    return parameters;
+  }
+
+  private static String camelCase(String name) {
+    StringBuilder out = new StringBuilder();
+    boolean upper = false;
+    for (char c : name.toCharArray()) {
+      if (c == '-') {
+        upper = true;
+      } else {
+        out.append(upper ? Character.toUpperCase(c) : c);
+        upper = false;
+      }
+    }
+    return out.toString();
+  }
+
+  private static List<Element> children(Element parent, String localName) {
+    List<Element> children = new ArrayList<>();
+    for (var node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
+      if (node instanceof Element element && localName.equals(element.getLocalName())) {
+        children.add(element);
+      }
+    }
+    return children;
+  }
+
+  private static Element complexType(Element root, String name) {
+    return children(root, "complexType").stream()
+        .filter(type -> type.getAttribute("name").equals(name))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("no type " + name));
+  }
+
+  private static String localName(String qualified) {
+    assertFalse(qualified.isEmpty());
+    return qualified.substring(qualified.indexOf(':') + 1);
+  }
+}

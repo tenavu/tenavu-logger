@@ -1,0 +1,44 @@
+# tenavu-logger: project context
+
+A Mule 4 extension that writes structured log events following the tenavu
+common contract. Mule developers add it to an application as a Maven dependency.
+
+## Technology
+
+Stack: Mule 4, Mule SDK for Java, Java 17, Maven, MUnit, GitHub Actions
+Standards: none
+Delivery: B package (Maven Central, `com.tenavu`)
+Model: 2 release PR
+Integration branch: `main`
+Data: none
+Spec: OpenSpec, see openspec/
+Tracker: Linear brunosouzas, team SW, label mulesoft
+Approver: brunosouzas
+Docs: README.md, docs/, AGENTS.md; external: brain vault 10-personal/projects/mulesoft/tenavu/
+Article: none
+
+- Build: `mvn clean verify` (Java 17, Maven 3.9)
+- Test: `mvn clean verify` and `openspec validate --all --strict`; after moving the contract pin,
+  `scripts/contract-files.sh check <tenavu-contract checkout>`
+- CI (`.github/workflows/ci.yml`, reusable workflows of `tenavu/.github`): the build, the contract
+  copies, `openspec validate` and `actionlint`, on every pull request, with no secret
+- Required checks on `main`: `build / verify`, `openspec / validate`, `workflows / lint`. Renaming a
+  job changes the ruleset
+- Run locally: not applicable
+- Deliver and verify: not applicable until the release workflow exists
+
+## Rules for this repository
+
+- The behaviour shared by the family is owned by `tenavu/tenavu-contract`. A spec here
+  references it by section and never restates it; a gap in the contract is changed
+  there first, in its own pull request.
+- The conformance vectors of `tenavu-contract` run in this repository's tests, from a
+  pinned commit.
+- Open source only: the build and every test run on Mule CE from public repositories, with no
+  credential, licence or enterprise artifact. What only an enterprise runtime or module could show is
+  listed in the README as not verified. `.mvn/settings.xml` stays without servers, and a settings file
+  passed on the command line has no server either.
+- No `parent` POM shared with the other connectors; repeated CI and release steps are
+  reusable workflows in `tenavu/.github`.
+- Public names (XML prefix, operations, Java packages, event fields) are settled in
+  OpenSpec before the first publication: Maven Central releases cannot be removed.

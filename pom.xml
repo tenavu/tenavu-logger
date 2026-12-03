@@ -1,0 +1,356 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The one module of tenavu-logger: a Mule extension built with the Java SDK, minimum runtime 4.9.
+  No parent POM shared with the family (AGENTS.md), so what the Mule extensions parent would
+  give is set here. Public repositories only: Maven Central and MuleSoft's releases.
+
+  mvn clean verify runs, in this order: JUnit (surefire), the MUnit suites of src/test/munit,
+  the checks of the generated schema and of the written lines (failsafe) and the applications
+  of src/it against the installed connector (invoker).
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.tenavu</groupId>
+  <artifactId>tenavu-logger-connector</artifactId>
+  <version>1.0.0-SNAPSHOT</version>
+  <packaging>mule-extension</packaging>
+
+  <name>tenavu logger connector</name>
+  <description>Structured logging for Mule 4, part of the tenavu family</description>
+  <url>https://github.com/tenavu/tenavu-logger</url>
+
+  <licenses>
+    <license>
+      <name>Apache-2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+    </license>
+  </licenses>
+
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- The minimum runtime, and the one MUnit and the invoker applications run on. -->
+    <mule.version>4.9.0</mule.version>
+    <mule-api.version>1.9.0</mule-api.version>
+    <mule-sdk-api.version>0.11.0</mule-sdk-api.version>
+    <mule-extensions-maven-plugin.version>1.9.0</mule-extensions-maven-plugin.version>
+    <mule-extension-ast-loader.version>1.8.0</mule-extension-ast-loader.version>
+    <!-- MUnit 3.7.1 does not run on CE 4.9.0; 3.4.0 does (measured, 2026-12-03). -->
+    <munit.version>3.4.0</munit.version>
+    <munit-extensions-maven-plugin.version>1.7.3</munit-extensions-maven-plugin.version>
+    <!-- 1.5.6 declares Java 25, which CE 4.9.0 cannot read. -->
+    <mule-file-connector.version>1.5.3</mule-file-connector.version>
+    <mule-http-connector.version>1.10.3</mule-http-connector.version>
+    <snakeyaml-engine.version>3.2</snakeyaml-engine.version>
+    <jackson-core.version>2.22.1</jackson-core.version>
+    <slf4j.version>2.0.17</slf4j.version>
+    <junit.version>5.14.5</junit.version>
+    <json-schema-validator.version>1.5.9</json-schema-validator.version>
+    <!-- What the MUnit suites write; EmittedLineIT reads the events. -->
+    <tenavu.logger.lines>${project.build.directory}/tenavu-logger-lines.log</tenavu.logger.lines>
+    <tenavu.warnings>${project.build.directory}/tenavu-warnings.log</tenavu.warnings>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.mule.runtime</groupId>
+      <artifactId>mule-api</artifactId>
+      <version>${mule-api.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.mule.runtime</groupId>
+      <artifactId>mule-extensions-api</artifactId>
+      <version>${mule-api.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.mule.sdk</groupId>
+      <artifactId>mule-sdk-api</artifactId>
+      <version>${mule-sdk-api.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <!-- Internal API, for MuleContext.getExecutionClassLoader() only (ADR 1). -->
+    <dependency>
+      <groupId>org.mule.runtime</groupId>
+      <artifactId>mule-core</artifactId>
+      <version>${mule.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+      <version>${slf4j.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.snakeyaml</groupId>
+      <artifactId>snakeyaml-engine</artifactId>
+      <version>${snakeyaml-engine.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-core</artifactId>
+      <version>${jackson-core.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.networknt</groupId>
+      <artifactId>json-schema-validator</artifactId>
+      <version>${json-schema-validator.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <!-- For SchemaIT only: the schema the runtime derives from the built extension model. -->
+    <dependency>
+      <groupId>org.mule.runtime</groupId>
+      <artifactId>mule-extensions-api-persistence</artifactId>
+      <version>${mule-api.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.mule.runtime</groupId>
+      <artifactId>mule-module-extensions-spring-support</artifactId>
+      <version>${mule.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <!-- Packaging mule-extension: the plugin jar, its descriptor and its XML schema. -->
+      <plugin>
+        <groupId>org.mule.runtime.plugins</groupId>
+        <artifactId>mule-extensions-maven-plugin</artifactId>
+        <version>${mule-extensions-maven-plugin.version}</version>
+        <extensions>true</extensions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.14.1</version>
+        <configuration>
+          <!-- Parameter names become the XML attribute names. -->
+          <parameters>true</parameters>
+          <!-- The processor writes the descriptor the Mule plugin reads (without it, no build). -->
+          <annotationProcessorPaths>
+            <path>
+              <groupId>org.mule.runtime</groupId>
+              <artifactId>mule-extension-ast-loader</artifactId>
+              <version>${mule-extension-ast-loader.version}</version>
+            </path>
+            <path>
+              <groupId>org.mule.runtime</groupId>
+              <artifactId>mule-module-extensions-spring-support</artifactId>
+              <version>${mule.version}</version>
+            </path>
+          </annotationProcessorPaths>
+          <annotationProcessors>
+            <annotationProcessor>org.mule.runtime.ast.extension.api.loader.ASTExtensionResourcesGeneratorAnnotationProcessor</annotationProcessor>
+          </annotationProcessors>
+          <compilerArgs>
+            <arg>-Xlint:all,-processing</arg>
+            <arg>-Aextension.version=${project.version}</arg>
+            <arg>-Aextension.resources=${project.basedir}/src/main/resources</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.4.1</version>
+        <configuration>
+          <archive>
+            <manifestEntries>
+              <Target-Java-Release-Version>${maven.compiler.release}</Target-Java-Release-Version>
+            </manifestEntries>
+          </archive>
+        </configuration>
+      </plugin>
+      <!--
+        The suites append to these files; without deleting them first, a build without "clean"
+        would let EmittedLineIT pass on the lines of an earlier run.
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-clean-plugin</artifactId>
+        <version>3.4.1</version>
+        <executions>
+          <execution>
+            <id>delete-previous-lines</id>
+            <phase>process-test-resources</phase>
+            <goals>
+              <goal>clean</goal>
+            </goals>
+            <configuration>
+              <excludeDefaultDirectories>true</excludeDefaultDirectories>
+              <filesets>
+                <fileset>
+                  <directory>${project.build.directory}</directory>
+                  <includes>
+                    <include>tenavu-logger-lines.log</include>
+                    <include>tenavu-warnings.log</include>
+                  </includes>
+                </fileset>
+              </filesets>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- Without this copy the build is green and runs no suite at all (measured). -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <version>3.3.1</version>
+        <executions>
+          <execution>
+            <id>copy-munit-suites</id>
+            <phase>process-test-resources</phase>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${project.build.directory}/test-mule/munit</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>src/test/munit</directory>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.5.4</version>
+        <configuration>
+          <failIfNoTests>true</failIfNoTests>
+          <systemPropertyVariables>
+            <!-- mule-core can bring another SLF4J provider; the tests capture the log. -->
+            <slf4j.provider>com.tenavu.logger.policy.CapturingLogs</slf4j.provider>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>com.mulesoft.munit</groupId>
+        <artifactId>munit-extensions-maven-plugin</artifactId>
+        <version>${munit-extensions-maven-plugin.version}</version>
+        <!-- The goal is bound by the mule-extension packaging; this only configures it. -->
+        <configuration>
+          <!-- A free port for the HTTP suite. -->
+          <dynamicPorts>
+            <dynamicPort>tenavu.test.port</dynamicPort>
+          </dynamicPorts>
+          <systemPropertyVariables>
+            <tenavu.logger.lines>${tenavu.logger.lines}</tenavu.logger.lines>
+            <tenavu.warnings>${tenavu.warnings}</tenavu.warnings>
+            <tenavu.test.data>${project.basedir}/src/test/resources/data</tenavu.test.data>
+            <tenavu.environment.name>test</tenavu.environment.name>
+            <tenavu.service.version>9.8.7</tenavu.service.version>
+            <tenavu.payload.enabled>true</tenavu.payload.enabled>
+          </systemPropertyVariables>
+        </configuration>
+        <dependencies>
+          <dependency>
+            <groupId>com.mulesoft.munit</groupId>
+            <artifactId>munit-runner</artifactId>
+            <version>${munit.version}</version>
+            <classifier>mule-plugin</classifier>
+          </dependency>
+          <dependency>
+            <groupId>com.mulesoft.munit</groupId>
+            <artifactId>munit-tools</artifactId>
+            <version>${munit.version}</version>
+            <classifier>mule-plugin</classifier>
+          </dependency>
+          <!-- The source of a non-repeatable stream. -->
+          <dependency>
+            <groupId>org.mule.connectors</groupId>
+            <artifactId>mule-file-connector</artifactId>
+            <version>${mule-file-connector.version}</version>
+            <classifier>mule-plugin</classifier>
+          </dependency>
+          <!-- A real outbound call for the scope: non-blocking, with a streamed body. -->
+          <dependency>
+            <groupId>org.mule.connectors</groupId>
+            <artifactId>mule-http-connector</artifactId>
+            <version>${mule-http-connector.version}</version>
+            <classifier>mule-plugin</classifier>
+          </dependency>
+        </dependencies>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <version>3.5.4</version>
+        <executions>
+          <execution>
+            <goals>
+              <goal>integration-test</goal>
+              <goal>verify</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <failIfNoTests>true</failIfNoTests>
+          <systemPropertyVariables>
+            <slf4j.provider>com.tenavu.logger.policy.CapturingLogs</slf4j.provider>
+            <tenavu.logger.lines>${tenavu.logger.lines}</tenavu.logger.lines>
+            <tenavu.build.directory>${project.build.directory}</tenavu.build.directory>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+      <!-- Real applications against the installed connector: what only an application shows. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-invoker-plugin</artifactId>
+        <version>3.9.1</version>
+        <configuration>
+          <projectsDirectory>src/it</projectsDirectory>
+          <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
+          <pomIncludes>
+            <pomInclude>*/pom.xml</pomInclude>
+          </pomIncludes>
+          <goals>
+            <goal>test</goal>
+          </goals>
+          <postBuildHookScript>verify</postBuildHookScript>
+          <filterProperties>
+            <mule.version>${mule.version}</mule.version>
+            <munit.version>${munit.version}</munit.version>
+          </filterProperties>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>install</goal>
+              <goal>run</goal>
+              <goal>verify</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+  <repositories>
+    <repository>
+      <id>mulesoft-releases</id>
+      <url>https://repository.mulesoft.org/releases/</url>
+    </repository>
+  </repositories>
+  <pluginRepositories>
+    <pluginRepository>
+      <id>mulesoft-releases</id>
+      <url>https://repository.mulesoft.org/releases/</url>
+    </pluginRepository>
+  </pluginRepositories>
+</project>

@@ -1,0 +1,165 @@
+{
+  "contract": "1.0",
+  "kind": "masking",
+  "description": "Data policy vectors: top-level attributes.",
+  "cases": [
+    {
+      "id": "attributes-service-token-masked",
+      "description": "service.token is not an envelope key and ends in a floor name: it is removed, whatever it holds.",
+      "input": {
+        "attributes": {
+          "service.name": "orders-papi",
+          "service.token": "abc123"
+        }
+      },
+      "expected": {
+        "masked_fields": [
+          "service.token"
+        ],
+        "attributes": {
+          "service.name": "orders-papi"
+        }
+      }
+    },
+    {
+      "id": "attributes-exact-envelope-keys-pass",
+      "description": "The four exact keys pass whole, even when a detector matches their text.",
+      "input": {
+        "attributes": {
+          "severity_text": "INFO",
+          "severity_number": 9,
+          "service.name": "ops@example.com",
+          "service.version": "10.0.0.1"
+        }
+      },
+      "expected": {
+        "masked_fields": [],
+        "attributes": {
+          "severity_text": "INFO",
+          "severity_number": 9,
+          "service.name": "ops@example.com",
+          "service.version": "10.0.0.1"
+        }
+      }
+    },
+    {
+      "id": "attributes-other-service-and-severity-keys-masked",
+      "description": "Any other service. or severity_ key goes through the detectors.",
+      "input": {
+        "attributes": {
+          "service.namespace": "team@example.com",
+          "service.instance.id": "10.0.0.1",
+          "severity_detail.contact": "ops@example.com"
+        }
+      },
+      "expected": {
+        "masked_fields": [
+          "service.namespace",
+          "service.instance.id",
+          "severity_detail.contact"
+        ],
+        "attributes": {
+          "service.namespace": "[REDACTED]",
+          "service.instance.id": "[REDACTED]",
+          "severity_detail.contact": "[REDACTED]"
+        }
+      }
+    },
+    {
+      "id": "attributes-floor-name-last-segment",
+      "description": "A floor name as the whole dotted key or as its last segment removes the attribute, arrays included.",
+      "input": {
+        "attributes": {
+          "db.client_secret": "s",
+          "http.request.header.authorization": [
+            "opaque"
+          ],
+          "http.request.header.x-api-key": "k1",
+          "http.route": "/orders",
+          "private.key": "k2",
+          "api.key": "k3"
+        }
+      },
+      "expected": {
+        "masked_fields": [
+          "db.client_secret",
+          "http.request.header.authorization",
+          "http.request.header.x-api-key",
+          "private.key",
+          "api.key"
+        ],
+        "attributes": {
+          "http.route": "/orders"
+        }
+      }
+    },
+    {
+      "id": "attributes-floor-name-only-last-segment",
+      "description": "A floor name in another segment, or only part of the last one, does not remove the attribute.",
+      "input": {
+        "attributes": {
+          "app.token.type": "refresh",
+          "app.tokenizer": "simple"
+        }
+      },
+      "expected": {
+        "masked_fields": [],
+        "attributes": {
+          "app.token.type": "refresh",
+          "app.tokenizer": "simple"
+        }
+      }
+    },
+    {
+      "id": "attributes-content-key-matched-whole",
+      "description": "Inside content a dotted key is matched whole.",
+      "input": {
+        "content": {
+          "db.password": "p"
+        }
+      },
+      "expected": {
+        "masked_fields": [],
+        "content": {
+          "db.password": "p"
+        }
+      }
+    },
+    {
+      "id": "attributes-floor-detectors",
+      "description": "The floor detectors apply to the value of any other attribute.",
+      "input": {
+        "attributes": {
+          "com.acme.note": "sent Bearer abcdefgh12345678",
+          "com.acme.card": "4111 1111 1111 1111"
+        }
+      },
+      "expected": {
+        "masked_fields": [
+          "com.acme.note",
+          "com.acme.card"
+        ],
+        "attributes": {
+          "com.acme.note": "sent [REDACTED]",
+          "com.acme.card": "************1111"
+        }
+      }
+    },
+    {
+      "id": "attributes-key-with-pan-not-recorded",
+      "description": "A key a floor detector changes is never recorded, even when it ends in a floor name.",
+      "input": {
+        "attributes": {
+          "com.acme.4111111111111111.token": "x",
+          "http.route": "/orders"
+        }
+      },
+      "expected": {
+        "masked_fields": [],
+        "attributes": {
+          "http.route": "/orders"
+        }
+      }
+    }
+  ]
+}

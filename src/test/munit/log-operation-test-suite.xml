@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The operations in a running Mule application: what is written, what is returned and what is
+  left alone. Each test is named after a scenario of the log-operation spec; markers in the
+  message find a test's own lines in the file of tenavu.logger (see log4j2-test.xml).
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:file="http://www.mulesoft.org/schema/mule/file"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="log-operation-test-suite.xml"/>
+
+  <file:config name="files" doc:name="Test files"/>
+
+  <sub-flow name="logging-sub-flow">
+    <tenavu-logger:log message="sub-flow-marker" doc:name="Log in a sub-flow"/>
+  </sub-flow>
+
+  <sub-flow name="remember-lines">
+    <set-variable variableName="lines" doc:name="Read the events written"
+      value='#[(readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter (not isEmpty($))]'/>
+    <set-variable variableName="logged" doc:name="Read everything logged"
+      value='#[readUrl("file://" ++ p("tenavu.warnings"), "text/plain")]'/>
+  </sub-flow>
+
+  <munit:test name="minimal-call" description="Minimal call">
+    <munit:execution>
+      <tenavu-logger:log message="minimal-call-marker" doc:name="Log with a message only"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="remember-lines" doc:name="Read the log"/>
+      <set-variable variableName="mine" doc:name="Find the event"
+        value='#[vars.lines filter ($ contains "minimal-call-marker") map read($, "application/json")]'/>
+      <munit-tools:assert-that expression="#[sizeOf(vars.mine)]" is="#[MunitTools::equalTo(1)]"/>
+      <munit-tools:assert-that expression="#[vars.mine[0].severity_text]" is="#[MunitTools::equalTo('INFO')]"/>
+      <munit-tools:assert-that expression="#[vars.mine[0].severity_number]" is="#[MunitTools::equalTo(9)]"/>
+      <munit-tools:assert-that expression="#[vars.mine[0].body]" is="#[MunitTools::equalTo('minimal-call-marker')]"/>
+      <munit-tools:assert-that expression="#[vars.mine[0].'tenavu.correlation_id']" is="#[MunitTools::equalTo(correlationId)]"/>
+      <munit-tools:assert-that doc:name="No content, payload or trace"
+        expression="#[['tenavu.content', 'tenavu.payload', 'trace_id', 'span_id'] filter (field) -> (keysOf(vars.mine[0]) map ($ as String) contains field)]"
+        is="#[MunitTools::equalTo([])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="sub-flow" description="Sub-flow">
+    <munit:execution>
+      <flow-ref name="logging-sub-flow" doc:name="Run the sub-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="remember-lines" doc:name="Read the log"/>
+      <munit-tools:assert-that
+        expression='#[(vars.lines filter ($ contains "sub-flow-marker") map read($, "application/json"))[0]."tenavu.flow.name"]'
+        is="#[MunitTools::equalTo('logging-sub-flow')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="identity-from-the-application" description="Identity from the application">
+    <munit:execution>
+      <tenavu-logger:log-to-target message="identity" target="event" doc:name="Log and keep the event"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.event.'service.name']" is="#[MunitTools::equalTo(p('app.name'))]"/>
+      <munit-tools:assert-that expression="#[isEmpty(vars.event.'service.name')]" is="#[MunitTools::equalTo(false)]"/>
+      <munit-tools:assert-that expression="#[vars.event.'deployment.environment.name']" is="#[MunitTools::equalTo('test')]"/>
+      <munit-tools:assert-that expression="#[vars.event.'service.version']" is="#[MunitTools::equalTo('9.8.7')]"/>
+      <munit-tools:assert-that expression="#[vars.event.'tenavu.contract.version']" is="#[MunitTools::equalTo('1.0')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="message-untouched" description="Message untouched">
+    <munit:execution>
+      <set-variable variableName="kept" value="as it was" doc:name="Set a variable"/>
+      <file:read config-ref="files" path='#[p("tenavu.test.data") ++ "/order.json"]' outputMimeType="application/json" doc:name="Read a repeatable stream"/>
+      <tenavu-logger:log message="untouched-marker" content="#[payload]" doc:name="Log the payload as content"/>
+      <set-variable variableName="after" value="#[payload.orderId ++ ' ' ++ payload.password]" doc:name="Read the payload again"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.after]" is="#[MunitTools::equalTo('A-1 synthetic-password')]"/>
+      <munit-tools:assert-that expression="#[vars.kept]" is="#[MunitTools::equalTo('as it was')]"/>
+      <munit-tools:assert-that expression="#[attributes.fileName]" is="#[MunitTools::equalTo('order.json')]"/>
+      <flow-ref name="remember-lines" doc:name="Read the log"/>
+      <set-variable variableName="mine" doc:name="Find the event"
+        value='#[(vars.lines filter ($ contains "untouched-marker") map read($, "application/json"))[0]]'/>
+      <munit-tools:assert-that expression="#[vars.mine.'tenavu.content'.orderId]" is="#[MunitTools::equalTo('A-1')]"/>
+      <munit-tools:assert-that expression="#[vars.mine.'tenavu.content'.password]" is="#[MunitTools::nullValue()]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="target" description="Target">
+    <munit:execution>
+      <set-payload value="original" doc:name="Set the payload"/>
+      <tenavu-logger:log-to-target message="target-marker" target="event" doc:name="Log and keep the event"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('original')]"/>
+      <munit-tools:assert-that expression="#[vars.event.^mimeType startsWith 'application/json']" is="#[MunitTools::equalTo(true)]"/>
+      <flow-ref name="remember-lines" doc:name="Read the log"/>
+      <set-variable variableName="written" doc:name="Find the event"
+        value='#[vars.lines filter ($ contains "target-marker")]'/>
+      <munit-tools:assert-that expression="#[sizeOf(vars.written)]" is="#[MunitTools::equalTo(1)]"/>
+      <munit-tools:assert-that expression="#[output application/java --- vars.event == read(vars.written[0], 'application/json')]"
+        is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="no-target" description="No target">
+    <munit:execution>
+      <set-payload value="original" doc:name="Set the payload"/>
+      <tenavu-logger:log-to-target message="no-target" doc:name="Log without a target"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload.body]" is="#[MunitTools::equalTo('no-target')]"/>
+      <munit-tools:assert-that expression="#[payload.severity_text]" is="#[MunitTools::equalTo('INFO')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="level-disabled" description="Level disabled">
+    <munit:execution>
+      <tenavu-logger:log-to-target level="DEBUG" message="level-disabled-marker" target="event" doc:name="Log at a disabled level"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.event.severity_text]" is="#[MunitTools::equalTo('DEBUG')]"/>
+      <munit-tools:assert-that expression="#[vars.event.body]" is="#[MunitTools::equalTo('level-disabled-marker')]"/>
+      <flow-ref name="remember-lines" doc:name="Read the log"/>
+      <munit-tools:assert-that expression='#[sizeOf(vars.lines filter ($ contains "level-disabled-marker"))]'
+        is="#[MunitTools::equalTo(0)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="nothing-read-when-disabled" description="Nothing read when disabled">
+    <munit:execution>
+      <flow-ref name="remember-lines" doc:name="Read the log before"/>
+      <set-variable variableName="before" doc:name="Count the lines and warnings before"
+        value='#[{lines: sizeOf(vars.lines), warnings: sizeOf(vars.logged scan /com\.tenavu\.log/)}]'/>
+      <file:read config-ref="files" path='#[p("tenavu.test.data") ++ "/order.json"]' outputMimeType="application/json" doc:name="Read a non-repeatable stream">
+        <non-repeatable-stream/>
+      </file:read>
+      <tenavu-logger:log level="DEBUG" message="disabled-marker" content="#[payload]" doc:name="Log at a disabled level"/>
+      <set-variable variableName="after" value="#[payload.orderId]" doc:name="Read the whole payload"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.after]" is="#[MunitTools::equalTo('A-1')]"/>
+      <flow-ref name="remember-lines" doc:name="Read the log after"/>
+      <munit-tools:assert-that expression="#[sizeOf(vars.lines)]" is="#[MunitTools::equalTo(vars.before.lines)]"/>
+      <munit-tools:assert-that expression="#[sizeOf(vars.logged scan /com\.tenavu\.log/)]"
+        is="#[MunitTools::equalTo(vars.before.warnings)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="application-log-configuration" description="Application log configuration">
+    <munit:execution>
+      <tenavu-logger:log level="INFO" message="routed-info-marker" doc:name="Log at INFO"/>
+      <tenavu-logger:log level="DEBUG" message="routed-debug-marker" doc:name="Log at DEBUG"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="remember-lines" doc:name="Read the log"/>
+      <munit-tools:assert-that expression='#[sizeOf(vars.lines filter ($ contains "routed-info-marker"))]'
+        is="#[MunitTools::equalTo(1)]"/>
+      <munit-tools:assert-that expression='#[sizeOf(vars.lines filter ($ contains "routed-debug-marker"))]'
+        is="#[MunitTools::equalTo(0)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="line-breaks" description="Line breaks">
+    <munit:execution>
+      <tenavu-logger:log level="WARN" message='#["breaks-marker\nsecond line\r\nthird {} line é"]' doc:name="Log line breaks"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="remember-lines" doc:name="Read the log"/>
+      <set-variable variableName="mine" doc:name="Find the event"
+        value='#[vars.lines filter ($ contains "breaks-marker")]'/>
+      <munit-tools:assert-that expression="#[sizeOf(vars.mine)]" is="#[MunitTools::equalTo(1)]"/>
+      <munit-tools:assert-that expression="#[read(vars.mine[0], 'application/json').body]"
+        is='#[MunitTools::equalTo("breaks-marker\nsecond line\r\nthird {} line é")]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="null-and-empty-message" description="Empty message, in the runtime: null and empty give an empty body">
+    <munit:execution>
+      <tenavu-logger:log-to-target message="#[null]" target="fromNull" doc:name="Log a null message"/>
+      <tenavu-logger:log-to-target message='#[""]' target="fromEmpty" doc:name="Log an empty message"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.fromNull.body]" is='#[MunitTools::equalTo("")]'/>
+      <munit-tools:assert-that expression="#[vars.fromEmpty.body]" is='#[MunitTools::equalTo("")]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="attributes-from-expressions" description="Semantic convention attributes, as Mule hands the map over">
+    <munit:execution>
+      <tenavu-logger:log-to-target message="attributes" target="event" doc:name="Log attributes"
+        attributes="#[{'http.request.method': 'GET', 'http.response.status_code': 200, 'com.acme.order_id': 'A-1', 'com.acme.ratio': 1.5, 'com.acme.tags': ['a', 'b'], 'com.acme.none': null}]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.event.'http.request.method']" is="#[MunitTools::equalTo('GET')]"/>
+      <munit-tools:assert-that expression="#[vars.event.'http.response.status_code']" is="#[MunitTools::equalTo(200)]"/>
+      <munit-tools:assert-that expression="#[vars.event.'com.acme.order_id']" is="#[MunitTools::equalTo('A-1')]"/>
+      <munit-tools:assert-that expression="#[vars.event.'com.acme.ratio']" is="#[MunitTools::equalTo(1.5)]"/>
+      <munit-tools:assert-that expression="#[vars.event.'com.acme.tags']" is="#[MunitTools::equalTo(['a', 'b'])]"/>
+      <munit-tools:assert-that expression="#[keysOf(vars.event) map ($ as String) contains 'com.acme.none']" is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="warnings-once-per-element" description="Warnings: once per element, to com.tenavu.logger">
+    <munit:execution>
+      <foreach collection="#[[1, 2, 3]]" doc:name="Log three times">
+        <tenavu-logger:log level="FATAL" message="fatal-marker" doc:name="Log at an unknown level"/>
+      </foreach>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="remember-lines" doc:name="Read the log"/>
+      <munit-tools:assert-that expression='#[sizeOf(vars.lines filter ($ contains "fatal-marker"))]'
+        is="#[MunitTools::equalTo(3)]"/>
+      <munit-tools:assert-that
+        expression='#[sizeOf((vars.logged splitBy "\n") filter ($ startsWith "WARN  com.tenavu.logger: tenavu-logger: level"))]'
+        is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

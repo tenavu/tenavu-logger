@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500" viewBox="0 0 500 500" role="img" aria-labelledby="tenavu-logger-title tenavu-logger-desc" font-family="'Source Sans 3', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+  <title id="tenavu-logger-title">tenavu-logger</title>
+  <desc id="tenavu-logger-desc">tenavu-logger icon: a t with a moon and two lines of a log.</desc>
+  <rect width="500" height="500" fill="#F6F3EC"/>
+  <g transform="scale(13.157894736842104)">
+    <g transform="translate(3 3) scale(1)" stroke="none">
+      <path d="M11.5 5.75 V21.5 Q11.5 27.35 17.4 27.35 H18.6" fill="none" stroke="#0B6E75" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M7.5 13.2 H18" fill="none" stroke="#0B6E75" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="27.5" cy="9" r="2.8" fill="#E04E17"/>
+      <path d="M24.9 22.8 H30.1 M24.9 28.6 H28.3" fill="none" stroke="#E04E17" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

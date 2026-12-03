@@ -1,0 +1,329 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The scope around an outbound call in a running Mule application. Each test is named after a
+  scenario of the outbound-request-logging spec; the eventName of each scope marks its events
+  in the file of tenavu.logger (see log4j2-test.xml, where that logger is at INFO).
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:file="http://www.mulesoft.org/schema/mule/file"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="log-request-test-suite.xml"/>
+
+  <file:config name="scope-files" doc:name="Test files"/>
+
+  <!-- vars.events: the events whose otel.event.name starts with vars.marker. -->
+  <sub-flow name="find-events">
+    <set-variable variableName="events" doc:name="Read the events of this test"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter ((line) -> line contains ("\"otel.event.name\":\"" ++ vars.marker ++ "\"")) map ((line) -> read(line, "application/json"))]'/>
+  </sub-flow>
+
+  <munit:test name="successful-call" description="Successful call">
+    <munit:execution>
+      <tenavu-logger:log-request eventName="scope.success" doc:name="Wrap the call">
+        <set-payload value="done" doc:name="The call"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="scope.success" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['BEFORE_REQUEST', 'AFTER_REQUEST'])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.severity_text as String)]" is="#[MunitTools::equalTo(['INFO', 'INFO'])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.correlation_id')]" is="#[MunitTools::equalTo([correlationId, correlationId])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[sizeOf((vars.events map ((e) -> e.'tenavu.flow.name')) distinctBy $)]" is="#[MunitTools::equalTo(1)]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[isEmpty(vars.events[0].'tenavu.flow.name')]" is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
+  <flow name="retried">
+    <try doc:name="Handle the last failure">
+      <until-successful maxRetries="1" millisBetweenRetries="10" doc:name="Retry once">
+        <tenavu-logger:log-request eventName="scope.retried" doc:name="Wrap the call">
+          <raise-error type="APP:UNAVAILABLE" doc:name="The call fails"/>
+        </tenavu-logger:log-request>
+      </until-successful>
+      <error-handler>
+        <on-error-continue type="RETRY_EXHAUSTED" doc:name="Go on"/>
+      </error-handler>
+    </try>
+  </flow>
+
+  <munit:test name="retried-call" description="Retried call">
+    <munit:execution>
+      <flow-ref name="retried" doc:name="Run the retried call"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="scope.retried" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[sizeOf(vars.events)]" is="#[MunitTools::equalTo(4)]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['BEFORE_REQUEST', 'AFTER_REQUEST', 'BEFORE_REQUEST', 'AFTER_REQUEST'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="delayed-call" description="Delayed call">
+    <munit:execution>
+      <tenavu-logger:log-request eventName="scope.delayed" doc:name="Wrap the call">
+        <set-payload value='#[%dw 2.0 import dw::Runtime output application/java --- Runtime::wait("done", 250)]' doc:name="A slow call"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="scope.delayed" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[sizeOf(vars.events)]" is="#[MunitTools::equalTo(2)]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events[0].'tenavu.duration_ms' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events[1].'tenavu.duration_ms' >= 200]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+  <flow name="call-with-connector-error">
+    <try doc:name="Handle by type">
+      <tenavu-logger:log-request eventName="scope.connector" doc:name="Wrap the call">
+        <file:read config-ref="scope-files" path="/no/such/file" doc:name="A call that fails"/>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue type="FILE:ILLEGAL_PATH" doc:name="Handle the same type">
+          <set-variable variableName="handled" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Remember"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <munit:test name="connector-error" description="Connector error">
+    <munit:execution>
+      <flow-ref name="call-with-connector-error" doc:name="Run the failing call"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.handled]" is="#[MunitTools::equalTo('FILE:ILLEGAL_PATH')]"/>
+      <set-variable variableName="marker" value="scope.connector" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['BEFORE_REQUEST', 'AFTER_REQUEST'])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.severity_text as String)]" is="#[MunitTools::equalTo(['INFO', 'ERROR'])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events[1].'error.type']" is="#[MunitTools::equalTo('FILE:ILLEGAL_PATH')]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events[1].'tenavu.duration_ms' >= 0]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+  <flow name="described-error">
+    <try doc:name="Handle">
+      <tenavu-logger:log-request eventName="scope.described" doc:name="Wrap the call">
+        <raise-error type="APP:REJECTED" description="password=synthetic-secret" doc:name="The call fails"/>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue type="APP:REJECTED" doc:name="Handle">
+          <set-variable variableName="description" value="#[error.description]" doc:name="Remember"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <munit:test name="error-description" description="Error description">
+    <munit:execution>
+      <flow-ref name="described-error" doc:name="Run the failing call"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.description]" is="#[MunitTools::equalTo('password=synthetic-secret')]"/>
+      <set-variable variableName="marker" value="scope.described" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[sizeOf(vars.events)]" is="#[MunitTools::equalTo(2)]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[write(vars.events, 'application/json') contains 'synthetic-secret']" is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="level-disabled" description="Level disabled">
+    <munit:execution>
+      <tenavu-logger:log-request level="DEBUG" eventName="scope.quiet" doc:name="Wrap the call">
+        <set-variable variableName="ran" value="yes" doc:name="The call"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.ran]" is="#[MunitTools::equalTo('yes')]"/>
+      <set-variable variableName="marker" value="scope.quiet" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[sizeOf(vars.events)]" is="#[MunitTools::equalTo(0)]"/>
+    </munit:validation>
+  </munit:test>
+  <flow name="quiet-failure">
+    <try doc:name="Handle">
+      <tenavu-logger:log-request level="DEBUG" eventName="scope.quietfailure" doc:name="Wrap the call">
+        <raise-error type="APP:REJECTED" doc:name="The call fails"/>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue type="APP:REJECTED" doc:name="Handle"/>
+      </error-handler>
+    </try>
+  </flow>
+
+  <munit:test name="level-disabled-and-the-call-fails" description="Level disabled and the call fails">
+    <munit:execution>
+      <flow-ref name="quiet-failure" doc:name="Run the failing call"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="scope.quietfailure" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['AFTER_REQUEST'])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.severity_text as String)]" is="#[MunitTools::equalTo(['ERROR'])]"/>
+    </munit:validation>
+  </munit:test>
+  <flow name="default-failure">
+    <try doc:name="Handle">
+      <tenavu-logger:log-request eventName="scope.defaultfailed" doc:name="Wrap without a message">
+        <raise-error type="APP:REJECTED" doc:name="The call fails"/>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue type="APP:REJECTED" doc:name="Handle"/>
+      </error-handler>
+    </try>
+  </flow>
+
+  <munit:test name="default-messages" description="Default messages">
+    <munit:execution>
+      <tenavu-logger:log-request eventName="scope.defaultok" doc:name="A call that succeeds">
+        <set-payload value="done" doc:name="The call"/>
+      </tenavu-logger:log-request>
+      <flow-ref name="default-failure" doc:name="A call that fails"/>
+      <tenavu-logger:log-request message="#['']" eventName="scope.emptymessage" doc:name="An empty message">
+  <set-payload value="done" doc:name="The call"/>
+</tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="scope.defaultok" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.body as String)]" is="#[MunitTools::equalTo(['Request started', 'Request finished'])]"/>
+      <set-variable variableName="marker" value="scope.emptymessage" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.body as String)]" is="#[MunitTools::equalTo(['Request started', 'Request finished'])]"/>
+      <set-variable variableName="marker" value="scope.defaultfailed" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.body as String)]" is="#[MunitTools::equalTo(['Request started', 'Request failed'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="callers-fields" description="Caller's fields">
+    <munit:execution>
+      <set-payload value="as-it-was-before" doc:name="Before the call"/>
+      <tenavu-logger:log-request message="#[payload]" eventName="scope.fields" processStage="#[payload]" attributes="#[{'com.acme.value': payload}]" doc:name="Wrap the call">
+        <set-payload value="changed-by-the-call" doc:name="The call"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="scope.fields" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.body as String)]" is="#[MunitTools::equalTo(['as-it-was-before', 'as-it-was-before'])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.process.stage' as String)]" is="#[MunitTools::equalTo(['as-it-was-before', 'as-it-was-before'])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'com.acme.value' as String)]" is="#[MunitTools::equalTo(['as-it-was-before', 'as-it-was-before'])]"/>
+    </munit:validation>
+  </munit:test>
+  <flow name="failing-expression">
+    <try doc:name="Handle">
+      <tenavu-logger:log-request message="#[1 / 0]" eventName="scope.expression" doc:name="Wrap the call">
+        <set-variable variableName="ran" value="yes" doc:name="The call"/>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue type="EXPRESSION" doc:name="Handle">
+          <set-variable variableName="handled" value="yes" doc:name="Remember"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <munit:test name="expression-that-fails" description="Expression that fails">
+    <munit:execution>
+      <flow-ref name="failing-expression" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.handled]" is="#[MunitTools::equalTo('yes')]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.ran default 'no']" is="#[MunitTools::equalTo('no')]"/>
+      <set-variable variableName="marker" value="scope.expression" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[sizeOf(vars.events)]" is="#[MunitTools::equalTo(0)]"/>
+    </munit:validation>
+  </munit:test>
+  <flow name="same-keys">
+    <try doc:name="Handle">
+      <tenavu-logger:log-request eventName="scope.samekeys" attributes="#[{'tenavu.duration_ms': 999999, 'error.type': 'APP:OTHER'}]" doc:name="Wrap the call">
+        <raise-error type="APP:REJECTED" doc:name="The call fails"/>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue type="APP:REJECTED" doc:name="Handle"/>
+      </error-handler>
+    </try>
+  </flow>
+
+  <munit:test name="caller-sends-the-same-keys" description="Caller sends the same keys">
+    <munit:execution>
+      <flow-ref name="same-keys" doc:name="Run the failing call"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="scope.samekeys" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events[0].'tenavu.duration_ms' == null and vars.events[0].'error.type' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events[1].'error.type']" is="#[MunitTools::equalTo('APP:REJECTED')]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events[1].'tenavu.duration_ms' &lt; 999999]" is="#[MunitTools::equalTo(true)]"/>
+      <set-variable variableName="logged" value='#[readUrl("file://" ++ p("tenavu.warnings"), "text/plain")]' doc:name="Read the warnings"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.logged contains 'the attribute error.type is left out: the scope fills that field']" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.logged contains 'tenavu.duration_ms is left out']" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="callers-error-type-on-success" description="Caller's error type on success">
+    <munit:execution>
+      <tenavu-logger:log-request eventName="scope.callertype" attributes="#[{'error.type': 'APP:OTHER'}]" doc:name="Wrap the call">
+        <set-payload value="done" doc:name="The call"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="scope.callertype" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[sizeOf(vars.events)]" is="#[MunitTools::equalTo(2)]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[sizeOf(vars.events filter ((e) -> e.'error.type' != null))]" is="#[MunitTools::equalTo(0)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="result-passes-through" description="Result passes through">
+    <munit:execution>
+      <tenavu-logger:log-request eventName="scope.through" doc:name="Wrap the call">
+        <file:read config-ref="scope-files" path='#[p("tenavu.test.data") ++ "/order.json"]' outputMimeType="application/json" doc:name="The call"/>
+        <set-variable variableName="inner" value="kept" doc:name="Set a variable"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Check" expression="#[payload.orderId]" is="#[MunitTools::equalTo('A-1')]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[(payload.^mimeType startsWith 'application/json')]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[attributes.fileName]" is="#[MunitTools::equalTo('order.json')]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.inner]" is="#[MunitTools::equalTo('kept')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="target" description="Target">
+    <munit:execution>
+      <set-payload value="before" doc:name="Before the call"/>
+      <tenavu-logger:log-request target="answer" eventName="scope.target" doc:name="Wrap the call">
+        <set-payload value="inner" doc:name="The call"/>
+        <set-variable variableName="innerVariable" value="v" doc:name="Set a variable"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.answer]" is="#[MunitTools::equalTo('inner')]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[payload]" is="#[MunitTools::equalTo('before')]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.innerVariable default 'none']" is="#[MunitTools::equalTo('none')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="null-result" description="Null result">
+    <munit:execution>
+      <set-payload value="before" doc:name="Before the call"/>
+      <tenavu-logger:log-request eventName="scope.nothing" doc:name="Wrap the call">
+        <set-payload value="#[null]" doc:name="The call"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Check" expression="#[payload == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

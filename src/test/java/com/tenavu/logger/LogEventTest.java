@@ -1,0 +1,629 @@
+/*
+ * The event built from the parameters, without a runtime. Each test is named after a scenario
+ * of the log-operation spec, and every event is checked against the pinned schema.
+ */
+package com.tenavu.logger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import com.tenavu.logger.policy.CapturingLogs;
+import com.tenavu.logger.policy.DataPolicy;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mule.runtime.api.streaming.CursorProvider;
+import org.mule.runtime.api.streaming.bytes.CursorStream;
+import org.mule.runtime.api.streaming.bytes.CursorStreamProvider;
+import org.mule.runtime.api.streaming.bytes.CursorStreamProvider;
+
+class LogEventTest {
+
+  /** A synthetic test card number that passes Luhn. */
+  private static final String PAN = "4111111111111111";
+  private static final String EMAIL = "synthetic.person@example.com";
+  private static final Instant NOW = Instant.parse("2026-12-03T10:15:30.1234567Z");
+
+  /** The application has no files: the contract's defaults apply. */
+  private static final DataPolicy POLICY =
+      DataPolicy.load(new URLClassLoader(new URL[0], null), name -> Optional.empty());
+
+  private final List<String> warnings = new ArrayList<>();
+  private final Warnings sink = (field, rule, message) -> warnings.add(field + "|" + rule + "|" + message);
+  private String line;
+
+  @BeforeEach
+  void clearLogs() {
+    CapturingLogs.messages().clear();
+  }
+
+  /** The parameters of one call; only what a test sets is given. */
+  private static final class Call {
+    private String message = "synthetic message";
+    private String eventName;
+    private String tracePoint;
+    private String processStage;
+    private String outcome;
+    private ContentReader.Source content;
+    private ContentReader.Source payload;
+    private Map<String, Object> attributes;
+    private Severity severity = Severity.INFO;
+    private boolean payloadEnabled;
+  }
+
+  private JsonNode log(Call call) {
+    LogEvent.Context context = new LogEvent.Context("orders-api", "1.2.3", "test", "correlation-1",
+        "orders-flow", call.payloadEnabled);
+    LogEvent.Fields fields = new LogEvent.Fields(call.message, call.eventName, call.tracePoint,
+        call.processStage, call.outcome, call.content, call.payload, call.attributes);
+    line = new LogEvent(POLICY, sink).line(context, call.severity, fields, NOW);
+    return EventSchema.valid(line);
+  }
+
+  private static ContentReader.Source source(Object value, String mediaType) {
+    return new ContentReader.Source(value, mediaType, StandardCharsets.UTF_8);
+  }
+
+  private static ContentReader.Source json(String text) {
+    return source(text, "application/json");
+  }
+
+  private static Map<String, Object> map(Object... pairs) {
+    Map<String, Object> map = new LinkedHashMap<>();
+    for (int i = 0; i < pairs.length; i += 2) {
+      map.put((String) pairs[i], pairs[i + 1]);
+    }
+    return map;
+  }
+
+  private static List<String> names(JsonNode node) {
+    List<String> names = new ArrayList<>();
+    node.fieldNames().forEachRemaining(names::add);
+    return names;
+  }
+
+  private static List<String> texts(JsonNode array) {
+    List<String> texts = new ArrayList<>();
+    array.forEach(item -> texts.add(item.asText()));
+    return texts;
+  }
+
+  /** Everything that could have been logged by this call. */
+  private String everythingLogged() {
+    return line + "\n" + String.join("\n", warnings) + "\n" + String.join("\n", CapturingLogs.messages());
+  }
+
+  @Test
+  @DisplayName("Empty message")
+  void emptyMessage() {
+    for (String message : new String[] {"", null}) {
+      Call call = new Call();
+      call.message = message;
+      JsonNode event = log(call);
+      assertEquals("", event.get("body").asText());
+    }
+    assertEquals(List.of(), warnings);
+  }
+
+  @Test
+  @DisplayName("Minimal call: the envelope and nothing else")
+  void envelope() {
+    JsonNode event = log(new Call());
+    assertEquals(List.of("timestamp", "severity_text", "severity_number", "body", "service.name",
+        "service.version", "deployment.environment.name", "tenavu.contract.version",
+        "tenavu.correlation_id", "tenavu.flow.name"), names(event));
+    assertEquals("2026-12-03T10:15:30.123Z", event.get("timestamp").asText());
+    assertEquals(9, event.get("severity_number").asInt());
+  }
+
+  @Test
+  @DisplayName("Unknown level")
+  void unknownLevel() {
+    assertEquals(Severity.INFO, Severity.of("FATAL", sink));
+    assertEquals(1, warnings.size());
+    assertTrue(warnings.get(0).startsWith("level|"), warnings.get(0));
+    assertFalse(warnings.get(0).contains("FATAL"));
+    warnings.clear();
+    assertEquals(Severity.INFO, Severity.of(null, sink));
+    assertEquals(Severity.INFO, Severity.of("", sink));
+    assertEquals(Severity.ERROR, Severity.of("ERROR", sink));
+    assertEquals(List.of(), warnings);
+  }
+
+  @Test
+  @DisplayName("All set")
+  void allSet() {
+    Call call = new Call();
+    call.eventName = "orders.order_received";
+    call.tracePoint = "START";
+    call.processStage = "validation";
+    call.outcome = "success";
+    JsonNode event = log(call);
+    assertEquals("orders.order_received", event.get("otel.event.name").asText());
+    assertEquals("START", event.get("tenavu.trace_point").asText());
+    assertEquals("validation", event.get("tenavu.process.stage").asText());
+    assertEquals("success", event.get("tenavu.outcome").asText());
+    assertEquals(List.of(), warnings);
+  }
+
+  @Test
+  @DisplayName("Rejected values")
+  void rejectedValues() {
+    Call call = new Call();
+    call.eventName = "tenavu.audit";
+    call.outcome = "Not Ok";
+    call.tracePoint = "MIDDLE";
+    JsonNode event = log(call);
+    assertFalse(event.has("otel.event.name"));
+    assertFalse(event.has("tenavu.outcome"));
+    assertFalse(event.has("tenavu.trace_point"));
+    assertEquals(List.of("eventName", "tracePoint", "outcome"),
+        warnings.stream().map(warning -> warning.substring(0, warning.indexOf('|'))).toList());
+    assertFalse(String.join("\n", warnings).contains("Not Ok"));
+    assertFalse(String.join("\n", warnings).contains("MIDDLE"));
+  }
+
+  @Test
+  @DisplayName("Masked into an invalid value")
+  void maskedIntoAnInvalidValue() {
+    Call call = new Call();
+    call.outcome = "a" + PAN;
+    JsonNode event = log(call);
+    assertFalse(event.has("tenavu.outcome"));
+    assertTrue(texts(event.get("tenavu.masked_fields")).contains("tenavu.outcome"));
+    assertEquals(1, warnings.size());
+    assertFalse(everythingLogged().contains(PAN));
+  }
+
+  @Test
+  @DisplayName("Semantic convention attributes")
+  void semanticConventionAttributes() {
+    Call call = new Call();
+    call.attributes = map("http.request.method", "POST", "com.acme.order_id", "A-1",
+        "http.response.status_code", 201, "com.acme.ratio", 1.5, "com.acme.flags", List.of(true, false),
+        "error.type", "HTTP:TIMEOUT", "com.acme.absent", null);
+    JsonNode event = log(call);
+    assertEquals("POST", event.get("http.request.method").asText());
+    assertEquals("A-1", event.get("com.acme.order_id").asText());
+    assertEquals(201, event.get("http.response.status_code").asInt());
+    assertEquals("1.5", event.get("com.acme.ratio").asText());
+    assertEquals(2, event.get("com.acme.flags").size());
+    assertEquals("HTTP:TIMEOUT", event.get("error.type").asText());
+    assertFalse(event.has("com.acme.absent"));
+    assertEquals(List.of(), warnings);
+  }
+
+  @Test
+  @DisplayName("Rejected entries")
+  void rejectedEntries() {
+    Call call = new Call();
+    call.attributes = map("service.name", "other", "tenavu.outcome", "success",
+        "trace_id", "4bf92f3577b34da6a3ce929d0e0e4736", "orderId", "A-1",
+        "http.response.status_code", "abc");
+    JsonNode event = log(call);
+    assertEquals("orders-api", event.get("service.name").asText());
+    for (String field : List.of("tenavu.outcome", "trace_id", "orderId", "http.response.status_code")) {
+      assertFalse(event.has(field), field);
+    }
+    assertEquals(List.of("filled", "key", "reserved", "schema", "trace"),
+        warnings.stream().map(warning -> warning.split("\\|")[1]).sorted().toList());
+    assertTrue(warnings.stream().allMatch(warning -> warning.startsWith("attributes|")));
+    assertFalse(String.join("\n", warnings).contains("4bf92f3577b34da6a3ce929d0e0e4736"));
+    assertFalse(String.join("\n", warnings).contains("abc"));
+  }
+
+  @Test
+  @DisplayName("Rejected entries: what the schema rejects as a value")
+  void rejectedAttributeValues() {
+    for (Object value : new Object[] {List.of(), List.of("a", 1), 99.5, 600}) {
+      Call call = new Call();
+      call.attributes = map(value instanceof List<?> ? "com.acme.list" : "http.response.status_code", value);
+      JsonNode event = log(call);
+      assertEquals(10, names(event).stream().filter(name -> !name.equals("tenavu.masked_fields")).count(),
+          line);
+    }
+    assertEquals(4, warnings.size());
+  }
+
+  @Test
+  @DisplayName("Card number as a key")
+  void cardNumberAsAKey() {
+    for (String key : new String[] {PAN, "Card " + PAN, "tenavu." + PAN}) {
+      Call call = new Call();
+      call.attributes = map(key, "x");
+      JsonNode event = log(call);
+      assertFalse(event.toString().contains(PAN));
+      assertFalse(everythingLogged().contains(PAN), everythingLogged());
+    }
+    assertEquals(3, warnings.size());
+    assertTrue(warnings.stream().allMatch(warning -> warning.contains("an attribute is left out")));
+  }
+
+  @Test
+  @DisplayName("Warnings: a harmless key is named")
+  void harmlessKeyIsNamed() {
+    Call call = new Call();
+    call.attributes = map("orderId", "A-1");
+    log(call);
+    assertTrue(warnings.get(0).contains("the attribute orderId is left out"), warnings.get(0));
+  }
+
+  @Test
+  @DisplayName("Masked everywhere")
+  void maskedEverywhere() {
+    Call call = new Call();
+    call.message = "message for " + EMAIL;
+    call.processStage = "stage " + EMAIL;
+    call.attributes = map("com.acme.contact", EMAIL);
+    call.content = json("{\"contact\":\"" + EMAIL + "\"}");
+    call.payload = json("{\"contact\":\"" + EMAIL + "\"}");
+    call.severity = Severity.DEBUG;
+    call.payloadEnabled = true;
+    JsonNode event = log(call);
+    assertFalse(everythingLogged().contains(EMAIL), line);
+    // Body and attributes first, then content, then payload.
+    assertEquals(List.of("body", "tenavu.process.stage", "com.acme.contact", "content.contact",
+        "payload.contact"), texts(event.get("tenavu.masked_fields")));
+  }
+
+  @Test
+  @DisplayName("Stack trace at ERROR")
+  void stackTraceAtError() {
+    Call call = new Call();
+    call.severity = Severity.ERROR;
+    call.attributes = map("exception.stacktrace", "synthetic trace", "exception.message", "boom");
+    JsonNode event = log(call);
+    assertFalse(event.has("exception.stacktrace"));
+    assertEquals("boom", event.get("exception.message").asText());
+    assertEquals(1, warnings.size());
+
+    call.severity = Severity.DEBUG;
+    assertEquals("synthetic trace", log(call).get("exception.stacktrace").asText());
+  }
+
+  @Test
+  @DisplayName("Enabled at DEBUG, INFO or not enabled: the payload is not read otherwise")
+  void payloadOnlyWhenAllowed() {
+    for (Severity severity : Severity.values()) {
+      for (boolean enabled : new boolean[] {true, false}) {
+        InputStream stream = new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8));
+        Call call = new Call();
+        call.severity = severity;
+        call.payloadEnabled = enabled;
+        call.payload = source(stream, "application/json");
+        warnings.clear();
+        JsonNode event = log(call);
+        boolean allowed = enabled && severity.isDiagnostic();
+        assertEquals(allowed, event.has("tenavu.payload"), severity + " " + enabled);
+        // A non-repeatable stream is only mentioned where the payload was looked at.
+        assertEquals(allowed ? 1 : 0, warnings.size(), severity + " " + enabled);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("Large content")
+  void largeContent() {
+    Call call = new Call();
+    call.content = json("{\"contact\":\"" + EMAIL + "\",\"note\":\"" + "é".repeat(4000) + "\"}");
+    JsonNode event = log(call);
+    assertFalse(event.has("tenavu.content"));
+    assertTrue(event.get("tenavu.truncated").asBoolean());
+    assertEquals(List.of("content.contact"), texts(event.get("tenavu.masked_fields")));
+    assertTrue(line.getBytes(StandardCharsets.UTF_8).length <= LogEvent.MAX_BYTES);
+  }
+
+  @Test
+  @DisplayName("Large content: payload goes first, and content stays when that is enough")
+  void payloadIsDroppedFirst() {
+    Call call = new Call();
+    call.severity = Severity.DEBUG;
+    call.payloadEnabled = true;
+    call.content = json("{\"orderId\":\"A-1\"}");
+    call.payload = json("{\"note\":\"" + "x".repeat(8000) + "\"}");
+    JsonNode event = log(call);
+    assertFalse(event.has("tenavu.payload"));
+    assertEquals("A-1", event.get("tenavu.content").get("orderId").asText());
+    assertTrue(event.get("tenavu.truncated").asBoolean());
+  }
+
+  @Test
+  @DisplayName("Large content: the limit counts UTF-8 bytes and is inclusive")
+  void limitIsInBytes() {
+    Call call = new Call();
+    call.message = "";
+    log(call);
+    int envelope = line.getBytes(StandardCharsets.UTF_8).length;
+    call.message = "x".repeat(LogEvent.MAX_BYTES - envelope);
+    assertFalse(log(call).has("tenavu.truncated"));
+    assertEquals(LogEvent.MAX_BYTES, line.getBytes(StandardCharsets.UTF_8).length);
+    call.message = "x".repeat(LogEvent.MAX_BYTES - envelope - 1) + "é";
+    assertTrue(log(call).get("tenavu.truncated").asBoolean());
+  }
+
+  @Test
+  @DisplayName("Large message")
+  void largeMessage() {
+    Call call = new Call();
+    call.message = "x".repeat(9000);
+    JsonNode event = log(call);
+    assertEquals(call.message, event.get("body").asText());
+    assertTrue(event.get("tenavu.truncated").asBoolean());
+  }
+
+  @Test
+  @DisplayName("Unreadable content")
+  void unreadableContent() {
+    Call call = new Call();
+    call.content = source(new CursorStreamProvider() {
+      @Override
+      public CursorStream openCursor() {
+        throw new IllegalStateException("cannot read " + PAN);
+      }
+
+      @Override
+      public void close() {
+        // Nothing to close.
+      }
+
+      @Override
+      public void releaseResources() {
+        // Nothing to release.
+      }
+
+      @Override
+      public boolean isClosed() {
+        return false;
+      }
+    }, "application/json");
+    JsonNode event = log(call);
+    assertEquals("[REDACTED]", event.get("tenavu.content").asText());
+    assertEquals(1, warnings.size());
+    assertTrue(warnings.get(0).startsWith("content|"));
+    assertTrue(warnings.get(0).contains("java.lang.IllegalStateException"), warnings.get(0));
+    assertFalse(everythingLogged().contains(PAN));
+  }
+
+  @Test
+  @DisplayName("Two megabytes")
+  void twoMegabytes() {
+    Call call = new Call();
+    String document = "{\"note\":\"" + "x".repeat(2 * 1024 * 1024) + "\"}";
+    for (Object value : new Object[] {document, document.getBytes(StandardCharsets.UTF_8)}) {
+      call.content = source(value, "application/json");
+      warnings.clear();
+      assertEquals("[REDACTED]", log(call).get("tenavu.content").asText());
+      assertEquals(1, warnings.size());
+      assertTrue(warnings.get(0).startsWith("content|too-large|content is over 1 MiB"), warnings.get(0));
+      // Not parsed: an event with the parsed object would have been dropped, not redacted.
+      assertFalse(log(call).has("tenavu.truncated"));
+    }
+  }
+
+  @Test
+  @DisplayName("Two megabytes: a repeatable stream is not parsed either, and is put back")
+  void twoMegabytesOfStream() {
+    byte[] bytes = ("{\"note\":\"" + "x".repeat(2 * 1024 * 1024) + "\"}").getBytes(StandardCharsets.UTF_8);
+    Cursor cursor = new Cursor(bytes);
+    CursorStreamProvider provider = new CursorStreamProvider() {
+      @Override
+      public CursorStream openCursor() {
+        return new Cursor(bytes);
+      }
+
+      @Override
+      public void close() {
+      }
+
+      @Override
+      public void releaseResources() {
+      }
+
+      @Override
+      public boolean isClosed() {
+        return false;
+      }
+    };
+    for (Object value : new Object[] {cursor, provider}) {
+      Call call = new Call();
+      call.content = source(value, "text/plain");
+      warnings.clear();
+      assertEquals("[REDACTED]", log(call).get("tenavu.content").asText());
+      assertEquals(1, warnings.size());
+      assertTrue(warnings.get(0).startsWith("content|too-large|content is over 1 MiB"), warnings.get(0));
+    }
+    assertEquals(0, cursor.getPosition());
+  }
+
+  @Test
+  @DisplayName("Two megabytes: exactly 1 MiB is still parsed")
+  void oneMebibyteIsParsed() {
+    Call call = new Call();
+    String start = "{\"note\":\"";
+    call.content = json(start + "x".repeat(ContentReader.MAX_INPUT_BYTES - start.length() - 2) + "\"}");
+    JsonNode event = log(call);
+    // Parsed, then too long for the event: dropped rather than redacted.
+    assertFalse(event.has("tenavu.content"));
+    assertTrue(event.get("tenavu.truncated").asBoolean());
+    assertEquals(List.of(), warnings);
+  }
+
+  @Test
+  @DisplayName("Non-repeatable stream: not read")
+  void nonRepeatableStreamIsLeftAlone() throws IOException {
+    byte[] bytes = "{\"orderId\":\"A-1\"}".getBytes(StandardCharsets.UTF_8);
+    InputStream stream = new ByteArrayInputStream(bytes);
+    Call call = new Call();
+    call.content = source(stream, "application/json");
+    assertEquals("[REDACTED]", log(call).get("tenavu.content").asText());
+    assertEquals(bytes.length, stream.available());
+    assertTrue(warnings.get(0).startsWith("content|non-repeatable|"));
+  }
+
+  @Test
+  @DisplayName("Message untouched: a cursor is put back where it was")
+  void cursorIsPutBack() {
+    byte[] bytes = "{\"orderId\":\"A-1\"}".getBytes(StandardCharsets.UTF_8);
+    Cursor cursor = new Cursor(bytes);
+    Call call = new Call();
+    call.content = source(cursor, "application/vnd.acme+json");
+    assertEquals("A-1", log(call).get("tenavu.content").get("orderId").asText());
+    assertEquals(0, cursor.getPosition());
+  }
+
+  @Test
+  @DisplayName("JSON and Java values, XML content, No content: the media type decides")
+  void mediaTypeDecides() {
+    Call call = new Call();
+    call.content = source("{\"password\":\"synthetic\"}", "text/plain");
+    assertEquals("{\"password\":\"synthetic\"}", log(call).get("tenavu.content").asText());
+    for (String type : List.of("text/xml", "application/xml", "text/json", "application/csv", "*/*")) {
+      call.content = source("<a/>", type);
+      assertEquals("[REDACTED]", log(call).get("tenavu.content").asText(), type);
+    }
+    for (ContentReader.Source absent : new ContentReader.Source[] {null, source(null, "*/*"), json(""),
+        source("", "text/plain"), source("", "application/java")}) {
+      call.content = absent;
+      assertFalse(log(call).has("tenavu.content"), String.valueOf(absent));
+    }
+  }
+
+  @Test
+  @DisplayName("Unreadable content: attributes that cannot be read do not fail the call")
+  void unreadableAttributes() {
+    Call call = new Call();
+    call.attributes = new LinkedHashMap<>() {
+      private static final long serialVersionUID = 1L;
+
+      @Override
+      public java.util.Set<Map.Entry<String, Object>> entrySet() {
+        throw new IllegalStateException("cannot read " + PAN);
+      }
+    };
+    assertEquals("synthetic message", log(call).get("body").asText());
+    assertEquals(1, warnings.size());
+    assertFalse(everythingLogged().contains(PAN));
+  }
+
+  @Test
+  @DisplayName("Masking the event: at most 50 paths")
+  void atMostFiftyPaths() {
+    Call call = new Call();
+    call.message = EMAIL;
+    call.content = json("{" + java.util.stream.IntStream.range(0, 60)
+        .mapToObj(i -> "\"f" + i + "\":\"" + EMAIL + "\"").collect(Collectors.joining(",")) + "}");
+    JsonNode paths = log(call).get("tenavu.masked_fields");
+    assertEquals(50, paths.size());
+    assertEquals("body", paths.get(0).asText());
+  }
+
+  /** One event of the scope around an outbound call. */
+  private JsonNode logScope(String tracePoint, LogEvent.Call call, Map<String, Object> attributes) {
+    LogEvent.Context context = new LogEvent.Context("orders-api", "1.2.3", "test", "correlation-1",
+        "orders-flow", false);
+    LogEvent.Fields fields = new LogEvent.Fields("synthetic message", null, tracePoint, null, null, null, null,
+        attributes, call);
+    line = new LogEvent(POLICY, sink).line(context, Severity.INFO, fields, NOW);
+    return EventSchema.valid(line);
+  }
+
+  @Test
+  @DisplayName("Caller sends the same keys")
+  void callerSendsTheScopesKeys() {
+    Map<String, Object> attributes = map("tenavu.duration_ms", 999999, "error.type", "APP:OTHER");
+    JsonNode before = logScope("BEFORE_REQUEST", new LogEvent.Call(null, null), attributes);
+    assertFalse(before.has("tenavu.duration_ms"));
+    assertFalse(before.has("error.type"));
+    JsonNode after = logScope("AFTER_REQUEST", new LogEvent.Call(12L, "FILE:ILLEGAL_PATH"), attributes);
+    assertEquals(12, after.get("tenavu.duration_ms").intValue());
+    assertTrue(after.get("tenavu.duration_ms").isIntegralNumber());
+    assertEquals("FILE:ILLEGAL_PATH", after.get("error.type").asText());
+    assertTrue(warnings.stream().anyMatch(warning -> warning.startsWith("attributes|reserved|")), warnings.toString());
+    assertTrue(warnings.stream().anyMatch(warning -> warning.startsWith("attributes|scope|")), warnings.toString());
+  }
+
+  @Test
+  @DisplayName("Caller's error type on success")
+  void callersErrorTypeOnSuccess() {
+    for (String tracePoint : List.of("BEFORE_REQUEST", "AFTER_REQUEST")) {
+      Long duration = tracePoint.equals("AFTER_REQUEST") ? 0L : null;
+      JsonNode event = logScope(tracePoint, new LogEvent.Call(duration, null), map("error.type", "APP:OTHER"));
+      assertFalse(event.has("error.type"), tracePoint);
+    }
+  }
+
+  @Test
+  @DisplayName("Failed call: an error type the schema rejects is left out")
+  void rejectedErrorType() {
+    JsonNode event = logScope("AFTER_REQUEST", new LogEvent.Call(1L, "app:lower"), null);
+    assertFalse(event.has("error.type"));
+    assertEquals(1, event.get("tenavu.duration_ms").intValue());
+  }
+
+  @Test
+  @DisplayName("Duration: the size limit never drops it")
+  void durationSurvivesTheSizeLimit() {
+    JsonNode event = logScope("AFTER_REQUEST", new LogEvent.Call(7L, null), map("com.acme.note", "x".repeat(9000)));
+    assertTrue(event.get("tenavu.truncated").asBoolean());
+    assertEquals(7, event.get("tenavu.duration_ms").intValue());
+  }
+
+  /** The smallest repeatable cursor: what the runtime hands over for a repeatable stream. */
+  private static final class Cursor extends CursorStream {
+
+    private final byte[] bytes;
+    private int position;
+
+    private Cursor(byte[] bytes) {
+      this.bytes = bytes;
+    }
+
+    @Override
+    public int read() {
+      return position < bytes.length ? bytes[position++] & 0xFF : -1;
+    }
+
+    @Override
+    public long getPosition() {
+      return position;
+    }
+
+    @Override
+    public void seek(long to) {
+      position = (int) to;
+    }
+
+    @Override
+    public void release() {
+      // Nothing to release.
+    }
+
+    @Override
+    public boolean isReleased() {
+      return false;
+    }
+
+    @Override
+    public CursorProvider<?> getProvider() {
+      return null;
+    }
+  }
+}

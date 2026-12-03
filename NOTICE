@@ -1,0 +1,15 @@
+tenavu-logger
+Copyright 2026 Bruno Souza
+
+Licensed under the Apache License, Version 2.0.
+
+src/main/resources/com/tenavu/logger/packs/uk.yaml and the files under
+src/test/resources/contract/ are copies from tenavu-contract
+(https://github.com/tenavu/tenavu-contract), Apache-2.0.
+
+icon/icon.svg is a mark of tenavu and is not licensed under the Apache License:
+see https://github.com/tenavu/.github/blob/main/TRADEMARKS.md. It is a copy of
+brand/svg/connector-icon-log.svg of https://github.com/tenavu/.github.
+
+tenavu is not affiliated with or endorsed by Salesforce or MuleSoft. Mule and
+MuleSoft are trademarks of Salesforce, Inc.

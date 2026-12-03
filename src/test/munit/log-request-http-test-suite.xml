@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The scope around a real outbound call. Why: HTTP is what the scope is mostly for, it is
+  non-blocking (the end event is written when the answer arrives) and its body is a stream
+  the flow must still be able to read. The application calls its own listener.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="log-request-http-test-suite.xml"/>
+
+  <http:listener-config name="listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+
+  <http:request-config name="self" doc:name="Request">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <flow name="stock-service">
+    <http:listener config-ref="listener" path="/stock" doc:name="The called system"/>
+    <set-payload value='#[output application/json --- {"stock": 3}]' doc:name="Its answer"/>
+  </flow>
+
+  <flow name="call-a-missing-resource">
+    <try doc:name="Handle by type">
+      <tenavu-logger:log-request eventName="http.missing" doc:name="Wrap the call">
+        <http:request config-ref="self" method="GET" path="/nothing-here" doc:name="A call that fails"/>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue type="HTTP:NOT_FOUND" doc:name="Handle the same type">
+          <set-variable variableName="handled" value="#[error.errorType.identifier]" doc:name="Remember"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <sub-flow name="find-http-events">
+    <set-variable variableName="events" doc:name="Read the events of this test"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter ((line) -> line contains ("\"otel.event.name\":\"" ++ vars.marker ++ "\"")) map ((line) -> read(line, "application/json"))]'/>
+  </sub-flow>
+
+  <munit:test name="http-call" description="Successful call and Result passes through, over HTTP">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <tenavu-logger:log-request eventName="http.stock" doc:name="Wrap the call">
+        <http:request config-ref="self" method="GET" path="/stock" doc:name="Call"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The streamed body" expression="#[payload.stock]" is="#[MunitTools::equalTo(3)]"/>
+      <munit-tools:assert-that doc:name="The status" expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+      <set-variable variableName="marker" value="http.stock" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Both events" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['BEFORE_REQUEST', 'AFTER_REQUEST'])]"/>
+      <munit-tools:assert-that doc:name="Duration" expression="#[vars.events[1].'tenavu.duration_ms' != null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="http-error" description="Connector error, over HTTP">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="call-a-missing-resource" doc:name="Run the failing call"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Handled by type" expression="#[vars.handled]" is="#[MunitTools::equalTo('NOT_FOUND')]"/>
+      <set-variable variableName="marker" value="http.missing" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Error type" expression="#[vars.events[1].'error.type']" is="#[MunitTools::equalTo('HTTP:NOT_FOUND')]"/>
+      <munit-tools:assert-that doc:name="Level" expression="#[vars.events[1].severity_text]" is="#[MunitTools::equalTo('ERROR')]"/>
+    </munit:validation>
+  </munit:test>
+</mule>
