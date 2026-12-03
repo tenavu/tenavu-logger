@@ -122,7 +122,7 @@ sequenceDiagram
 
 ## Sources of truth and limits
 
-- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/bfbc56a/docs/contract.md)
+- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/b48fa1c/docs/contract.md)
   sections 1 and 2 and `openspec/`. The `uk` pack, the schemas and the masking and pack vectors are
   copied at a pinned commit; the vectors run in the tests.
 - One loaded policy is immutable and shared; per-call state lives in `Masking` and `LogEvent`.

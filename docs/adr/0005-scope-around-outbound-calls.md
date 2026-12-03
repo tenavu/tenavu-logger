@@ -34,4 +34,4 @@ parameters for the end event (nothing needed them yet) and `WARN` for a failure.
 ## Links
 
 [The spec](../../openspec/specs/outbound-request-logging/spec.md) and the
-[contract](https://github.com/tenavu/tenavu-contract/blob/bfbc56a/docs/contract.md).
+[contract](https://github.com/tenavu/tenavu-contract/blob/b48fa1c/docs/contract.md).
