@@ -2,7 +2,7 @@
 
 Structured logging for Mule 4, part of the tenavu family: a Mule extension (Java SDK) that writes
 one line of JSON per event, masked before it is written. It follows the
-[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/bfbc56a/docs/contract.md).
+[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/b48fa1c/docs/contract.md).
 
 **Status: nothing is published.** Build it from source.
 
