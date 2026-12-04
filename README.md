@@ -23,6 +23,27 @@ Needs Mule 4.9 or later and Java 17. After `mvn clean install` here, add to the 
 XML prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`. There is no
 configuration element to declare.
 
+## Dependencies
+
+The connector brings two libraries into your application, and they have no Maven dependencies of
+their own:
+
+| Library | Version | Licence | Used for |
+|---|---|---|---|
+| [`com.fasterxml.jackson.core:jackson-core`](https://central.sonatype.com/artifact/com.fasterxml.jackson.core/jackson-core) | 2.23.0 | Apache-2.0 | reading and writing JSON |
+| [`org.snakeyaml:snakeyaml-engine`](https://central.sonatype.com/artifact/org.snakeyaml/snakeyaml-engine) | 3.2 | Apache-2.0 | reading the data policy and pack files |
+
+The `jackson-core` jar also carries code from other projects, under their own licences: a copy of
+FastDoubleParser (MIT, with parts under the Boost Software License 1.0) and of Schubfach (MIT). Its
+licence files are in the jar's `META-INF/`.
+
+A test of the build fails when this table differs from what Maven resolves for the connector. To see
+it from your side, open your application's packaged jar: the libraries are under `repository/`.
+
+The Mule runtime provides the rest (the Mule and SDK APIs, `mule-core`, SLF4J): the connector
+compiles against them and does not ship them, so their versions, and their security fixes, are those
+of your runtime.
+
 ## Operations and scope
 
 | Operation | What it does |

@@ -38,6 +38,12 @@ Article: none
   credential, licence or enterprise artifact. What only an enterprise runtime or module could show is
   listed in the README as not verified. `.mvn/settings.xml` stays without servers, and a settings file
   passed on the command line has no server either.
+- The version stays `1.0.0-SNAPSHOT` until the release process removes it, tags and deploys to
+  Maven Central. The first official version is 1.0.0; no version, tag or release is made to try
+  something out.
+- Libraries bundled with the connector (compile and runtime scope, transitive ones included) stay at their latest versions, and the
+  README's "Dependencies" table lists them. What the minimum runtime fixes is ignored in
+  `.github/dependabot.yml`, with the reason.
 - No `parent` POM shared with the other connectors; repeated CI and release steps are
   reusable workflows in `tenavu/.github`.
 - Public names (XML prefix, operations, Java packages, event fields) are settled in
