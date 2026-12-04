@@ -10,15 +10,16 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.networknt.schema.JsonSchema;
-import com.networknt.schema.JsonSchemaFactory;
-import com.networknt.schema.SpecVersion.VersionFlag;
+import com.networknt.schema.InputFormat;
+import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Set;
+import java.util.List;
 
 final class EventSchema {
 
@@ -26,14 +27,14 @@ final class EventSchema {
   private static final ObjectMapper JSON = new ObjectMapper()
       .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
       .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-  private static final JsonSchema SCHEMA = load();
+  private static final Schema SCHEMA = load();
 
   private EventSchema() {
   }
 
-  private static JsonSchema load() {
+  private static Schema load() {
     try {
-      return JsonSchemaFactory.getInstance(VersionFlag.V202012)
+      return SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
           .getSchema(Files.readString(Path.of("src/test/resources/contract/schemas/log-event.schema.json")));
     } catch (IOException e) {
       throw new UncheckedIOException(e);
@@ -45,7 +46,7 @@ final class EventSchema {
     assertEquals(1, line.lines().count(), "an event is one line");
     try {
       JsonNode event = JSON.readTree(line);
-      assertEquals(Set.of(), SCHEMA.validate(event), line);
+      assertEquals(List.of(), SCHEMA.validate(line, InputFormat.JSON), line);
       return event;
     } catch (IOException e) {
       throw new UncheckedIOException(e);
