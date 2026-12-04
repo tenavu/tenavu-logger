@@ -48,7 +48,7 @@
     <jackson-core.version>2.23.0</jackson-core.version>
     <slf4j.version>2.0.17</slf4j.version>
     <junit.version>5.14.5</junit.version>
-    <json-schema-validator.version>1.5.9</json-schema-validator.version>
+    <json-schema-validator.version>3.0.9</json-schema-validator.version>
     <!-- What the MUnit suites write; EmittedLineIT reads the events. -->
     <tenavu.logger.lines>${project.build.directory}/tenavu-logger-lines.log</tenavu.logger.lines>
     <tenavu.warnings>${project.build.directory}/tenavu-warnings.log</tenavu.warnings>
