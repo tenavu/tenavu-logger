@@ -10,9 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.networknt.schema.JsonSchema;
-import com.networknt.schema.JsonSchemaFactory;
-import com.networknt.schema.SpecVersion;
+import com.networknt.schema.InputFormat;
+import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -242,9 +243,9 @@ class PolicyLoadingTest {
   private static boolean schemaAccepts(String kind, String yaml) throws IOException {
     try (InputStream in = Files.newInputStream(
         Path.of("src/test/resources/contract/schemas", kind + ".schema.json"))) {
-      JsonSchema schema = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012).getSchema(in);
+      Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(in);
       Object parsed = new Load(LoadSettings.builder().build()).loadFromString(yaml);
-      return schema.validate(VectorRunner.JSON.valueToTree(parsed)).isEmpty();
+      return schema.validate(VectorRunner.JSON.writeValueAsString(parsed), InputFormat.JSON).isEmpty();
     }
   }
 }
