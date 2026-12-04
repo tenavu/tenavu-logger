@@ -36,7 +36,7 @@ class SchemaIT {
 
   private static final String NAMESPACE = "http://tenavu.com/schema/mule/tenavu-logger";
   private static final List<String> PARAMETERS = List.of("level", "message", "eventName", "tracePoint",
-      "processStage", "outcome", "content", "payload", "attributes");
+      "processStage", "outcome", "content", "payload", "attributes", "messageAttributes", "error", "status");
 
   @Test
   @DisplayName("Names in the schema")

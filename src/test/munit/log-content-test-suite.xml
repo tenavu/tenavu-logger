@@ -86,7 +86,7 @@
   <munit:test name="enabled-at-debug" description="Enabled at DEBUG">
     <munit:execution>
       <set-payload value='#[output application/json --- {orderId: "A-1", password: "synthetic-password"}]' doc:name="Set a payload"/>
-      <tenavu-logger:log-to-target level="DEBUG" message="payload" target="event" payload="#[payload]" doc:name="Log the payload at DEBUG"/>
+      <tenavu-logger:log-to-target level="DEBUG" message="payload" tracePoint="server.start" target="event" payload="#[payload]" doc:name="Log the payload at DEBUG"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that expression="#[vars.event.'tenavu.payload' == {orderId: 'A-1'}]"

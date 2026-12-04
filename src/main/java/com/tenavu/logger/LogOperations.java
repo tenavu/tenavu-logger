@@ -28,8 +28,11 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.inject.Inject;
 
+import org.mule.runtime.api.component.Component;
 import org.mule.runtime.api.component.ConfigurationProperties;
 import org.mule.runtime.api.component.location.ComponentLocation;
+import org.mule.runtime.api.component.location.ConfigurationComponentLocator;
+import org.mule.runtime.api.component.location.Location;
 import org.mule.runtime.api.i18n.I18nMessageFactory;
 import org.mule.runtime.api.lifecycle.Initialisable;
 import org.mule.runtime.api.lifecycle.InitialisationException;
@@ -38,6 +41,7 @@ import org.mule.runtime.core.api.MuleContext;
 import org.mule.runtime.extension.api.annotation.dsl.xml.ParameterDsl;
 import org.mule.runtime.extension.api.annotation.param.MediaType;
 import org.mule.runtime.extension.api.annotation.param.Optional;
+import org.mule.runtime.extension.api.annotation.param.display.Placement;
 import org.mule.runtime.extension.api.runtime.parameter.CorrelationInfo;
 import org.mule.runtime.extension.api.runtime.process.CompletionCallback;
 import org.mule.runtime.extension.api.runtime.route.Chain;
@@ -57,6 +61,10 @@ public class LogOperations implements Initialisable {
   @Inject
   private ConfigurationProperties properties;
 
+  /** For the source of a flow and the location of a failing component (design.md). */
+  @Inject
+  private ConfigurationComponentLocator locator;
+
   /** Only for the application's class loader (ADR 1). */
   @Inject
   private MuleContext muleContext;
@@ -64,7 +72,14 @@ public class LogOperations implements Initialisable {
   /** Element, field and rule already warned about; none of the three comes from the data. */
   private final Set<String> warned = ConcurrentHashMap.newKeySet();
 
+  private final ContextReader reader = new ContextReader();
+  private final TracePointFields context = new TracePointFields(reader);
+  private final FlowStarts starts = new FlowStarts(System::nanoTime);
+  /** The source of each flow that wrote consumer.start, read once. */
+  private final Map<String, Triggers.Source> sources = new ConcurrentHashMap<>();
+
   private DataPolicy policy;
+  private Settings settings;
   private String serviceName;
   private String serviceVersion;
   private String environment;
@@ -82,6 +97,11 @@ public class LogOperations implements Initialisable {
     }
     payloadEnabled = enabled.equals("true");
     try {
+      settings = Settings.of(properties::resolveStringProperty);
+    } catch (IllegalArgumentException e) {
+      throw failure("tenavu-logger: " + e.getMessage(), e);
+    }
+    try {
       // The application's loader: the extension's own does not see the files of a company jar.
       policy = Policies.of(muleContext.getExecutionClassLoader(),
           Policies.lookup(properties::resolveStringProperty));
@@ -91,17 +111,22 @@ public class LogOperations implements Initialisable {
   }
 
   /**
-   * Writes one log event to the logger tenavu.logger. The Mule message is not changed.
+   * Writes one log event to the logger tenavu.logger. The Mule message is not changed. The
+   * trace point fills its own fields from the Mule event (contract section 1).
    *
    * @param level TRACE, DEBUG, INFO, WARN or ERROR
    * @param message the event's body
    * @param eventName a fixed, lowercase, dotted name of the event
-   * @param tracePoint START, END, BEFORE_REQUEST, AFTER_REQUEST, FLOW or EXCEPTION
+   * @param tracePoint server.start, server.end, consumer.start, consumer.end, internal or error
    * @param processStage the business process stage
-   * @param outcome the outcome, in lowercase snake_case
+   * @param outcome the outcome, in lowercase snake_case; server.end and consumer.end compute it
    * @param content what the application chooses to log, masked
-   * @param payload the payload, written only at TRACE or DEBUG where the environment enables it
+   * @param payload the message payload: its size and media type, and at DEBUG on server.* and
+   *     consumer.* its masked value where the environment enables it
    * @param attributes further top-level fields, with dotted keys
+   * @param messageAttributes the message attributes, read for the trace point's fields
+   * @param error the error of an error handler, read for the error and outcome fields
+   * @param status the HTTP status the flow answers with, for server.end
    */
   public void log(CorrelationInfo correlation, ComponentLocation location,
       @Optional(defaultValue = "INFO") String level,
@@ -111,31 +136,41 @@ public class LogOperations implements Initialisable {
       @Optional String processStage,
       @Optional String outcome,
       @Optional TypedValue<Object> content,
-      @Optional TypedValue<Object> payload,
-      @Optional Map<String, Object> attributes) {
+      @Optional(defaultValue = "#[payload]") TypedValue<Object> payload,
+      @Optional Map<String, Object> attributes,
+      @Optional(defaultValue = "#[attributes]") @Placement(tab = Placement.ADVANCED_TAB) Object messageAttributes,
+      @Optional(defaultValue = "#[error]") @Placement(tab = Placement.ADVANCED_TAB) Object error,
+      @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) Object status) {
     Warnings warnings = warnings(location);
     Severity severity = Severity.of(level, warnings);
+    // Before the level check: a disabled end still forgets its start.
+    Long duration = flowDuration(tracePoint, correlation, warnings);
     // Checked first: a disabled level costs no masking and reads nothing.
     if (severity.isEnabled(EVENTS)) {
-      LogEvent.Fields fields = new LogEvent.Fields(message.getValue(), eventName, tracePoint, processStage,
-          outcome, source(content), source(payload), attributes);
-      severity.write(EVENTS, line(correlation, location, severity, fields, warnings));
+      LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
+          processStage, outcome, content, payload, attributes, messageAttributes, error, status, duration);
+      EventWriter.write(EVENTS, severity, build(correlation, location, severity, fields, warnings),
+          settings.format(), warnings);
     }
   }
 
   /**
-   * Writes the same event as log and returns it, also when the level is not enabled. Use it
-   * with a target: without one the event replaces the payload.
+   * Writes the same event as log and returns its JSON, also when the level is not enabled and
+   * whatever tenavu.log.format says. Use it with a target: without one the event replaces the
+   * payload.
    *
    * @param level TRACE, DEBUG, INFO, WARN or ERROR
    * @param message the event's body
    * @param eventName a fixed, lowercase, dotted name of the event
-   * @param tracePoint START, END, BEFORE_REQUEST, AFTER_REQUEST, FLOW or EXCEPTION
+   * @param tracePoint server.start, server.end, consumer.start, consumer.end, internal or error
    * @param processStage the business process stage
-   * @param outcome the outcome, in lowercase snake_case
+   * @param outcome the outcome, in lowercase snake_case; server.end and consumer.end compute it
    * @param content what the application chooses to log, masked
-   * @param payload the payload, written only at TRACE or DEBUG where the environment enables it
+   * @param payload the message payload, as in log
    * @param attributes further top-level fields, with dotted keys
+   * @param messageAttributes the message attributes, read for the trace point's fields
+   * @param error the error of an error handler, read for the error and outcome fields
+   * @param status the HTTP status the flow answers with, for server.end
    */
   // A String with a strict media type: Mule then adds no parameter besides target and
   // targetValue (no outputMimeType, no streamingStrategy).
@@ -148,17 +183,21 @@ public class LogOperations implements Initialisable {
       @Optional String processStage,
       @Optional String outcome,
       @Optional TypedValue<Object> content,
-      @Optional TypedValue<Object> payload,
-      @Optional Map<String, Object> attributes) {
+      @Optional(defaultValue = "#[payload]") TypedValue<Object> payload,
+      @Optional Map<String, Object> attributes,
+      @Optional(defaultValue = "#[attributes]") @Placement(tab = Placement.ADVANCED_TAB) Object messageAttributes,
+      @Optional(defaultValue = "#[error]") @Placement(tab = Placement.ADVANCED_TAB) Object error,
+      @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) Object status) {
     Warnings warnings = warnings(location);
     Severity severity = Severity.of(level, warnings);
-    LogEvent.Fields fields = new LogEvent.Fields(message.getValue(), eventName, tracePoint, processStage,
-        outcome, source(content), source(payload), attributes);
-    String line = line(correlation, location, severity, fields, warnings);
+    Long duration = flowDuration(tracePoint, correlation, warnings);
+    LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
+        processStage, outcome, content, payload, attributes, messageAttributes, error, status, duration);
+    LogEvent.Built event = build(correlation, location, severity, fields, warnings);
     if (severity.isEnabled(EVENTS)) {
-      severity.write(EVENTS, line);
+      EventWriter.write(EVENTS, severity, event, settings.format(), warnings);
     }
-    return line;
+    return event.json();
   }
 
   /**
@@ -192,8 +231,8 @@ public class LogOperations implements Initialisable {
           }
 
           @Override
-          public void write(Severity severity, String line) {
-            severity.write(EVENTS, line);
+          public void write(Severity severity, LogEvent.Built event) {
+            EventWriter.write(EVENTS, severity, event, settings.format(), warnings);
           }
         },
         Severity.of(level, warnings),
@@ -206,9 +245,74 @@ public class LogOperations implements Initialisable {
         correlation.getCorrelationId(), location.getRootContainerName(), payloadEnabled);
   }
 
-  private String line(CorrelationInfo correlation, ComponentLocation location, Severity severity,
+  private LogEvent.Built build(CorrelationInfo correlation, ComponentLocation location, Severity severity,
       LogEvent.Fields fields, Warnings warnings) {
-    return new LogEvent(policy, warnings).line(context(correlation, location), severity, fields, Instant.now());
+    return new LogEvent(policy, warnings).build(context(correlation, location), severity, fields, Instant.now());
+  }
+
+  /**
+   * Records the start of a flow, or takes it for the end; the duration is null for every other
+   * trace point and for an end whose start is not held.
+   */
+  private Long flowDuration(String tracePoint, CorrelationInfo correlation, Warnings warnings) {
+    if (TracePoints.startsFlow(tracePoint)) {
+      starts.start(correlation.getEventId(), warnings);
+    } else if (TracePoints.endsFlow(tracePoint)) {
+      return starts.end(correlation.getEventId());
+    }
+    return null;
+  }
+
+  private LogEvent.Fields fields(ComponentLocation location, Severity severity, Warnings warnings,
+      TypedValue<String> message, String eventName, String tracePoint, String processStage, String outcome,
+      TypedValue<Object> content, TypedValue<Object> payload, Map<String, Object> attributes,
+      Object messageAttributes, Object error, Object status, Long duration) {
+    TracePointFields.Derived derived = context.derive(new TracePointFields.Inputs(tracePoint, severity,
+        messageAttributes, held(payload), error, status, duration, sourceOf(tracePoint, location),
+        settings.headers(), this::placeOf), warnings);
+    return new LogEvent.Fields(message.getValue(), eventName, tracePoint, processStage, outcome,
+        source(content), source(payload), attributes, null, derived);
+  }
+
+  /** What the runtime holds of the payload, without reading it. */
+  private static TracePointFields.Held held(TypedValue<Object> typed) {
+    if (typed == null) {
+      return TracePointFields.Held.NONE;
+    }
+    return new TracePointFields.Held(typed.getByteLength(), typed.getDataType().getMediaType().toRfcString());
+  }
+
+  /** The source of the flow that writes consumer.start, read once per flow. */
+  private Triggers.Source sourceOf(String tracePoint, ComponentLocation location) {
+    if (!TracePoints.CONSUMER_START.equals(tracePoint) || locator == null) {
+      return null;
+    }
+    return sources.computeIfAbsent(location.getRootContainerName(), flow -> {
+      try {
+        return locator.find(Location.builder().globalName(flow).addSourcePart().build())
+            .map(Component::getIdentifier)
+            .map(identifier -> Triggers.of(identifier.getNamespace(), identifier.getName()))
+            .orElse(Triggers.OTHER);
+      } catch (RuntimeException e) {
+        return Triggers.OTHER;
+      }
+    });
+  }
+
+  /** The place of the component a failing-component text names; null when unknown. */
+  private TracePointFields.Place placeOf(String path) {
+    if (locator == null) {
+      return null;
+    }
+    try {
+      return locator.find(Location.builderFromStringRepresentation(path).build())
+          .map(Component::getLocation)
+          .map(place -> new TracePointFields.Place(place.getFileName().orElse(null),
+              place.getLineInFile().orElse(null), place.getLocation()))
+          .orElse(null);
+    } catch (RuntimeException e) {
+      return null;
+    }
   }
 
   private static ContentReader.Source source(TypedValue<Object> typed) {

@@ -2,21 +2,21 @@
 
 ## 1. Contract
 
-- [ ] 1.1 tenavu-contract#14 merged (its own pull request, approved with this change at gate 1). Verify: its `scripts/check.py` and CI on `main`.
-- [ ] 1.2 Move the pin to that commit, adding `vectors/rendering` and `vectors/trace-points` to the files `scripts/contract-files.sh` copies. Verify: `scripts/contract-files.sh check <tenavu-contract>`; `SchemaIT` and `EmittedLineIT` run against the new schema.
+- [x] 1.1 tenavu-contract#14 merged (its own pull request, approved with this change at gate 1). Verify: its `scripts/check.py` and CI on `main`.
+- [x] 1.2 Move the pin to that commit, adding `vectors/rendering` and `vectors/trace-points` to the files `scripts/contract-files.sh` copies. Verify: `scripts/contract-files.sh check <tenavu-contract>`; `SchemaIT` and `EmittedLineIT` run against the new schema.
 
 ## 2. Event and context (plain Java)
 
-- [ ] 2.1 New trace point values and the warning for old ones: "Rejected values", "All set", "Masked into an invalid value": `LogEventTest` (unit).
-- [ ] 2.2 Context reader over foreign attribute objects (getters by name, cached; `MultiMap` headers): "Getter throws", "Not an HTTP flow", "Nothing to take": `ContextReaderTest` (unit, fake attribute classes).
-- [ ] 2.3 Fields per trace point and the connector's fields: "Caller sends a status", "Internal step", "Unusable status", "Application outcome", "Not found and failure", "Handled not found and handled success", "Rejected application outcome", "Response of unknown length", "Handled error", "Unknown media type": `TracePointTest` (unit, every event checked against the pinned schema); the contract's `vectors/trace-points/fields.json`: `TracePointVectorsTest` (unit).
+- [x] 2.1 New trace point values and the warning for old ones: "Rejected values", "All set", "Masked into an invalid value": `LogEventTest` (unit).
+- [x] 2.2 Context reader over foreign attribute objects (getters by name, cached; `MultiMap` headers): "Getter throws", "Not an HTTP flow", "Nothing to take": `ContextReaderTest` (unit, fake attribute classes).
+- [x] 2.3 Fields per trace point and the connector's fields: "Caller sends a status", "Internal step", "Unusable status", "Application outcome", "Not found and failure", "Handled not found and handled success", "Rejected application outcome", "Response of unknown length", "Handled error", "Unknown media type": `TracePointTest` (unit, every event checked against the pinned schema); the contract's `vectors/trace-points/fields.json`: `TracePointVectorsTest` (unit).
 - [ ] 2.4 Start map: "End without start", "Full map", "Overlapping requests", "Second start": `FlowStartsTest` (unit, 10,002 entries; two threads); "Disabled end": `log-context-test-suite.xml`; observe and record in design.md whether a flow reached by `flow-ref` keeps the event id.
-- [ ] 2.5 First record in design.md the `getFailingComponent()` string observed on CE 4.9.0 (an MUnit error handler). Error point from a fake `org.mule.runtime.api.message.Error`: "Secret and long description", "No error", "Stack trace", "Stack trace at ERROR", "Unknown failing component": `ErrorPointTest` (unit).
-- [ ] 2.6 DEBUG details and the header list: "INFO reads nothing more" (a payload that throws), query redaction: `DebugDetailsTest` (unit); "Wrong list": `PropertiesTest` (unit).
+- [x] 2.5 First record in design.md the `getFailingComponent()` string observed on CE 4.9.0 (an MUnit error handler). Error point from a fake `org.mule.runtime.api.message.Error`: "Secret and long description", "No error", "Stack trace", "Stack trace at ERROR", "Unknown failing component": `ErrorPointTest` (unit).
+- [x] 2.6 DEBUG details and the header list: "INFO reads nothing more" (a payload that throws), query redaction: `DebugDetailsTest` (unit); "Wrong list": `PropertiesTest` (unit).
 
 ## 3. Renderings
 
-- [ ] 3.1 Text renderer: "One event, two renderings", "Awkward values", "Key order", "Control character", "Full correlation id", "INFO", "DEBUG": `TextRendererTest` (unit); the contract's `vectors/rendering/text.json`: `TextRenderingVectorsTest` (unit).
+- [x] 3.1 Text renderer: "One event, two renderings", "Awkward values", "Key order", "Control character", "Full correlation id", "INFO", "DEBUG": `TextRendererTest` (unit); the contract's `vectors/rendering/text.json`: `TextRenderingVectorsTest` (unit).
 - [ ] 3.2 MDC: "Restored", "Appender fails": `TextRendererTest` with a capturing slf4j provider (unit); "Fields for an appender": `log-rendering-test-suite.xml` (MUnit) with a `%X{...}` pattern in `log4j2-test.xml`.
 - [ ] 3.3 Property: "Default", "Wrong value": `PropertiesTest` (unit) and one deployment failure in `log-operation-test-suite.xml`.
 - [ ] 3.4 "Text and target", "Masked value": `log-rendering-test-suite.xml` (MUnit).

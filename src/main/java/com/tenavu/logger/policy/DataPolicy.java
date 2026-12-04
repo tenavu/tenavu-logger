@@ -44,6 +44,11 @@ public final class DataPolicy {
     return new DataPolicy(new PolicyLoader(classpath, properties).load());
   }
 
+  /** Whether the contract's floor names this field (section 2, "Floor"), compared normalised. */
+  public static boolean isFloorName(String name) {
+    return Names.isFloor(name);
+  }
+
   /** Masks a value made of maps, lists, strings, numbers, booleans and nulls. */
   public Masked mask(Section section, Object value) {
     return new Masking(rules, text).section(section, value);

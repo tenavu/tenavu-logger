@@ -153,12 +153,12 @@ class LogEventTest {
   void allSet() {
     Call call = new Call();
     call.eventName = "orders.order_received";
-    call.tracePoint = "START";
+    call.tracePoint = "server.start";
     call.processStage = "validation";
     call.outcome = "success";
     JsonNode event = log(call);
     assertEquals("orders.order_received", event.get("otel.event.name").asText());
-    assertEquals("START", event.get("tenavu.trace_point").asText());
+    assertEquals("server.start", event.get("tenavu.trace_point").asText());
     assertEquals("validation", event.get("tenavu.process.stage").asText());
     assertEquals("success", event.get("tenavu.outcome").asText());
     assertEquals(List.of(), warnings);
@@ -170,7 +170,7 @@ class LogEventTest {
     Call call = new Call();
     call.eventName = "tenavu.audit";
     call.outcome = "Not Ok";
-    call.tracePoint = "MIDDLE";
+    call.tracePoint = "START";
     JsonNode event = log(call);
     assertFalse(event.has("otel.event.name"));
     assertFalse(event.has("tenavu.outcome"));
@@ -178,7 +178,7 @@ class LogEventTest {
     assertEquals(List.of("eventName", "tracePoint", "outcome"),
         warnings.stream().map(warning -> warning.substring(0, warning.indexOf('|'))).toList());
     assertFalse(String.join("\n", warnings).contains("Not Ok"));
-    assertFalse(String.join("\n", warnings).contains("MIDDLE"));
+    assertFalse(String.join("\n", warnings).contains("START"));
   }
 
   @Test
@@ -277,6 +277,7 @@ class LogEventTest {
     call.payload = json("{\"contact\":\"" + EMAIL + "\"}");
     call.severity = Severity.DEBUG;
     call.payloadEnabled = true;
+    call.tracePoint = "server.start";
     JsonNode event = log(call);
     assertFalse(everythingLogged().contains(EMAIL), line);
     // Body and attributes first, then content, then payload.
@@ -308,6 +309,7 @@ class LogEventTest {
         Call call = new Call();
         call.severity = severity;
         call.payloadEnabled = enabled;
+        call.tracePoint = "server.start";
         call.payload = source(stream, "application/json");
         warnings.clear();
         JsonNode event = log(call);
@@ -337,6 +339,7 @@ class LogEventTest {
     Call call = new Call();
     call.severity = Severity.DEBUG;
     call.payloadEnabled = true;
+    call.tracePoint = "server.start";
     call.content = json("{\"orderId\":\"A-1\"}");
     call.payload = json("{\"note\":\"" + "x".repeat(8000) + "\"}");
     JsonNode event = log(call);
@@ -549,10 +552,10 @@ class LogEventTest {
   @DisplayName("Caller sends the same keys")
   void callerSendsTheScopesKeys() {
     Map<String, Object> attributes = map("tenavu.duration_ms", 999999, "error.type", "APP:OTHER");
-    JsonNode before = logScope("BEFORE_REQUEST", new LogEvent.Call(null, null), attributes);
+    JsonNode before = logScope("client.start", new LogEvent.Call(null, null), attributes);
     assertFalse(before.has("tenavu.duration_ms"));
     assertFalse(before.has("error.type"));
-    JsonNode after = logScope("AFTER_REQUEST", new LogEvent.Call(12L, "FILE:ILLEGAL_PATH"), attributes);
+    JsonNode after = logScope("client.end", new LogEvent.Call(12L, "FILE:ILLEGAL_PATH"), attributes);
     assertEquals(12, after.get("tenavu.duration_ms").intValue());
     assertTrue(after.get("tenavu.duration_ms").isIntegralNumber());
     assertEquals("FILE:ILLEGAL_PATH", after.get("error.type").asText());
@@ -563,8 +566,8 @@ class LogEventTest {
   @Test
   @DisplayName("Caller's error type on success")
   void callersErrorTypeOnSuccess() {
-    for (String tracePoint : List.of("BEFORE_REQUEST", "AFTER_REQUEST")) {
-      Long duration = tracePoint.equals("AFTER_REQUEST") ? 0L : null;
+    for (String tracePoint : List.of("client.start", "client.end")) {
+      Long duration = tracePoint.equals("client.end") ? 0L : null;
       JsonNode event = logScope(tracePoint, new LogEvent.Call(duration, null), map("error.type", "APP:OTHER"));
       assertFalse(event.has("error.type"), tracePoint);
     }
@@ -573,7 +576,7 @@ class LogEventTest {
   @Test
   @DisplayName("Failed call: an error type the schema rejects is left out")
   void rejectedErrorType() {
-    JsonNode event = logScope("AFTER_REQUEST", new LogEvent.Call(1L, "app:lower"), null);
+    JsonNode event = logScope("client.end", new LogEvent.Call(1L, "app:lower"), null);
     assertFalse(event.has("error.type"));
     assertEquals(1, event.get("tenavu.duration_ms").intValue());
   }
@@ -581,7 +584,7 @@ class LogEventTest {
   @Test
   @DisplayName("Duration: the size limit never drops it")
   void durationSurvivesTheSizeLimit() {
-    JsonNode event = logScope("AFTER_REQUEST", new LogEvent.Call(7L, null), map("com.acme.note", "x".repeat(9000)));
+    JsonNode event = logScope("client.end", new LogEvent.Call(7L, null), map("com.acme.note", "x".repeat(9000)));
     assertTrue(event.get("tenavu.truncated").asBoolean());
     assertEquals(7, event.get("tenavu.duration_ms").intValue());
   }

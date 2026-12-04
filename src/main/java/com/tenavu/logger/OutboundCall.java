@@ -24,15 +24,15 @@ final class OutboundCall {
   interface Sink {
     boolean isEnabled(Severity severity);
 
-    void write(Severity severity, String line);
+    void write(Severity severity, LogEvent.Built event);
   }
 
   /** The scope's parameters, as evaluated before the call; any of them may be null. */
   record Parameters(String message, String eventName, String processStage, Map<String, Object> attributes) {
   }
 
-  private static final String BEFORE = "BEFORE_REQUEST";
-  private static final String AFTER = "AFTER_REQUEST";
+  private static final String BEFORE = TracePoints.CLIENT_START;
+  private static final String AFTER = TracePoints.CLIENT_END;
 
   private final LogEvent events;
   private final LogEvent.Context context;
@@ -85,7 +85,7 @@ final class OutboundCall {
       LogEvent.Fields fields = new LogEvent.Fields(message, parameters.eventName(), tracePoint,
           parameters.processStage(), null, null, null, parameters.attributes(),
           new LogEvent.Call(durationMs, errorType));
-      sink.write(severity, events.line(context, severity, fields, Instant.now()));
+      sink.write(severity, events.build(context, severity, fields, Instant.now()));
     } catch (RuntimeException | StackOverflowError | LinkageError e) {
       // A class that fails to load in an appender must not leave the callback uncalled.
       warnings.warn("event", "failed", "an event of the scope could not be written (" + e.getClass().getName() + ")");

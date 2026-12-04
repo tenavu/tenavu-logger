@@ -64,7 +64,7 @@
       <munit-tools:assert-that doc:name="The status" expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
       <set-variable variableName="marker" value="http.stock" doc:name="Marker"/>
       <flow-ref name="find-http-events" doc:name="Find the events"/>
-      <munit-tools:assert-that doc:name="Both events" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['BEFORE_REQUEST', 'AFTER_REQUEST'])]"/>
+      <munit-tools:assert-that doc:name="Both events" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['client.start', 'client.end'])]"/>
       <munit-tools:assert-that doc:name="Duration" expression="#[vars.events[1].'tenavu.duration_ms' != null]" is="#[MunitTools::equalTo(true)]"/>
     </munit:validation>
   </munit:test>

@@ -36,7 +36,7 @@
     <munit:validation>
       <set-variable variableName="marker" value="scope.success" doc:name="Marker"/>
       <flow-ref name="find-events" doc:name="Find the events"/>
-      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['BEFORE_REQUEST', 'AFTER_REQUEST'])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['client.start', 'client.end'])]"/>
       <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.severity_text as String)]" is="#[MunitTools::equalTo(['INFO', 'INFO'])]"/>
       <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.correlation_id')]" is="#[MunitTools::equalTo([correlationId, correlationId])]"/>
       <munit-tools:assert-that doc:name="Check" expression="#[sizeOf((vars.events map ((e) -> e.'tenavu.flow.name')) distinctBy $)]" is="#[MunitTools::equalTo(1)]"/>
@@ -64,7 +64,7 @@
       <set-variable variableName="marker" value="scope.retried" doc:name="Marker"/>
       <flow-ref name="find-events" doc:name="Find the events"/>
       <munit-tools:assert-that doc:name="Check" expression="#[sizeOf(vars.events)]" is="#[MunitTools::equalTo(4)]"/>
-      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['BEFORE_REQUEST', 'AFTER_REQUEST', 'BEFORE_REQUEST', 'AFTER_REQUEST'])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['client.start', 'client.end', 'client.start', 'client.end'])]"/>
     </munit:validation>
   </munit:test>
 
@@ -103,7 +103,7 @@
       <munit-tools:assert-that doc:name="Check" expression="#[vars.handled]" is="#[MunitTools::equalTo('FILE:ILLEGAL_PATH')]"/>
       <set-variable variableName="marker" value="scope.connector" doc:name="Marker"/>
       <flow-ref name="find-events" doc:name="Find the events"/>
-      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['BEFORE_REQUEST', 'AFTER_REQUEST'])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['client.start', 'client.end'])]"/>
       <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.severity_text as String)]" is="#[MunitTools::equalTo(['INFO', 'ERROR'])]"/>
       <munit-tools:assert-that doc:name="Check" expression="#[vars.events[1].'error.type']" is="#[MunitTools::equalTo('FILE:ILLEGAL_PATH')]"/>
       <munit-tools:assert-that doc:name="Check" expression="#[vars.events[1].'tenavu.duration_ms' >= 0]" is="#[MunitTools::equalTo(true)]"/>
@@ -166,7 +166,7 @@
     <munit:validation>
       <set-variable variableName="marker" value="scope.quietfailure" doc:name="Marker"/>
       <flow-ref name="find-events" doc:name="Find the events"/>
-      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['AFTER_REQUEST'])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['client.end'])]"/>
       <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.severity_text as String)]" is="#[MunitTools::equalTo(['ERROR'])]"/>
     </munit:validation>
   </munit:test>

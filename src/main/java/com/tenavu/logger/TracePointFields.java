@@ -1,0 +1,345 @@
+/*
+ * What each trace point fills by itself from the Mule event (contract section 1, "Trace points",
+ * "Durations", "Outcome", "DEBUG", "Query"). Why: plain Java over references the operation
+ * hands over, so every row of the table is tested without a runtime. Light by rule: a field is
+ * read only when its trace point needs it, and the DEBUG extras only for an event written at
+ * DEBUG or TRACE. What can go wrong: nothing is thrown; what cannot be read is left out, with
+ * a warning that never holds a value (except a field the runtime simply does not hold).
+ */
+package com.tenavu.logger;
+
+import com.tenavu.logger.policy.DataPolicy;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+
+import org.mule.runtime.api.message.Error;
+import org.mule.runtime.api.message.ErrorType;
+
+/** Derives the fields of a trace point. */
+final class TracePointFields {
+
+  /** What the runtime already holds of the payload; nothing here reads it. */
+  record Held(OptionalLong byteLength, String mediaType) {
+    static final Held NONE = new Held(OptionalLong.empty(), null);
+  }
+
+  /** The location of a component of the configuration. */
+  record Place(String file, Integer line, String path) {
+  }
+
+  /** What one call gives a trace point; any reference may be null. */
+  record Inputs(String tracePoint, Severity severity, Object messageAttributes, Held payload, Object error,
+      Object status, Long durationMs, Triggers.Source source, List<String> headers,
+      Function<String, Place> places) {
+  }
+
+  /** The fields, the outcome to use when the application gives none, and the keys the point owns. */
+  record Derived(Map<String, Object> fields, String outcome, List<String> maskedPaths, Set<String> keys,
+      String prefix) {
+    static final Derived NONE = new Derived(Map.of(), null, List.of(), Set.of(), null);
+
+    boolean reserves(String key) {
+      return keys.contains(key) || prefix != null && key.startsWith(prefix);
+    }
+  }
+
+  static final int MESSAGE_LIMIT = 500;
+  private static final String HEADER_PREFIX = "http.request.header.";
+  private static final Pattern MEDIA_TYPE = Pattern.compile("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+");
+  private static final String CLIENT_ID_HEADER = "client_id";
+  private static final String LENGTH_HEADER = "content-length";
+
+  private final ContextReader reader;
+
+  TracePointFields(ContextReader reader) {
+    this.reader = reader;
+  }
+
+  Derived derive(Inputs in, Warnings warnings) {
+    String point = in.tracePoint();
+    if (point == null || !TracePoints.ALL.contains(point) || TracePoints.isCall(point)) {
+      return Derived.NONE;
+    }
+    Map<String, Object> fields = new LinkedHashMap<>();
+    List<String> masked = new ArrayList<>();
+    String outcome = null;
+    Set<String> keys = Set.of();
+    String prefix = null;
+    switch (point) {
+      case TracePoints.SERVER_START -> {
+        keys = Set.of("http.request.method", "http.route", "http.request.body.size", "url.query");
+        prefix = HEADER_PREFIX;
+        serverStart(in, fields, masked, warnings);
+      }
+      case TracePoints.SERVER_END -> {
+        keys = Set.of("http.response.status_code", "http.response.body.size");
+        Integer status = status(in.status(), warnings);
+        put(fields, "http.response.status_code", status);
+        in.payload().byteLength().ifPresent(size -> fields.put("http.response.body.size", size));
+        outcome = outcome(point, status, in.error() != null);
+      }
+      case TracePoints.CONSUMER_START -> {
+        keys = Set.of("messaging.system.name", "messaging.destination.name", "messaging.message.body.size");
+        consumerStart(in, fields, warnings);
+      }
+      case TracePoints.CONSUMER_END -> outcome = outcome(point, null, in.error() != null);
+      case TracePoints.ERROR -> {
+        keys = Set.of("error.type", "exception.message", "code.file.path", "code.line.number",
+            "exception.stacktrace");
+        errorPoint(in, fields, warnings);
+      }
+      default -> {
+        // internal: nothing.
+      }
+    }
+    if (TracePoints.endsFlow(point)) {
+      put(fields, "tenavu.duration_ms", in.durationMs());
+    }
+    if (TracePoints.isFlow(point) && !TracePoints.CONSUMER_END.equals(point)) {
+      put(fields, "tenavu.media_type", mediaType(in.payload().mediaType()));
+    }
+    return new Derived(fields, outcome, masked, keys, prefix);
+  }
+
+  // server.start
+
+  private void serverStart(Inputs in, Map<String, Object> fields, List<String> masked, Warnings warnings) {
+    Object attributes = in.messageAttributes();
+    if (!reader.has(attributes, "getMethod")) {
+      return;
+    }
+    put(fields, "http.request.method", reader.text(attributes, "getMethod", "http.request.method", warnings));
+    put(fields, "http.route", reader.text(attributes, "getListenerPath", "http.route", warnings));
+    Map<?, ?> headers = reader.read(attributes, "getHeaders", "tenavu.client.id", warnings) instanceof Map<?, ?> map
+        ? map : null;
+    if (headers != null) {
+      List<String> clientId = ContextReader.header(headers, CLIENT_ID_HEADER);
+      if (!clientId.isEmpty() && !clientId.get(0).isEmpty()) {
+        fields.put("tenavu.client.id", clientId.get(0));
+      }
+    }
+    OptionalLong size = in.payload().byteLength();
+    if (size.isPresent()) {
+      fields.put("http.request.body.size", size.getAsLong());
+    } else if (headers != null) {
+      Long length = length(ContextReader.header(headers, LENGTH_HEADER));
+      put(fields, "http.request.body.size", length);
+    }
+    if (in.severity().isDiagnostic()) {
+      if (headers != null) {
+        for (String name : in.headers()) {
+          // A floor name never goes through, even when the list names it.
+          List<String> values = DataPolicy.isFloorName(name) ? List.of() : ContextReader.header(headers, name);
+          if (!values.isEmpty()) {
+            fields.put(HEADER_PREFIX + name, values);
+          }
+        }
+      }
+      String query = reader.text(attributes, "getQueryString", "url.query", warnings);
+      if (query != null) {
+        Query redacted = redact(query);
+        fields.put("url.query", redacted.text());
+        if (redacted.masked()) {
+          masked.add("url.query");
+        }
+      }
+    }
+  }
+
+  private static Long length(List<String> values) {
+    if (values.isEmpty()) {
+      return null;
+    }
+    try {
+      long length = Long.parseLong(values.get(0).trim());
+      return length >= 0 ? length : null;
+    } catch (NumberFormatException e) {
+      return null;
+    }
+  }
+
+  // consumer.start
+
+  private void consumerStart(Inputs in, Map<String, Object> fields, Warnings warnings) {
+    Triggers.Source source = in.source() == null ? Triggers.OTHER : in.source();
+    fields.put("tenavu.trigger", source.trigger());
+    if (source.system() == null) {
+      return;
+    }
+    fields.put("messaging.system.name", source.system());
+    in.payload().byteLength().ifPresent(size -> fields.put("messaging.message.body.size", size));
+    if (source.system().equals("vm")) {
+      put(fields, "messaging.destination.name",
+          reader.text(in.messageAttributes(), "getQueueName", "messaging.destination.name", warnings));
+    }
+  }
+
+  // error
+
+  private void errorPoint(Inputs in, Map<String, Object> fields, Warnings warnings) {
+    if (!(in.error() instanceof Error error)) {
+      return;
+    }
+    try {
+      ErrorType type = error.getErrorType();
+      if (type != null) {
+        fields.put("error.type", type.getNamespace() + ":" + type.getIdentifier());
+      }
+      put(fields, "exception.message", error.getDescription());
+      place(error, in.places(), fields);
+      if (in.severity().isDiagnostic() && error.getCause() != null) {
+        StringWriter text = new StringWriter();
+        error.getCause().printStackTrace(new PrintWriter(text));
+        fields.put("exception.stacktrace", text.toString());
+      }
+    } catch (RuntimeException | StackOverflowError | LinkageError e) {
+      warnings.warn("error", "context", "the error could not be read (" + e.getClass().getName()
+          + "): its fields are left out");
+    }
+  }
+
+  /** The failing component names a location before its first " @ "; unknown ones leave no field. */
+  private static void place(Error error, Function<String, Place> places, Map<String, Object> fields) {
+    String failing = error.getFailingComponent();
+    if (failing == null || places == null) {
+      return;
+    }
+    int at = failing.indexOf(" @ ");
+    String path = (at < 0 ? failing : failing.substring(0, at)).trim();
+    if (path.isEmpty()) {
+      return;
+    }
+    Place place = places.apply(path);
+    if (place == null) {
+      return;
+    }
+    put(fields, "tenavu.component.path", place.path());
+    put(fields, "code.file.path", place.file());
+    put(fields, "code.line.number", place.line());
+  }
+
+  // Pure rules, pinned by the contract's trace point vectors.
+
+  /** Contract section 1, "Outcome", for an application that gave none. */
+  static String outcome(String tracePoint, Integer status, boolean error) {
+    if (TracePoints.SERVER_END.equals(tracePoint) && status != null) {
+      return status == 404 ? "not_found" : status >= 400 ? "failure" : "success";
+    }
+    return error ? "failure" : "success";
+  }
+
+  /** The status when it is a whole number from 100 to 599, or a string of three digits in that range. */
+  private static Integer status(Object value, Warnings warnings) {
+    if (value == null) {
+      return null;
+    }
+    Integer status = null;
+    try {
+      if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte
+          || value instanceof BigInteger) {
+        status = new BigInteger(value.toString()).bitLength() < 31 ? Integer.valueOf(value.toString()) : null;
+      } else if (value instanceof BigDecimal decimal) {
+        status = decimal.stripTrailingZeros().scale() <= 0 && decimal.abs().compareTo(BigDecimal.valueOf(100000)) < 0
+            ? decimal.intValue() : null;
+      } else if (value instanceof CharSequence text && text.length() == 3
+          && text.chars().allMatch(c -> c >= '0' && c <= '9')) {
+        status = Integer.valueOf(text.toString());
+      }
+    } catch (NumberFormatException e) {
+      status = null;
+    }
+    if (status == null || status < 100 || status > 599) {
+      warnings.warn("status", "value", "status is left out: not a whole number from 100 to 599");
+      return null;
+    }
+    return status;
+  }
+
+  /** The media type up to its first {@code ;}, trimmed, lowercase, as {@code type/subtype} with no wildcard. */
+  static String mediaType(String raw) {
+    if (raw == null) {
+      return null;
+    }
+    int semicolon = raw.indexOf(';');
+    String type = (semicolon < 0 ? raw : raw.substring(0, semicolon)).trim().toLowerCase(Locale.ROOT);
+    return MEDIA_TYPE.matcher(type).matches() ? type : null;
+  }
+
+  /** A query as it is written, and whether a value was replaced. */
+  record Query(String text, boolean masked) {
+  }
+
+  /** Replaces the value of every parameter whose decoded name is a floor name with REDACTED. */
+  static Query redact(String query) {
+    StringBuilder out = new StringBuilder(query.length());
+    boolean masked = false;
+    for (String piece : query.split("&", -1)) {
+      int equals = piece.indexOf('=');
+      if (equals >= 0 && DataPolicy.isFloorName(decode(piece.substring(0, equals)))) {
+        piece = piece.substring(0, equals + 1) + "REDACTED";
+        masked = true;
+      }
+      out.append(piece).append('&');
+    }
+    out.setLength(out.length() - 1);
+    return new Query(out.toString(), masked);
+  }
+
+  /** Percent-decoding as UTF-8; a malformed escape stays as written. */
+  private static String decode(String name) {
+    if (name.indexOf('%') < 0) {
+      return name;
+    }
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    StringBuilder out = new StringBuilder();
+    for (int i = 0; i < name.length(); i++) {
+      char c = name.charAt(i);
+      int high = c == '%' && i + 2 < name.length() ? Character.digit(name.charAt(i + 1), 16) : -1;
+      int low = high >= 0 ? Character.digit(name.charAt(i + 2), 16) : -1;
+      if (high >= 0 && low >= 0) {
+        bytes.write(high * 16 + low);
+        i += 2;
+      } else {
+        flush(bytes, out);
+        out.append(c);
+      }
+    }
+    flush(bytes, out);
+    return out.toString();
+  }
+
+  private static void flush(ByteArrayOutputStream bytes, StringBuilder out) {
+    if (bytes.size() > 0) {
+      out.append(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+      bytes.reset();
+    }
+  }
+
+  /** The first 500 code points and "..." when the text is longer than 500 code points. */
+  static String cut(String text) {
+    if (text.codePointCount(0, text.length()) <= MESSAGE_LIMIT) {
+      return text;
+    }
+    return text.substring(0, text.offsetByCodePoints(0, MESSAGE_LIMIT)) + "...";
+  }
+
+  private static void put(Map<String, Object> fields, String key, Object value) {
+    if (value != null) {
+      fields.put(key, value);
+    }
+  }
+}
