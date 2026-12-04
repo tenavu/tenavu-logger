@@ -25,16 +25,16 @@ git -C "$contract" cat-file -e "$commit^{commit}"
 # A vector folder this script does not know would be skipped without a word. The error table
 # vectors are left out on purpose: nothing here runs them yet.
 unknown=$(git -C "$contract" ls-tree -d --name-only "$commit" vectors/ |
-  grep -vxE 'vectors/(masking|packs|errors)' || true)
+  grep -vxE 'vectors/(masking|packs|errors|rendering|trace-points)' || true)
 [[ -z $unknown ]] || {
   echo "vector folders not copied: $unknown" >&2
   exit 1
 }
 
-# Every schema, masking vector and pack vector of the commit, plus the shipped pack: "<contract path> <copy>".
+# Every schema, masking, pack, rendering and trace point vector of the commit, plus the shipped pack: "<contract path> <copy>".
 files=$(
   echo "packs/uk.yaml src/main/resources/com/tenavu/logger/packs/uk.yaml"
-  git -C "$contract" ls-tree --name-only "$commit" schemas/ vectors/masking/ vectors/packs/ vectors/vectors.schema.json |
+  git -C "$contract" ls-tree --name-only "$commit" schemas/ vectors/masking/ vectors/packs/ vectors/rendering/ vectors/trace-points/ vectors/vectors.schema.json |
     while read -r path; do echo "$path $pinned/$path"; done
 )
 
