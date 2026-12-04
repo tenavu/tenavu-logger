@@ -283,7 +283,7 @@
   <!-- Observed on CE 4.9.0: a flow reached by flow-ref runs under a child event id (the caller's id
        followed by _<digits>), and the map of starts finds the start of its ancestor (design.md,
        "The start map"). -->
-  <munit:test name="flow-reference" description="Observation: a flow reached by flow-ref keeps the start of its caller">
+  <munit:test name="flow-reference" description="Referenced flow">
     <munit:execution>
       <tenavu-logger:log tracePoint="server.start" message="Start in the caller" doc:name="Start"/>
       <flow-ref name="ctx-child" doc:name="Run the referenced flow"/>

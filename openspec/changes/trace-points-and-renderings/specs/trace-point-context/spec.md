@@ -76,7 +76,7 @@ On `consumer.end` the operation SHALL add the flow duration and, when `outcome` 
 - **THEN** the outcome is `failure`
 
 ### Requirement: Flow duration
-`server.start` and `consumer.start` SHALL record a start under the Mule event id, replacing one the event already has, and `server.end` or `consumer.end` SHALL take and forget the start of the same id and write `tenavu.duration_ms` from it; both whatever `level` is. At most 10,000 starts SHALL be held; a new one drops the eldest, and only the application's first drop SHALL warn. An end without a start of its id SHALL write no duration.
+`server.start` and `consumer.start` SHALL record a start under the Mule event id, replacing one the event already has, and `server.end` or `consumer.end` SHALL take and forget the start of its id or, without one, of its nearest parent id (a flow reached by `flow-ref`, design.md) and write `tenavu.duration_ms` from it; both whatever `level` is. At most 10,000 starts SHALL be held; a new one drops the eldest, and only the first drop warns. An end with no such start SHALL write no duration.
 
 #### Scenario: Measured flow
 - **WHEN** a flow logs `server.start`, waits 200 ms and logs `server.end` in its error handler
@@ -89,6 +89,10 @@ On `consumer.end` the operation SHALL add the flow duration and, when `outcome` 
 #### Scenario: Disabled end
 - **WHEN** `server.start` is logged at `INFO` and `server.end` at `DEBUG` with the logger at `INFO`
 - **THEN** no start is left in the map
+
+#### Scenario: Referenced flow
+- **WHEN** a flow logs `server.start` and then calls by `flow-ref` a flow that logs `server.end`
+- **THEN** that `server.end` has the caller's duration
 
 #### Scenario: Overlapping requests
 - **WHEN** a slow and a fast request of the same flow overlap
