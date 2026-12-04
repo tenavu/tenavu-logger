@@ -1,0 +1,353 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  What each trace point fills by itself, in a running Mule application: the HTTP listener, the
+  scheduler, the VM listener and the error handler give the runtime's own attributes, which
+  only a runtime shows (trace-point-context and log-operation specs). Each test is named after
+  a scenario. Events are found by the eventName of the flow that wrote them; the JSON that
+  log-to-target returns is also appended to the file EmittedLineIT validates.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:file="http://www.mulesoft.org/schema/mule/file"
+      xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+        http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="log-context-test-suite.xml"/>
+
+  <http:listener-config name="ctx-listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+
+  <http:request-config name="ctx-self" doc:name="Request">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <file:config name="ctx-files" doc:name="Test files"/>
+
+  <vm:config name="ctx-vm" doc:name="VM">
+    <vm:queues>
+      <vm:queue queueName="ctx-orders"/>
+      <vm:queue queueName="ctx-done"/>
+    </vm:queues>
+  </vm:config>
+
+  <!-- vars.events: the events whose otel.event.name is vars.marker, in the order they were written. -->
+  <sub-flow name="find-context-events">
+    <set-variable variableName="events" doc:name="Read the events of this test"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter ((line) -> line contains ("\"otel.event.name\":\"" ++ vars.marker ++ "\"")) map ((line) -> read(line, "application/json"))]'/>
+  </sub-flow>
+
+  <!-- The JSON that log-to-target returned, for EmittedLineIT. -->
+  <sub-flow name="record-context-target">
+    <file:write config-ref="ctx-files" path='#[p("tenavu.logger.targets")]' mode="APPEND" doc:name="Keep the event">
+      <file:content>#[vars.event]</file:content>
+    </file:write>
+    <file:write config-ref="ctx-files" path='#[p("tenavu.logger.targets")]' mode="APPEND" doc:name="End the line">
+      <file:content>#["\n"]</file:content>
+    </file:write>
+  </sub-flow>
+
+  <!-- The HTTP flows: each is called by one test. -->
+  <flow name="ctx-payments">
+    <http:listener config-ref="ctx-listener" path="/ctx/payments" allowedMethods="POST" doc:name="Listener"/>
+    <tenavu-logger:log eventName="ctx.request" tracePoint="server.start" message="Request received" doc:name="Server start"/>
+    <set-variable variableName="read" value="#[payload.p]" doc:name="Read the whole body"/>
+    <set-payload value="#[vars.read]" doc:name="Answer"/>
+  </flow>
+
+  <flow name="ctx-created">
+    <http:listener config-ref="ctx-listener" path="/ctx/created" doc:name="Listener"/>
+    <set-variable variableName="httpStatus" value="#[201]" doc:name="Set the status"/>
+    <set-payload value="created" doc:name="Answer"/>
+    <tenavu-logger:log eventName="ctx.created" tracePoint="server.end" message="Answered" doc:name="Server end"/>
+  </flow>
+
+  <flow name="ctx-measured">
+    <http:listener config-ref="ctx-listener" path="/ctx/measured" doc:name="Listener"/>
+    <tenavu-logger:log eventName="ctx.measured" tracePoint="server.start" message="Started" doc:name="Server start"/>
+    <set-payload value='#[%dw 2.0 import dw::Runtime output application/java --- Runtime::wait("done", 200)]' doc:name="Wait"/>
+    <raise-error type="APP:SLOW" doc:name="Fail"/>
+    <error-handler>
+      <on-error-continue type="APP:SLOW" doc:name="Answer anyway">
+        <tenavu-logger:log eventName="ctx.measured" tracePoint="server.end" message="Ended" doc:name="Server end"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <flow name="ctx-details">
+    <http:listener config-ref="ctx-listener" path="/ctx/details" doc:name="Listener"/>
+    <tenavu-logger:log-to-target level="DEBUG" tracePoint="server.start" message="Details" target="event" doc:name="Server start at DEBUG"/>
+    <flow-ref name="record-context-target" doc:name="Keep the event"/>
+    <set-payload value="#[vars.event]" doc:name="Answer with the event"/>
+  </flow>
+
+  <flow name="ctx-off">
+    <http:listener config-ref="ctx-listener" path="/ctx/off" doc:name="Listener"/>
+    <tenavu-logger:log-to-target tracePoint="server.start" message="Off" messageAttributes="#[null]" target="event" doc:name="Server start without attributes"/>
+    <flow-ref name="record-context-target" doc:name="Keep the event"/>
+    <set-payload value="#[vars.event]" doc:name="Answer with the event"/>
+  </flow>
+
+  <flow name="ctx-slow">
+    <http:listener config-ref="ctx-listener" path="/ctx/slow" doc:name="Listener"/>
+    <set-payload value='#[%dw 2.0 import dw::Runtime output application/java --- Runtime::wait("late", 1500)]' doc:name="Answer late"/>
+  </flow>
+
+  <flow name="ctx-timeout">
+    <try doc:name="Handle the timeout">
+      <http:request config-ref="ctx-self" method="GET" path="/ctx/slow" responseTimeout="200" doc:name="Call the slow flow"/>
+      <error-handler>
+        <on-error-continue type="HTTP:TIMEOUT" doc:name="Log the error">
+          <tenavu-logger:log-to-target level="ERROR" tracePoint="error" message="Timed out" target="event" doc:name="Error point"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <!-- Consumers. -->
+  <flow name="ctx-ticker">
+    <scheduler doc:name="Scheduler">
+      <scheduling-strategy>
+        <fixed-frequency frequency="1" timeUnit="DAYS"/>
+      </scheduling-strategy>
+    </scheduler>
+    <tenavu-logger:log-to-target tracePoint="consumer.start" message="Tick" target="event" doc:name="Consumer start"/>
+  </flow>
+
+  <flow name="ctx-plain">
+    <tenavu-logger:log-to-target tracePoint="consumer.start" message="Plain" target="event" doc:name="Consumer start without a source"/>
+  </flow>
+
+  <flow name="ctx-vm-consumer">
+    <vm:listener config-ref="ctx-vm" queueName="ctx-orders" doc:name="VM listener"/>
+    <tenavu-logger:log-to-target tracePoint="consumer.start" message="Message" target="event" doc:name="Consumer start"/>
+    <flow-ref name="record-context-target" doc:name="Keep the event"/>
+    <vm:publish config-ref="ctx-vm" queueName="ctx-done" doc:name="Hand the event back">
+      <vm:content>#[vars.event]</vm:content>
+    </vm:publish>
+  </flow>
+
+  <flow name="ctx-child">
+    <tenavu-logger:log-to-target tracePoint="server.end" message="Child end" target="childEnd" doc:name="Server end in the referenced flow"/>
+  </flow>
+
+  <flow name="ctx-start-child">
+    <tenavu-logger:log tracePoint="server.start" message="Start in a referenced flow" doc:name="Server start in the referenced flow"/>
+  </flow>
+
+  <!-- trace-point-context: Server start -->
+
+  <munit:test name="http-request" description="HTTP request">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="ctx-payments"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="ctx-self" method="POST" path="/ctx/payments" doc:name="Post a 412-byte JSON body">
+        <http:body>#['{"p":"' ++ dw::core::Strings::repeat("a", 404) ++ '"}']</http:body>
+        <http:headers>#[{client_id: 'abc', 'Content-Type': 'application/json'}]</http:headers>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The next processor read the whole body" expression="#[sizeOf(payload as String)]" is="#[MunitTools::equalTo(404)]"/>
+      <set-variable variableName="marker" value="ctx.request" doc:name="Marker"/>
+      <flow-ref name="find-context-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="One event" expression="#[sizeOf(vars.events)]" is="#[MunitTools::equalTo(1)]"/>
+      <munit-tools:assert-that doc:name="Method" expression="#[vars.events[0].'http.request.method']" is="#[MunitTools::equalTo('POST')]"/>
+      <munit-tools:assert-that doc:name="Route" expression="#[vars.events[0].'http.route']" is="#[MunitTools::equalTo('/ctx/payments')]"/>
+      <munit-tools:assert-that doc:name="Client id" expression="#[vars.events[0].'tenavu.client.id']" is="#[MunitTools::equalTo('abc')]"/>
+      <munit-tools:assert-that doc:name="Size from Content-Length" expression="#[vars.events[0].'http.request.body.size']" is="#[MunitTools::equalTo(412)]"/>
+      <munit-tools:assert-that doc:name="Media type" expression="#[vars.events[0].'tenavu.media_type']" is="#[MunitTools::equalTo('application/json')]"/>
+      <munit-tools:assert-that doc:name="No duration on a start" expression="#[vars.events[0].'tenavu.duration_ms' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="created" description="Created">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="ctx-created"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="ctx-self" method="GET" path="/ctx/created" doc:name="Call"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="ctx.created" doc:name="Marker"/>
+      <flow-ref name="find-context-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Status" expression="#[vars.events[0].'http.response.status_code']" is="#[MunitTools::equalTo(201)]"/>
+      <munit-tools:assert-that doc:name="Outcome" expression="#[vars.events[0].'tenavu.outcome']" is="#[MunitTools::equalTo('success')]"/>
+      <munit-tools:assert-that doc:name="Response size" expression="#[vars.events[0].'http.response.body.size']" is="#[MunitTools::equalTo(7)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="measured-flow" description="Measured flow">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="ctx-measured"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="ctx-self" method="GET" path="/ctx/measured" doc:name="Call"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="ctx.measured" doc:name="Marker"/>
+      <flow-ref name="find-context-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Both points" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['server.start', 'server.end'])]"/>
+      <munit-tools:assert-that doc:name="No duration at the start" expression="#[vars.events[0].'tenavu.duration_ms' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="The flow's duration" expression="#[vars.events[1].'tenavu.duration_ms' >= 200]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="An error ended it" expression="#[vars.events[1].'tenavu.outcome']" is="#[MunitTools::equalTo('failure')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="request-details" description="Request details">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="ctx-details"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="ctx-self" method="GET" path="/ctx/details" doc:name="Call">
+        <http:headers>#[{Accept: 'application/json', Authorization: 'Bearer synthetic-token'}]</http:headers>
+        <http:query-params>#[{token: 'abc', q: '1'}]</http:query-params>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The accepted type" expression="#[payload.'http.request.header.accept']" is="#[MunitTools::equalTo(['application/json'])]"/>
+      <munit-tools:assert-that doc:name="No authorization header" expression="#[sizeOf(keysOf(payload) map ($ as String) filter ($ contains 'authorization'))]" is="#[MunitTools::equalTo(0)]"/>
+      <munit-tools:assert-that doc:name="Query" expression="#[payload.'url.query']" is="#[MunitTools::equalTo('token=REDACTED&amp;q=1')]"/>
+      <munit-tools:assert-that doc:name="Masked" expression="#[payload.'tenavu.masked_fields' contains 'url.query']" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="No token in the event" expression="#[write(payload, 'application/json') contains 'synthetic-token']" is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="timeout" description="Timeout">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="ctx-slow"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="ctx-timeout" doc:name="Call the slow flow"/>
+      <flow-ref name="record-context-target" doc:name="Keep the event"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Error type" expression="#[vars.event.'error.type']" is="#[MunitTools::equalTo('HTTP:TIMEOUT')]"/>
+      <munit-tools:assert-that doc:name="Description" expression="#[isEmpty(vars.event.'exception.message')]" is="#[MunitTools::equalTo(false)]"/>
+      <munit-tools:assert-that doc:name="File" expression="#[vars.event.'code.file.path']" is="#[MunitTools::equalTo('log-context-test-suite.xml')]"/>
+      <munit-tools:assert-that doc:name="Line" expression="#[vars.event.'code.line.number']" is="#[MunitTools::equalTo(109)]"/>
+      <munit-tools:assert-that doc:name="Path" expression="#[vars.event.'tenavu.component.path']" is="#[MunitTools::equalTo('ctx-timeout/processors/0/processors/0')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- log-operation: Context parameters, and call points -->
+
+  <munit:test name="switched-off" description="Switched off">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="ctx-off"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="ctx-self" method="GET" path="/ctx/off" doc:name="Call"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The point is written" expression="#[payload.'tenavu.trace_point']" is="#[MunitTools::equalTo('server.start')]"/>
+      <munit-tools:assert-that doc:name="Nothing of the request" expression="#[sizeOf(keysOf(payload) map ($ as String) filter ($ startsWith 'http.'))]" is="#[MunitTools::equalTo(0)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="call-point-outside-the-scope" description="Call point outside the scope">
+    <munit:execution>
+      <tenavu-logger:log-to-target tracePoint="client.end" message="Not mine" target="event" doc:name="Log a call point"/>
+      <flow-ref name="record-context-target" doc:name="Keep the event"/>
+      <set-variable variableName="logged" value='#[readUrl("file://" ++ p("tenavu.warnings"), "text/plain")]' doc:name="Read the warnings"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="No trace point" expression="#[vars.event.'tenavu.trace_point' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="No duration" expression="#[vars.event.'tenavu.duration_ms' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="The warning names the scope" expression="#[vars.logged contains 'tracePoint is left out: client.start, client.end and producer.send are written by log-request']" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- trace-point-context: Flow duration -->
+
+  <munit:test name="disabled-end" description="Disabled end">
+    <munit:execution>
+      <tenavu-logger:log tracePoint="server.start" message="Start at INFO" doc:name="Start"/>
+      <!-- The logger is at INFO: this end is not written, and still takes the start. -->
+      <tenavu-logger:log level="DEBUG" tracePoint="server.end" message="End at DEBUG" doc:name="Disabled end"/>
+      <tenavu-logger:log-to-target tracePoint="server.end" message="Second end" target="event" doc:name="End again"/>
+      <flow-ref name="record-context-target" doc:name="Keep the event"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="No start was left" expression="#[vars.event.'tenavu.duration_ms' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- Observed on CE 4.9.0: a flow reached by flow-ref runs under a child event id (the caller's id
+       followed by _<digits>), and the map of starts finds the start of its ancestor (design.md,
+       "The start map"). -->
+  <munit:test name="flow-reference" description="Referenced flow">
+    <munit:execution>
+      <tenavu-logger:log tracePoint="server.start" message="Start in the caller" doc:name="Start"/>
+      <set-payload value="#[dw::Runtime::wait('waited', 200)]" doc:name="Wait 200 ms in the caller"/>
+      <flow-ref name="ctx-child" doc:name="Run the referenced flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The end in the referenced flow has the caller's duration" expression="#[(vars.childEnd.'tenavu.duration_ms' default -1) &gt;= 200]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="start-in-a-referenced-flow" description="Start in a referenced flow">
+    <munit:execution>
+      <flow-ref name="ctx-start-child" doc:name="Run a referenced flow that writes the start"/>
+      <tenavu-logger:log-to-target tracePoint="server.end" message="End in the caller" target="event" doc:name="End in the caller"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The caller's end finds no start" expression="#[vars.event.'tenavu.duration_ms' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- trace-point-context: Consumer start -->
+
+  <munit:test name="scheduler" description="Scheduler">
+    <munit:execution>
+      <flow-ref name="ctx-ticker" doc:name="Run the flow of a scheduler"/>
+      <flow-ref name="record-context-target" doc:name="Keep the event"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Timer" expression="#[vars.event.'tenavu.trigger']" is="#[MunitTools::equalTo('timer')]"/>
+      <munit-tools:assert-that doc:name="No messaging field" expression="#[sizeOf(keysOf(vars.event) map ($ as String) filter ($ startsWith 'messaging.'))]" is="#[MunitTools::equalTo(0)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="vm-listener" description="VM listener">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="ctx-vm-consumer"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <vm:publish config-ref="ctx-vm" queueName="ctx-orders" doc:name="Send a 3-byte text message">
+        <vm:content>#[output text/plain --- "abc"]</vm:content>
+      </vm:publish>
+      <vm:consume config-ref="ctx-vm" queueName="ctx-done" timeout="10" timeoutUnit="SECONDS" doc:name="Wait for the event"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="event" value="#[payload]" doc:name="Read the event"/>
+      <munit-tools:assert-that doc:name="Trigger" expression="#[vars.event.'tenavu.trigger']" is="#[MunitTools::equalTo('messaging')]"/>
+      <munit-tools:assert-that doc:name="System" expression="#[vars.event.'messaging.system.name']" is="#[MunitTools::equalTo('vm')]"/>
+      <munit-tools:assert-that doc:name="Queue" expression="#[vars.event.'messaging.destination.name']" is="#[MunitTools::equalTo('ctx-orders')]"/>
+      <munit-tools:assert-that doc:name="Media type" expression="#[vars.event.'tenavu.media_type']" is="#[MunitTools::equalTo('text/plain')]"/>
+      <munit-tools:assert-that doc:name="Size" expression="#[vars.event.'messaging.message.body.size']" is="#[MunitTools::equalTo(3)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="no-source" description="No source">
+    <munit:execution>
+      <flow-ref name="ctx-plain" doc:name="Run a flow with no source"/>
+      <flow-ref name="record-context-target" doc:name="Keep the event"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Other" expression="#[vars.event.'tenavu.trigger']" is="#[MunitTools::equalTo('other')]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

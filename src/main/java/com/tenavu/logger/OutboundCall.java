@@ -7,13 +7,18 @@
  */
 package com.tenavu.logger;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import org.mule.runtime.api.exception.MuleException;
 import org.mule.runtime.api.message.ErrorType;
+import org.mule.runtime.api.metadata.MediaType;
+import org.mule.runtime.extension.api.runtime.operation.Result;
 import org.mule.runtime.extension.api.runtime.process.CompletionCallback;
 import org.mule.runtime.extension.api.runtime.route.Chain;
 
@@ -24,15 +29,29 @@ final class OutboundCall {
   interface Sink {
     boolean isEnabled(Severity severity);
 
-    void write(Severity severity, String line);
+    void write(Severity severity, LogEvent.Built event);
   }
 
-  /** The scope's parameters, as evaluated before the call; any of them may be null. */
-  record Parameters(String message, String eventName, String processStage, Map<String, Object> attributes) {
-  }
+  /**
+   * The scope's parameters, as evaluated before the call; any of them may be null. {@code payload}
+   * and {@code held} are what the message holds before the call, {@code headers} the DEBUG
+   * allow-list and {@code target} the operation the scope wraps.
+   */
+  record Parameters(String message, String eventName, String processStage, Map<String, Object> attributes,
+      String peer, ContentReader.Source payload, TracePointFields.Held held, CallFields.Target target,
+      List<String> headers) {
 
-  private static final String BEFORE = "BEFORE_REQUEST";
-  private static final String AFTER = "AFTER_REQUEST";
+    Parameters {
+      held = held == null ? TracePointFields.Held.NONE : held;
+      target = target == null ? CallFields.Target.NONE : target;
+      headers = headers == null ? List.of() : headers;
+    }
+
+    /** A scope with nothing around it but the four parameters of the first version. */
+    Parameters(String message, String eventName, String processStage, Map<String, Object> attributes) {
+      this(message, eventName, processStage, attributes, null, null, null, null, null);
+    }
+  }
 
   private final LogEvent events;
   private final LogEvent.Context context;
@@ -40,40 +59,76 @@ final class OutboundCall {
   private final Sink sink;
   private final Severity level;
   private final Parameters parameters;
+  private final CallFields callFields;
 
   OutboundCall(LogEvent events, LogEvent.Context context, Warnings warnings, Sink sink, Severity level,
       Parameters parameters) {
+    this(events, context, warnings, sink, level, parameters, new CallFields(new ContextReader()));
+  }
+
+  OutboundCall(LogEvent events, LogEvent.Context context, Warnings warnings, Sink sink, Severity level,
+      Parameters parameters, CallFields fields) {
+    this.callFields = fields;
     this.events = events;
     this.context = context;
     this.warnings = warnings;
     this.sink = sink;
     this.level = level;
     this.parameters = new Parameters(parameters.message(), parameters.eventName(), parameters.processStage(),
-        copy(parameters.attributes(), warnings));
+        copy(parameters.attributes(), warnings), parameters.peer(), parameters.payload(), parameters.held(),
+        parameters.target(), parameters.headers());
   }
 
-  /** Runs the processors of the call between the two events. */
+  /** Runs the processors of the call between the two events, or around one producer.send. */
+  @SuppressWarnings("rawtypes")
   void run(Chain chain, CompletionCallback<Object, Object> callback) {
-    write(level, BEFORE, "Request started", null, null);
+    CallFields.Target target = parameters.target();
+    boolean publish = target.publish();
+    if (!publish) {
+      write(level, TracePoints.CLIENT_START, "Request started", null, null,
+          () -> callFields.start(target, parameters.peer(), parameters.held()), parameters::payload);
+    }
     // Started after the first event, so its logging is not counted.
     long start = System.nanoTime();
     chain.process(
         result -> {
-          write(level, AFTER, "Request finished", since(start), null);
+          Result<?, ?> output = result;
+          if (publish) {
+            write(level, TracePoints.PRODUCER_SEND, "Message sent", since(start), null,
+                () -> callFields.end(target, parameters.peer(), null, level, parameters.headers(), warnings), null);
+          } else {
+            write(level, TracePoints.CLIENT_END, "Request finished", since(start), null,
+                () -> callFields.end(target, parameters.peer(), output, level, parameters.headers(), warnings),
+                () -> body(output));
+          }
           callback.success(result);
         },
         (error, previous) -> {
           // ERROR whatever the level: a failed call is not hidden by a quiet level.
-          write(Severity.ERROR, AFTER, "Request failed", since(start), errorType(error));
+          write(Severity.ERROR, publish ? TracePoints.PRODUCER_SEND : TracePoints.CLIENT_END,
+              publish ? "Message not sent" : "Request failed", since(start), errorType(error),
+              () -> callFields.failed(target, parameters.peer()), null);
           callback.error(error);
         });
+  }
+
+  /** The result's payload as a source, with the media type the runtime holds; no reading. */
+  private static ContentReader.Source body(Result<?, ?> result) {
+    MediaType type = result.getMediaType().orElse(MediaType.ANY);
+    return new ContentReader.Source(result.getOutput(), type.getPrimaryType() + "/" + type.getSubType(),
+        type.getCharset().orElse(StandardCharsets.UTF_8));
   }
 
   private static long since(long start) {
     return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
   }
 
-  private void write(Severity severity, String tracePoint, String defaultMessage, Long durationMs, String errorType) {
+  /**
+   * Writes one event. Everything the event reads comes through the suppliers, which run only
+   * when the level is enabled and, for the payload, when the level is DEBUG or TRACE.
+   */
+  private void write(Severity severity, String tracePoint, String defaultMessage, Long durationMs,
+      String errorType, Supplier<TracePointFields.Derived> derived, Supplier<ContentReader.Source> payload) {
     try {
       // Checked first: a disabled level costs no masking.
       if (!sink.isEnabled(severity)) {
@@ -82,10 +137,14 @@ final class OutboundCall {
       String message = parameters.message() == null || parameters.message().isEmpty()
           ? defaultMessage
           : parameters.message();
+      // The payload is not even looked at unless the event can carry it.
+      ContentReader.Source body = payload != null && severity.isDiagnostic() && context.payloadEnabled()
+          ? payload.get()
+          : null;
       LogEvent.Fields fields = new LogEvent.Fields(message, parameters.eventName(), tracePoint,
-          parameters.processStage(), null, null, null, parameters.attributes(),
-          new LogEvent.Call(durationMs, errorType));
-      sink.write(severity, events.line(context, severity, fields, Instant.now()));
+          parameters.processStage(), null, null, body, parameters.attributes(),
+          new LogEvent.Call(durationMs, errorType), derived.get());
+      sink.write(severity, events.build(context, severity, fields, Instant.now()));
     } catch (RuntimeException | StackOverflowError | LinkageError e) {
       // A class that fails to load in an appender must not leave the callback uncalled.
       warnings.warn("event", "failed", "an event of the scope could not be written (" + e.getClass().getName() + ")");

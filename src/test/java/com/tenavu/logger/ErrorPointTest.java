@@ -1,0 +1,128 @@
+/*
+ * The error trace point, from a fake org.mule.runtime.api.message.Error. Each test is named
+ * after a scenario of the trace-point-context spec.
+ */
+package com.tenavu.logger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+class ErrorPointTest {
+
+  private static final String TOKEN = "Bearer abcdefghijklmnopqrstuvwxyz0123456789";
+  private final List<String> asked = new ArrayList<>();
+
+  private Trace error(String description, String failing, Severity severity) {
+    Trace trace = new Trace("error").at(severity);
+    trace.error = Errors.of("HTTP", "TIMEOUT", description, failing, Errors.cause());
+    trace.places = path -> {
+      asked.add(path);
+      return path.equals("payments-flow/processors/1")
+          ? new TracePointFields.Place("payments.xml", 25, "payments-flow/processors/1") : null;
+    };
+    return trace;
+  }
+
+  @Test
+  @DisplayName("Timeout: type, description and location")
+  void timeout() {
+    JsonNode event = error("Timeout exceeded", "payments-flow/processors/1 @ app:payments.xml:25",
+        Severity.ERROR).run();
+    assertEquals("HTTP:TIMEOUT", event.get("error.type").asText());
+    assertEquals("Timeout exceeded", event.get("exception.message").asText());
+    assertEquals("payments.xml", event.get("code.file.path").asText());
+    assertEquals(25, event.get("code.line.number").asInt());
+    assertEquals("payments-flow/processors/1", event.get("tenavu.component.path").asText());
+    assertEquals(List.of("payments-flow/processors/1"), asked);
+  }
+
+  @Test
+  @DisplayName("A failing component with no ` @ ` is the path whole")
+  void noSeparator() {
+    JsonNode event = error("x", "payments-flow/processors/1", Severity.ERROR).run();
+    assertEquals(25, event.get("code.line.number").asInt());
+  }
+
+  @Test
+  @DisplayName("Secret and long description")
+  void secretAndLongDescription() {
+    Trace secret = error("call failed with " + TOKEN, null, Severity.ERROR);
+    JsonNode event = secret.run();
+    assertFalse(secret.line.contains(TOKEN));
+    assertTrue(event.get("tenavu.masked_fields").toString().contains("exception.message"));
+
+    Trace longer = error("é😀".repeat(1000), null, Severity.ERROR);
+    String message = longer.run().get("exception.message").asText();
+    assertEquals(503, message.codePointCount(0, message.length()));
+    assertTrue(message.endsWith("..."));
+  }
+
+  @Test
+  @DisplayName("No error")
+  void noError() {
+    Trace trace = new Trace("error");
+    JsonNode event = trace.run();
+    for (String key : List.of("error.type", "exception.message", "code.file.path", "code.line.number",
+        "tenavu.component.path", "exception.stacktrace")) {
+      assertFalse(event.has(key), key);
+    }
+    assertTrue(trace.warnings.isEmpty());
+  }
+
+  @Test
+  @DisplayName("Stack trace")
+  void stackTrace() {
+    Trace trace = error("x", null, Severity.DEBUG);
+    JsonNode event = trace.run();
+    assertTrue(event.get("exception.stacktrace").asText().contains("IllegalStateException"));
+  }
+
+  @Test
+  @DisplayName("Stack trace at ERROR")
+  void stackTraceAtError() {
+    Trace trace = new Trace("error").at(Severity.ERROR);
+    // A cause that fails when its stack trace is built: at ERROR it never is.
+    trace.error = Errors.of("HTTP", "TIMEOUT", "x", null, new Throwable() {
+      private static final long serialVersionUID = 1L;
+
+      @Override
+      public void printStackTrace(java.io.PrintWriter writer) {
+        throw new AssertionError("a stack trace was built at ERROR");
+      }
+    });
+    assertFalse(trace.run().has("exception.stacktrace"));
+    assertTrue(trace.warnings.isEmpty(), trace.warnings.toString());
+  }
+
+  @Test
+  @DisplayName("Unknown failing component")
+  void unknownFailingComponent() {
+    for (String failing : new String[] {null, "", " @ x", "other-flow/processors/9 @ app:x.xml:1", "@@"}) {
+      Trace trace = error("Timeout", failing, Severity.ERROR);
+      JsonNode event = trace.run();
+      assertEquals("HTTP:TIMEOUT", event.get("error.type").asText());
+      assertEquals("Timeout", event.get("exception.message").asText());
+      for (String key : List.of("tenavu.component.path", "code.file.path", "code.line.number")) {
+        assertFalse(event.has(key), failing + " " + key);
+      }
+      assertTrue(trace.warnings.isEmpty(), trace.warnings.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("An error that is not a Mule Error leaves the fields out")
+  void notAnError() {
+    Trace trace = new Trace("error");
+    trace.error = "just a string";
+    assertFalse(trace.run().has("error.type"));
+  }
+}

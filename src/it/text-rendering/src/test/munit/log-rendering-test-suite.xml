@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The text rendering in a running Mule application (event-rendering spec): tenavu.log.format is
+  text, tenavu.logger is at DEBUG and tenavu.log.headers is X-Request-Id, as this application's
+  app.properties and log4j2-test.xml say, which is why it is an application of src/it and not a
+  suite of the connector's own build (all suites of that build are one application). The file of
+  tenavu.logger holds text lines here; log-to-target still returns the JSON. Each test is named
+  after a scenario.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="log-rendering-test-suite.xml"/>
+
+  <http:listener-config name="rnd-listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+
+  <http:request-config name="rnd-self" doc:name="Request">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <!-- vars.text: what the file of tenavu.logger holds, and vars.fields: what the MDC appender wrote. -->
+  <sub-flow name="read-rendered-logs">
+    <set-variable variableName="text" doc:name="Read the lines"
+      value='#[readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain")]'/>
+    <set-variable variableName="fields" doc:name="Read the MDC appender"
+      value='#[readUrl("file://" ++ p("tenavu.logger.fields"), "text/plain")]'/>
+  </sub-flow>
+
+  <flow name="rnd-appender">
+    <http:listener config-ref="rnd-listener" path="/rnd/appender" allowedMethods="POST" doc:name="Listener"/>
+    <tenavu-logger:log tracePoint="server.start" message="appender-marker" doc:name="Server start"/>
+    <set-payload value="seen" doc:name="Answer"/>
+  </flow>
+
+  <flow name="rnd-headers">
+    <http:listener config-ref="rnd-listener" path="/rnd/headers" doc:name="Listener"/>
+    <tenavu-logger:log-to-target level="DEBUG" tracePoint="server.start" message="Own list" target="event" doc:name="Server start at DEBUG"/>
+    <set-payload value="#[vars.event]" doc:name="Answer with the event"/>
+  </flow>
+
+  <munit:test name="fields-for-an-appender" description="Fields for an appender">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="rnd-appender"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="rnd-self" method="POST" path="/rnd/appender" doc:name="Post a request"/>
+      <flow-ref name="read-rendered-logs" doc:name="Read the logs"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="An appender sees the fields"
+        expression='#[sizeOf((vars.fields splitBy "\n") filter (($ startsWith "point=server.start method=POST ") and ($ contains " INFO server.start appender-marker correlation_id=")))]'
+        is="#[MunitTools::equalTo(1)]"/>
+      <munit-tools:assert-that doc:name="The message is the human line"
+        expression='#[sizeOf((vars.text splitBy "\n") filter (($ contains " INFO server.start appender-marker correlation_id=") and ($ contains "http.request.method=POST")))]'
+        is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="text-and-target" description="Text and target">
+    <munit:execution>
+      <tenavu-logger:log-to-target tracePoint="internal" message="text-and-target-marker" target="event" doc:name="Log in text, keep the JSON"/>
+        <flow-ref name="read-rendered-logs" doc:name="Read the logs"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The variable holds the JSON event" expression="#[vars.event.body]" is="#[MunitTools::equalTo('text-and-target-marker')]"/>
+      <munit-tools:assert-that doc:name="The JSON has the envelope" expression="#[vars.event.severity_number]" is="#[MunitTools::equalTo(9)]"/>
+      <set-variable variableName="correlation" value='#[vars.event."tenavu.correlation_id" as String]' doc:name="The correlation id of the JSON"/>
+      <munit-tools:assert-that doc:name="The log holds the text line of the same event"
+        expression='#[output application/java --- sizeOf((vars.text splitBy "\n") filter ($ contains (" INFO internal text-and-target-marker correlation_id=" ++ vars.correlation)))]'
+        is="#[MunitTools::equalTo(1)]"/>
+      <munit-tools:assert-that doc:name="No JSON in the log" expression='#[vars.text contains "\"body\":\"text-and-target-marker\""]' is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="masked-value" description="Masked value">
+    <munit:execution>
+      <tenavu-logger:log level="DEBUG" message="masked-value-marker" content='#[{note: "card 4111111111111111"}]' doc:name="Log a card number at DEBUG"/>
+      <flow-ref name="read-rendered-logs" doc:name="Read the logs"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The nested content line was written"
+        expression='#[sizeOf((vars.text splitBy "\n") filter ($ startsWith "    content="))]'
+        is="#[MunitTools::greaterThan(0)]"/>
+      <munit-tools:assert-that doc:name="No line holds the number" expression='#[(vars.text contains "4111111111111111") or (vars.fields contains "4111111111111111")]'
+        is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="same-drops-in-text" description="Same drops in text">
+    <munit:execution>
+      <set-variable variableName="large" value='#[dw::core::Strings::repeat("0123456789", 800)]' doc:name="A large text"/>
+      <tenavu-logger:log-to-target level="DEBUG" tracePoint="internal" message="drops-marker" content="#[vars.large]" target="event" doc:name="Log a large event"/>
+        <flow-ref name="read-rendered-logs" doc:name="Read the logs"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The JSON dropped the content" expression="#[vars.event.'tenavu.content' == null and vars.event.'tenavu.truncated' == true]" is="#[MunitTools::equalTo(true)]"/>
+      <set-variable variableName="lines" value='#[vars.text splitBy "\n"]' doc:name="The lines"/>
+      <set-variable variableName="at" value='#[(vars.lines map ((line, index) -> if (line contains " drops-marker correlation_id=") index else -1)) maxBy $]' doc:name="Find the event"/>
+      <munit-tools:assert-that doc:name="The text line says truncated" expression='#[vars.lines[vars.at] contains " tenavu.truncated=true"]' is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="The text dropped the content too" expression='#[(vars.lines[vars.at + 1] default "") startsWith "    content="]' is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="own-list" description="Own list">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="rnd-headers"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="rnd-self" method="GET" path="/rnd/headers" doc:name="Call">
+        <http:headers>#[{'x-request-id': '7', Accept: 'application/json'}]</http:headers>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The listed header" expression="#[payload.'http.request.header.x-request-id']" is="#[MunitTools::equalTo(['7'])]"/>
+      <munit-tools:assert-that doc:name="Not the default list" expression="#[payload.'http.request.header.accept' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

@@ -55,8 +55,9 @@ final class LogEvent {
   /** The envelope fields an attribute cannot take (tenavu.* and otel.* are rejected by prefix). */
   private static final Set<String> FILLED = Set.of("timestamp", "severity_text", "severity_number",
       BODY, "service.name", "service.version", "deployment.environment.name");
-  private static final Set<String> TRACE_POINTS =
-      Set.of("START", "END", "BEFORE_REQUEST", "AFTER_REQUEST", "FLOW", "EXCEPTION");
+  private static final Set<String> TRIGGERS = Set.of("messaging", "timer", "email", "file", "other");
+  private static final Pattern MEDIA_TYPE = Pattern.compile("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+");
+  private static final Pattern CONNECTOR = Pattern.compile("[a-z][a-z0-9-]*");
   private static final Pattern OUTCOME_VALUE = Pattern.compile("[a-z][a-z0-9_]*");
   private static final Pattern ERROR_TYPE = Pattern.compile("[A-Z][A-Z0-9_-]*:[A-Z][A-Z0-9_]*");
   private static final Pattern FIRST_SEGMENT = Pattern.compile("[a-z][a-z0-9_]*");
@@ -84,17 +85,35 @@ final class LogEvent {
   record Call(Long durationMs, String errorType) {
   }
 
-  /** The parameters of the operation or scope; any of them may be null. */
+  /**
+   * The parameters of the operation or scope; any of them may be null, and {@code derived} is
+   * what the trace point fills by itself.
+   */
   record Fields(String message, String eventName, String tracePoint, String processStage,
       String outcome, ContentReader.Source content, ContentReader.Source payload,
-      Map<?, ?> attributes, Call call) {
+      Map<?, ?> attributes, Call call, TracePointFields.Derived derived) {
 
-    /** The fields of an operation, which has no call of its own. */
+    Fields {
+      derived = derived == null ? TracePointFields.Derived.NONE : derived;
+    }
+
+    /** The fields of an operation, which has no call of its own and no derived fields. */
     Fields(String message, String eventName, String tracePoint, String processStage,
         String outcome, ContentReader.Source content, ContentReader.Source payload,
         Map<?, ?> attributes) {
-      this(message, eventName, tracePoint, processStage, outcome, content, payload, attributes, null);
+      this(message, eventName, tracePoint, processStage, outcome, content, payload, attributes, null, null);
     }
+
+    /** The fields of a scope's event. */
+    Fields(String message, String eventName, String tracePoint, String processStage,
+        String outcome, ContentReader.Source content, ContentReader.Source payload,
+        Map<?, ?> attributes, Call call) {
+      this(message, eventName, tracePoint, processStage, outcome, content, payload, attributes, call, null);
+    }
+  }
+
+  /** The finished event: its fields, for a rendering, and its JSON, which the limit was measured on. */
+  record Built(Map<String, Object> fields, String json) {
   }
 
   private final DataPolicy policy;
@@ -105,8 +124,13 @@ final class LogEvent {
     this.warnings = warnings;
   }
 
-  /** The line of the event. */
+  /** The JSON line of the event. */
   String line(Context context, Severity severity, Fields fields, Instant now) {
+    return build(context, severity, fields, now).json();
+  }
+
+  /** The event, masked and limited. */
+  Built build(Context context, Severity severity, Fields fields, Instant now) {
     try {
       return limited(event(context, severity, fields, now));
     } catch (RuntimeException | StackOverflowError e) {
@@ -115,7 +139,7 @@ final class LogEvent {
           "the event could not be built (" + e.getClass().getName() + "): body is " + ContentReader.REDACTED);
       Map<String, Object> event = envelope(context, severity, now);
       event.put(BODY, ContentReader.REDACTED);
-      return json(event);
+      return new Built(event, json(event));
     }
   }
 
@@ -144,7 +168,13 @@ final class LogEvent {
     top.put(BODY, fields.message() == null ? "" : fields.message());
     putText(top, FLOW_NAME, context.flowName());
     putText(top, EVENT_NAME, fields.eventName());
-    putText(top, TRACE_POINT, fields.tracePoint());
+    String tracePoint = fields.tracePoint();
+    if (fields.call() == null && TracePoints.isCall(tracePoint)) {
+      warnings.warn("tracePoint", "call-point",
+          "tracePoint is left out: client.start, client.end and producer.send are written by log-request");
+      tracePoint = null;
+    }
+    putText(top, TRACE_POINT, tracePoint);
     putText(top, PROCESS_STAGE, fields.processStage());
     putText(top, OUTCOME, fields.outcome());
     Call call = fields.call();
@@ -154,7 +184,9 @@ final class LogEvent {
       }
       putText(top, ERROR_TYPE_KEY, call.errorType());
     }
-    attributes(fields.attributes(), severity, call != null, top);
+    TracePointFields.Derived derived = fields.derived();
+    derived.fields().forEach(top::put);
+    attributes(fields.attributes(), severity, call != null, derived, top);
 
     Masked others = policy.maskAttributes(top);
     Set<String> paths = new LinkedHashSet<>(others.paths());
@@ -168,7 +200,8 @@ final class LogEvent {
 
     Masked content = ContentReader.read(policy, Section.CONTENT, fields.content(), warnings);
     // The payload is not even read unless the level and the environment allow it.
-    Masked payload = severity.isDiagnostic() && context.payloadEnabled()
+    boolean payloadPoint = call != null || TracePoints.isFlow(tracePoint);
+    Masked payload = severity.isDiagnostic() && context.payloadEnabled() && payloadPoint
         ? ContentReader.read(policy, Section.PAYLOAD, fields.payload(), warnings)
         : null;
     if (content != null) {
@@ -176,6 +209,14 @@ final class LogEvent {
     }
     if (payload != null) {
       paths.addAll(payload.paths());
+    }
+    for (String path : derived.maskedPaths()) {
+      if (event.containsKey(path)) {
+        paths.add(path);
+      }
+    }
+    if (!event.containsKey(OUTCOME) && derived.outcome() != null) {
+      event.put(OUTCOME, derived.outcome());
     }
     if (!paths.isEmpty()) {
       event.put("tenavu.masked_fields", paths.stream().limit(MAX_MASKED_FIELDS).toList());
@@ -196,7 +237,8 @@ final class LogEvent {
   }
 
   /** Adds the entries whose key may become a top-level field of the event. */
-  private void attributes(Map<?, ?> attributes, Severity severity, boolean scope, Map<String, Object> top) {
+  private void attributes(Map<?, ?> attributes, Severity severity, boolean scope,
+      TracePointFields.Derived derived, Map<String, Object> top) {
     if (attributes == null) {
       return;
     }
@@ -213,6 +255,8 @@ final class LogEvent {
           leftOut(key, "trace", "trace_id and span_id are never taken from a caller");
         } else if (FILLED.contains(key)) {
           leftOut(key, "filled", "the operation fills that field");
+        } else if (derived.reserves(key)) {
+          leftOut(key, "filled", "the trace point fills that field");
         } else if (scope && key.equals(ERROR_TYPE_KEY)) {
           leftOut(key, "scope", "the scope fills that field");
         } else if (!isDotted(key, KEY_SEGMENT)) {
@@ -233,10 +277,17 @@ final class LogEvent {
   private void accept(Map<String, Object> event, String key, Object value) {
     boolean accepted = switch (key) {
       case BODY, FLOW_NAME, PROCESS_STAGE, "http.request.method", "http.route", "url.path",
-          "exception.message", STACK_TRACE, "user.id" -> value instanceof String;
+          STACK_TRACE, "user.id" -> value instanceof String;
+      case "exception.message" -> value instanceof String;
+      case "tenavu.client.id", "tenavu.component.path" -> value instanceof String text && !text.isEmpty();
+      case "tenavu.trigger" -> value instanceof String trigger && TRIGGERS.contains(trigger);
+      case "tenavu.connector" -> value instanceof String name && CONNECTOR.matcher(name).matches();
+      case "tenavu.media_type" -> value instanceof String type && MEDIA_TYPE.matcher(type).matches();
+      case "http.request.body.size", "http.response.body.size", "messaging.message.body.size" -> isWhole(value);
+      case "code.line.number" -> isWhole(value) && ((BigDecimal) value).signum() > 0;
       case EVENT_NAME -> value instanceof String name && isDotted(name, NAME_SEGMENT)
           && !name.equals("tenavu.audit");
-      case TRACE_POINT -> value instanceof String point && TRACE_POINTS.contains(point);
+      case TRACE_POINT -> value instanceof String point && TracePoints.ALL.contains(point);
       case OUTCOME -> value instanceof String outcome && OUTCOME_VALUE.matcher(outcome).matches();
       case "http.response.status_code" -> isStatus(value);
       case ERROR_TYPE_KEY -> value instanceof String type && ERROR_TYPE.matcher(type).matches();
@@ -244,7 +295,7 @@ final class LogEvent {
       default -> isScalar(value) || isUniformArray(value);
     };
     if (accepted) {
-      event.put(key, value);
+      event.put(key, key.equals("exception.message") ? TracePointFields.cut((String) value) : value);
       return;
     }
     switch (key) {
@@ -302,10 +353,10 @@ final class LogEvent {
     warnings.warn("attributes", rule, name + " is left out: " + reason);
   }
 
-  private static String limited(Map<String, Object> event) {
+  private static Built limited(Map<String, Object> event) {
     String line = json(event);
     if (size(line) <= MAX_BYTES) {
-      return line;
+      return new Built(event, line);
     }
     event.put(TRUNCATED, Boolean.TRUE);
     line = json(event);
@@ -318,7 +369,7 @@ final class LogEvent {
         line = json(event);
       }
     }
-    return line;
+    return new Built(event, line);
   }
 
   private static int size(String line) {

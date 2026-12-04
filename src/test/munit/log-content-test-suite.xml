@@ -86,7 +86,7 @@
   <munit:test name="enabled-at-debug" description="Enabled at DEBUG">
     <munit:execution>
       <set-payload value='#[output application/json --- {orderId: "A-1", password: "synthetic-password"}]' doc:name="Set a payload"/>
-      <tenavu-logger:log-to-target level="DEBUG" message="payload" target="event" payload="#[payload]" doc:name="Log the payload at DEBUG"/>
+      <tenavu-logger:log-to-target level="DEBUG" message="payload" tracePoint="server.start" target="event" payload="#[payload]" doc:name="Log the payload at DEBUG"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that expression="#[vars.event.'tenavu.payload' == {orderId: 'A-1'}]"
@@ -145,6 +145,42 @@
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that expression="#[vars.expression.'tenavu.content']" is="#[MunitTools::equalTo('a computed note')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="other-trace-points" description="Other trace points">
+    <munit:execution>
+      <set-payload value='#[output application/json --- {orderId: "A-1"}]' doc:name="Set a payload"/>
+      <tenavu-logger:log-to-target level="DEBUG" message="internal" tracePoint="internal" target="internal" doc:name="Log internal at DEBUG"/>
+      <tenavu-logger:log-to-target level="DEBUG" message="error" tracePoint="error" target="error" doc:name="Log error at DEBUG"/>
+      <tenavu-logger:log-to-target level="DEBUG" message="none" target="none" doc:name="Log no trace point at DEBUG"/>
+      <tenavu-logger:log-to-target level="DEBUG" message="start" tracePoint="server.start" target="start" doc:name="Log server.start at DEBUG"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[[vars.internal, vars.error, vars.none] map ((event) -> keysOf(event) map ($ as String) contains 'tenavu.payload')]"
+        is="#[MunitTools::equalTo([false, false, false])]"/>
+      <munit-tools:assert-that doc:name="The same payload on a server point" expression="#[vars.start.'tenavu.payload' == {orderId: 'A-1'}]"
+        is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="large-content" description="Large content">
+    <munit:execution>
+      <tenavu-logger:log-to-target message="large-content" target="event" content='#[dw::core::Strings::repeat("0123456789", 800)]' doc:name="Log content over the limit"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[keysOf(vars.event) map ($ as String) contains 'tenavu.content']" is="#[MunitTools::equalTo(false)]"/>
+      <munit-tools:assert-that expression="#[vars.event.'tenavu.truncated']" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="large-message" description="Large message">
+    <munit:execution>
+      <tenavu-logger:log-to-target message='#[dw::core::Strings::repeat("0123456789", 800)]' target="event" doc:name="Log a message over the limit"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Written whole" expression="#[sizeOf(vars.event.body)]" is="#[MunitTools::equalTo(8000)]"/>
+      <munit-tools:assert-that expression="#[vars.event.'tenavu.truncated']" is="#[MunitTools::equalTo(true)]"/>
     </munit:validation>
   </munit:test>
 </mule>

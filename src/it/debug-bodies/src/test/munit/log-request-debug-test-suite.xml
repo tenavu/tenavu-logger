@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  What the scope adds at DEBUG, with tenavu.logger at DEBUG and tenavu.payload.enabled true
+  (outbound-request-logging, "DEBUG in the scope"). Why a suite of its own: the level of
+  tenavu.logger is the application's, so this is an application of src/it with its own
+  log4j2-test.xml, apart from the connector's own suites (one application, at INFO). Each test is
+  named after a scenario.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="log-request-debug-test-suite.xml"/>
+
+  <http:listener-config name="dbg-listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+
+  <http:request-config name="dbg-self" doc:name="Request">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <flow name="dbg-service">
+    <http:listener config-ref="dbg-listener" path="/dbg/service" allowedMethods="POST" doc:name="The called system"/>
+    <set-payload value='#[output application/json --- {answer: "ok", password: "synthetic-password"}]' doc:name="Its answer"/>
+  </flow>
+
+  <sub-flow name="find-debug-events">
+    <set-variable variableName="events" doc:name="Read the events of this test"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter ((line) -> line contains ("\"otel.event.name\":\"" ++ vars.marker ++ "\"")) map ((line) -> read(line, "application/json"))]'/>
+  </sub-flow>
+
+  <munit:test name="bodies-at-debug" description="Bodies at DEBUG">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="dbg-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-payload value='#[output application/json --- {user: "u-1", password: "synthetic-password"}]' doc:name="The request body"/>
+      <tenavu-logger:log-request level="DEBUG" eventName="dbg.bodies" doc:name="Wrap the call">
+        <http:request config-ref="dbg-self" method="POST" path="/dbg/service" doc:name="Call"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The flow reads the whole response" expression="#[payload.answer ++ payload.password]" is="#[MunitTools::equalTo('oksynthetic-password')]"/>
+      <set-variable variableName="marker" value="dbg.bodies" doc:name="Marker"/>
+      <flow-ref name="find-debug-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Both events" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['client.start', 'client.end'])]"/>
+      <munit-tools:assert-that doc:name="Masked request" expression="#[vars.events[0].'tenavu.payload' == {user: 'u-1'}]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Masked response" expression="#[vars.events[1].'tenavu.payload' == {answer: 'ok'}]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Response header" expression="#[vars.events[1].'http.response.header.content-type'[0] startsWith 'application/json']" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Nothing of the secret" expression="#[write(vars.events, 'application/json') contains 'synthetic-password']" is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="non-repeatable-response" description="Non-repeatable response">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="dbg-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-payload value="no body of interest" doc:name="The request body"/>
+      <tenavu-logger:log-request level="DEBUG" eventName="dbg.stream" doc:name="Wrap the call">
+        <http:request config-ref="dbg-self" method="POST" path="/dbg/service" doc:name="Call">
+          <non-repeatable-stream/>
+        </http:request>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The flow reads the whole response" expression="#[payload.answer]" is="#[MunitTools::equalTo('ok')]"/>
+      <set-variable variableName="marker" value="dbg.stream" doc:name="Marker"/>
+      <flow-ref name="find-debug-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Redacted" expression="#[vars.events[1].'tenavu.payload']" is="#[MunitTools::equalTo('[REDACTED]')]"/>
+      <munit-tools:assert-that doc:name="With a warning" expression='#[readUrl("file://" ++ p("tenavu.warnings"), "text/plain")]'
+        is='#[MunitTools::containsString("payload is a stream that is not repeatable")]'/>
+    </munit:validation>
+  </munit:test>
+</mule>

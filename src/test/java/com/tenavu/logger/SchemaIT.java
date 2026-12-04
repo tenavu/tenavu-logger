@@ -25,6 +25,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mule.runtime.api.dsl.DslResolvingContext;
 import org.mule.runtime.api.meta.model.ExtensionModel;
+import org.mule.runtime.api.meta.model.display.LayoutModel;
+import org.mule.runtime.api.meta.model.operation.OperationModel;
+import org.mule.runtime.api.meta.model.parameter.ParameterModel;
 import org.mule.runtime.extension.api.persistence.ExtensionModelJsonSerializer;
 import org.mule.runtime.module.extension.internal.capability.xml.schema.DefaultExtensionSchemaGenerator;
 import org.w3c.dom.Document;
@@ -36,7 +39,7 @@ class SchemaIT {
 
   private static final String NAMESPACE = "http://tenavu.com/schema/mule/tenavu-logger";
   private static final List<String> PARAMETERS = List.of("level", "message", "eventName", "tracePoint",
-      "processStage", "outcome", "content", "payload", "attributes");
+      "processStage", "outcome", "content", "payload", "attributes", "messageAttributes", "error", "status");
 
   @Test
   @DisplayName("Names in the schema")
@@ -65,8 +68,8 @@ class SchemaIT {
 
     String scope = topLevel.remove("log-request");
     Map<String, Boolean> scopeParameters = parameters(complexType(root, scope));
-    assertEquals(Set.of("level", "message", "eventName", "processStage", "attributes", "target", "targetValue"),
-        scopeParameters.keySet());
+    assertEquals(Set.of("level", "message", "eventName", "processStage", "peer", "payload", "attributes", "target",
+        "targetValue"), scopeParameters.keySet());
     assertEquals(List.of(), scopeParameters.entrySet().stream().filter(Map.Entry::getValue).toList());
 
     for (Map.Entry<String, String> operation : topLevel.entrySet()) {
@@ -82,6 +85,27 @@ class SchemaIT {
           parameters.entrySet().stream().filter(Map.Entry::getValue).map(Map.Entry::getKey).toList(),
           operation.getKey());
     }
+  }
+
+  @Test
+  @DisplayName("Visible parameters: the context parameters default to the message and sit in the Advanced tab")
+  void visibleParameters() throws Exception {
+    Map<String, String> defaults = Map.of("payload", "#[payload]", "messageAttributes", "#[attributes]",
+        "error", "#[error]", "status", "#[vars.httpStatus]");
+    List<String> seen = new ArrayList<>();
+    for (OperationModel operation : model().getOperationModels()) {
+      for (ParameterModel parameter : operation.getAllParameterModels()) {
+        if (defaults.containsKey(parameter.getName()) && !(operation.getName().equals("logRequest")
+            && !parameter.getName().equals("payload"))) {
+          seen.add(operation.getName() + "." + parameter.getName());
+          assertEquals(defaults.get(parameter.getName()), parameter.getDefaultValue(), operation.getName());
+          assertEquals("Advanced", parameter.getLayoutModel().flatMap(LayoutModel::getTabName).orElse(null),
+              operation.getName() + "." + parameter.getName());
+          assertFalse(parameter.isRequired());
+        }
+      }
+    }
+    assertEquals(9, seen.size(), seen.toString());
   }
 
   private static ExtensionModel model() throws IOException {

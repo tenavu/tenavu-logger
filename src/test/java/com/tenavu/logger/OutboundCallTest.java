@@ -52,8 +52,8 @@ class OutboundCallTest {
     }
 
     @Override
-    public void write(Severity severity, String line) {
-      lines.add(line);
+    public void write(Severity severity, LogEvent.Built event) {
+      lines.add(event.json());
     }
 
     private JsonNode event(int index) {
@@ -183,7 +183,7 @@ class OutboundCallTest {
 
     JsonNode after = lines.event(1);
     assertEquals("ERROR", after.get("severity_text").asText());
-    assertEquals("AFTER_REQUEST", after.get("tenavu.trace_point").asText());
+    assertEquals("client.end", after.get("tenavu.trace_point").asText());
     assertEquals("Request failed", after.get("body").asText());
     assertTrue(after.has("tenavu.duration_ms"));
     assertFalse(after.has("error.type"));
@@ -263,7 +263,7 @@ class OutboundCallTest {
   void aLogThatFails() {
     Lines failing = new Lines() {
       @Override
-      public void write(Severity severity, String line) {
+      public void write(Severity severity, LogEvent.Built event) {
         throw new NoClassDefFoundError("appender");
       }
     };

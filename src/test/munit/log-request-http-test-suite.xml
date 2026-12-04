@@ -9,12 +9,16 @@
       xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
       xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
       xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:file="http://www.mulesoft.org/schema/mule/file"
+      xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
       xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
         http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
         http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
         http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+        http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
         http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
 
   <munit:config name="log-request-http-test-suite.xml"/>
@@ -26,6 +30,14 @@
   <http:request-config name="self" doc:name="Request">
     <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
   </http:request-config>
+
+  <file:config name="req-files" doc:name="Test files"/>
+
+  <vm:config name="req-vm" doc:name="VM">
+    <vm:queues>
+      <vm:queue queueName="req-sent"/>
+    </vm:queues>
+  </vm:config>
 
   <flow name="stock-service">
     <http:listener config-ref="listener" path="/stock" doc:name="The called system"/>
@@ -64,7 +76,7 @@
       <munit-tools:assert-that doc:name="The status" expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
       <set-variable variableName="marker" value="http.stock" doc:name="Marker"/>
       <flow-ref name="find-http-events" doc:name="Find the events"/>
-      <munit-tools:assert-that doc:name="Both events" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['BEFORE_REQUEST', 'AFTER_REQUEST'])]"/>
+      <munit-tools:assert-that doc:name="Both events" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['client.start', 'client.end'])]"/>
       <munit-tools:assert-that doc:name="Duration" expression="#[vars.events[1].'tenavu.duration_ms' != null]" is="#[MunitTools::equalTo(true)]"/>
     </munit:validation>
   </munit:test>
@@ -82,6 +94,173 @@
       <flow-ref name="find-http-events" doc:name="Find the events"/>
       <munit-tools:assert-that doc:name="Error type" expression="#[vars.events[1].'error.type']" is="#[MunitTools::equalTo('HTTP:NOT_FOUND')]"/>
       <munit-tools:assert-that doc:name="Level" expression="#[vars.events[1].severity_text]" is="#[MunitTools::equalTo('ERROR')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Connector of the call -->
+
+  <flow name="fourteen-bytes">
+    <http:listener config-ref="listener" path="/fourteen" doc:name="The called system"/>
+    <set-payload value='{"stock":1234}' mimeType="application/json" doc:name="A body of 14 bytes"/>
+  </flow>
+
+  <flow name="located-call">
+    <tenavu-logger:log-request eventName="http.located" peer="stock" doc:name="Wrap the call">
+      <http:request config-ref="self" method="GET" path="/stock" doc:name="Call"/>
+    </tenavu-logger:log-request>
+  </flow>
+
+  <munit:test name="call-location" description="Call location">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="located-call" doc:name="Run the call"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="http.located" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Both events hold the file" expression="#[vars.events map ((e) -> e.'code.file.path' as String)]" is="#[MunitTools::equalTo(['log-request-http-test-suite.xml', 'log-request-http-test-suite.xml'])]"/>
+      <munit-tools:assert-that doc:name="The line of the operation" expression="#[vars.events map ((e) -> e.'code.line.number')]" is="#[MunitTools::equalTo([109, 109])]"/>
+      <munit-tools:assert-that doc:name="The path of the operation" expression="#[vars.events map ((e) -> e.'tenavu.component.path' as String)]" is="#[MunitTools::equalTo(['located-call/processors/0/processors/0', 'located-call/processors/0/processors/0'])]"/>
+      <munit-tools:assert-that doc:name="The connector and the peer" expression="#[vars.events map ((e) -> e.'tenavu.connector' ++ ' ' ++ e.'server.service.name')]" is="#[MunitTools::equalTo(['http stock', 'http stock'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="built-request" description="Built request">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <tenavu-logger:log-request eventName="http.built" doc:name="Wrap the call">
+        <set-payload value="a request that is built first" doc:name="Build the request"/>
+        <http:request config-ref="self" method="GET" path="/stock" doc:name="Call"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="http.built" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that expression="#[vars.events map ((e) -> e.'tenavu.connector' as String)]" is="#[MunitTools::equalTo(['http', 'http'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="three-connectors" description="Three connectors">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <tenavu-logger:log-request eventName="http.three.http" doc:name="An HTTP call">
+        <http:request config-ref="self" method="GET" path="/stock" doc:name="Call"/>
+      </tenavu-logger:log-request>
+      <tenavu-logger:log-request eventName="http.three.file" doc:name="A file write">
+        <try doc:name="Inside a try">
+          <file:write config-ref="req-files" path='#[p("tenavu.test.output") ++ "/scope-written.txt"]' doc:name="Write"><file:content>written</file:content></file:write>
+        </try>
+      </tenavu-logger:log-request>
+      <tenavu-logger:log-request eventName="http.three.none" doc:name="No connector">
+        <set-payload value="only a core processor" doc:name="Set a payload"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="http.three.http" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the HTTP events"/>
+      <munit-tools:assert-that expression="#[vars.events map ((e) -> e.'tenavu.connector' as String)]" is="#[MunitTools::equalTo(['http', 'http'])]"/>
+      <set-variable variableName="marker" value="http.three.file" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the file events"/>
+      <munit-tools:assert-that expression="#[vars.events map ((e) -> e.'tenavu.connector' as String)]" is="#[MunitTools::equalTo(['file', 'file'])]"/>
+      <set-variable variableName="marker" value="http.three.none" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events of the scope with no connector"/>
+      <munit-tools:assert-that expression="#[sizeOf(vars.events)]" is="#[MunitTools::equalTo(2)]"/>
+      <munit-tools:assert-that expression="#[sizeOf(vars.events filter ((e) -> e.'tenavu.connector' != null or e.'code.file.path' != null))]" is="#[MunitTools::equalTo(0)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Producer send -->
+
+  <munit:test name="vm-publish" description="VM publish">
+    <munit:execution>
+      <tenavu-logger:log-request eventName="http.publish" doc:name="Wrap the publish">
+        <vm:publish config-ref="req-vm" queueName="req-sent" doc:name="Publish">
+          <vm:content>a message</vm:content>
+        </vm:publish>
+      </tenavu-logger:log-request>
+      <vm:consume config-ref="req-vm" queueName="req-sent" timeout="5" timeoutUnit="SECONDS" doc:name="Take the message back"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="http.publish" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="One producer.send" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['producer.send'])]"/>
+      <munit-tools:assert-that doc:name="The connector and the system" expression="#[vars.events[0].'tenavu.connector' ++ ' ' ++ vars.events[0].'messaging.system.name']" is="#[MunitTools::equalTo('vm vm')]"/>
+      <munit-tools:assert-that doc:name="Duration" expression="#[vars.events[0].'tenavu.duration_ms' >= 0]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Message" expression="#[vars.events[0].body]" is="#[MunitTools::equalTo('Message sent')]"/>
+      <munit-tools:assert-that doc:name="Level" expression="#[vars.events[0].severity_text]" is="#[MunitTools::equalTo('INFO')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <flow name="publish-to-a-missing-queue">
+    <try doc:name="Handle">
+      <tenavu-logger:log-request eventName="http.publishfails" doc:name="Wrap the publish">
+        <vm:publish config-ref="req-vm" queueName="no-such-queue" doc:name="Publish">
+          <vm:content>a message</vm:content>
+        </vm:publish>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue doc:name="Go on">
+          <set-variable variableName="handled" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Remember"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <munit:test name="publish-fails" description="Publish fails">
+    <munit:execution>
+      <flow-ref name="publish-to-a-missing-queue" doc:name="Run the failing publish"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="http.publishfails" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="One producer.send" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['producer.send'])]"/>
+      <munit-tools:assert-that doc:name="At ERROR" expression="#[vars.events[0].severity_text]" is="#[MunitTools::equalTo('ERROR')]"/>
+      <munit-tools:assert-that doc:name="The error type of the runtime" expression="#[vars.events[0].'error.type']" is="#[MunitTools::equalTo(vars.handled)]"/>
+      <munit-tools:assert-that doc:name="Message" expression="#[vars.events[0].body]" is="#[MunitTools::equalTo('Message not sent')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Response fields -->
+
+  <munit:test name="http-answer" description="HTTP answer">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="fourteen-bytes"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <tenavu-logger:log-request eventName="http.answer" doc:name="Wrap the call">
+        <http:request config-ref="self" method="GET" path="/fourteen" doc:name="Call"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="http.answer" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Status" expression="#[vars.events[1].'http.response.status_code']" is="#[MunitTools::equalTo(200)]"/>
+      <munit-tools:assert-that doc:name="Body size" expression="#[vars.events[1].'http.response.body.size']" is="#[MunitTools::equalTo(14)]"/>
+      <munit-tools:assert-that doc:name="Nothing of the response on the start" expression="#[vars.events[0].'http.response.status_code' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="write-after-a-call" description="Write after a call">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/stock" doc:name="An earlier HTTP call"/>
+      <tenavu-logger:log-request eventName="http.afterwrite" doc:name="Wrap the write">
+        <file:write config-ref="req-files" path='#[p("tenavu.test.output") ++ "/scope-written.txt"]' doc:name="Write"><file:content>written</file:content></file:write>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="http.afterwrite" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that expression="#[vars.events map ((e) -> e.'tenavu.connector' as String)]" is="#[MunitTools::equalTo(['file', 'file'])]"/>
+      <munit-tools:assert-that doc:name="No HTTP field" expression="#[sizeOf(vars.events map ((e) -> keysOf(e) map ($ as String) filter ($ startsWith 'http.')) flatMap $)]" is="#[MunitTools::equalTo(0)]"/>
     </munit:validation>
   </munit:test>
 </mule>

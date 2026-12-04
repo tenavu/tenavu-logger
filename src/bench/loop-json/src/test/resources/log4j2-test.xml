@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The log configuration of the loop: the events of tenavu-logger and the core logger go to the
+  same file with the same layout and nothing else (no console, no additivity), so the three
+  cases pay for the same appender. Only the times go to the console.
+-->
+<Configuration>
+  <Appenders>
+    <Console name="Console" target="SYSTEM_OUT">
+      <PatternLayout pattern="%m%n"/>
+    </Console>
+    <File name="Lines" fileName="${sys:tenavu.logger.lines}" append="false">
+      <PatternLayout pattern="%m%n" charset="UTF-8"/>
+    </File>
+  </Appenders>
+  <Loggers>
+    <Logger name="tenavu.logger" level="INFO" additivity="false">
+      <AppenderRef ref="Lines"/>
+    </Logger>
+    <Logger name="loop.core" level="INFO" additivity="false">
+      <AppenderRef ref="Lines"/>
+    </Logger>
+    <Logger name="loop.result" level="INFO" additivity="false">
+      <AppenderRef ref="Console"/>
+    </Logger>
+    <Root level="WARN">
+      <AppenderRef ref="Console"/>
+    </Root>
+  </Loggers>
+</Configuration>
