@@ -74,9 +74,17 @@ public class LogOperations implements Initialisable {
 
   private final ContextReader reader = new ContextReader();
   private final TracePointFields context = new TracePointFields(reader);
-  private final FlowStarts starts = new FlowStarts(System::nanoTime);
+  /**
+   * Static: the runtime makes one instance of this class for each processor (measured on CE 4.9.0),
+   * and a start written by one must be found by the end written by another. The extension's class
+   * loader is the application's own, so this is one map for each application.
+   */
+  private static final FlowStarts STARTS = new FlowStarts(System::nanoTime);
   /** The source of each flow that wrote consumer.start, read once. */
   private final Map<String, Triggers.Source> sources = new ConcurrentHashMap<>();
+  /** The operation each scope wraps, found at its first execution. */
+  private final Map<String, CallFields.Target> targets = new ConcurrentHashMap<>();
+  private final CallFields callFields = new CallFields(reader);
 
   private DataPolicy policy;
   private Settings settings;
@@ -136,7 +144,7 @@ public class LogOperations implements Initialisable {
       @Optional String processStage,
       @Optional String outcome,
       @Optional TypedValue<Object> content,
-      @Optional(defaultValue = "#[payload]") TypedValue<Object> payload,
+      @Optional(defaultValue = "#[payload]") @Placement(tab = Placement.ADVANCED_TAB) TypedValue<Object> payload,
       @Optional Map<String, Object> attributes,
       @Optional(defaultValue = "#[attributes]") @Placement(tab = Placement.ADVANCED_TAB) Object messageAttributes,
       @Optional(defaultValue = "#[error]") @Placement(tab = Placement.ADVANCED_TAB) Object error,
@@ -183,7 +191,7 @@ public class LogOperations implements Initialisable {
       @Optional String processStage,
       @Optional String outcome,
       @Optional TypedValue<Object> content,
-      @Optional(defaultValue = "#[payload]") TypedValue<Object> payload,
+      @Optional(defaultValue = "#[payload]") @Placement(tab = Placement.ADVANCED_TAB) TypedValue<Object> payload,
       @Optional Map<String, Object> attributes,
       @Optional(defaultValue = "#[attributes]") @Placement(tab = Placement.ADVANCED_TAB) Object messageAttributes,
       @Optional(defaultValue = "#[error]") @Placement(tab = Placement.ADVANCED_TAB) Object error,
@@ -201,13 +209,16 @@ public class LogOperations implements Initialisable {
   }
 
   /**
-   * Logs the start and the end of the outbound call it wraps, with the time it took. When the
-   * call fails, the end is written at ERROR and the same error goes on to the flow.
+   * Logs the start and the end of the outbound call it wraps, with the time it took, or one
+   * producer.send when it wraps a publish. When the call fails, the end is written at ERROR and
+   * the same error goes on to the flow.
    *
    * @param level the level of the events of a call that succeeds: TRACE, DEBUG, INFO, WARN or ERROR
-   * @param message the body of both events; without it they say how the call went
+   * @param message the body of the events; without it they say how the call went
    * @param eventName a fixed, lowercase, dotted name of the events
    * @param processStage the business process stage
+   * @param peer the logical name of what is called, written as server.service.name
+   * @param payload what the call sends, for its size and media type and, at DEBUG, its masked value
    * @param attributes further top-level fields, with dotted keys, read before the call
    * @param operations the processors of the outbound call
    */
@@ -218,7 +229,10 @@ public class LogOperations implements Initialisable {
       @Optional String message,
       @Optional String eventName,
       @Optional String processStage,
+      @Optional String peer,
       // A scope accepts no parameter written as a child element.
+      @Optional(defaultValue = "#[payload]") @ParameterDsl(allowInlineDefinition = false)
+      @Placement(tab = Placement.ADVANCED_TAB) TypedValue<Object> payload,
       @Optional @ParameterDsl(allowInlineDefinition = false) Map<String, Object> attributes,
       Chain operations,
       CompletionCallback<Object, Object> callback) {
@@ -236,8 +250,27 @@ public class LogOperations implements Initialisable {
           }
         },
         Severity.of(level, warnings),
-        new OutboundCall.Parameters(message, eventName, processStage, attributes))
+        new OutboundCall.Parameters(message, eventName, processStage, attributes, peer, source(payload),
+            held(payload), targetOf(location), settings.headers()),
+        callFields)
         .run(operations, callback);
+  }
+
+  /**
+   * The operation a scope wraps: the first one inside it, depth first by processor index, whose
+   * namespace is not mule, ee or tenavu-logger, found once per scope (design.md).
+   */
+  private CallFields.Target targetOf(ComponentLocation scope) {
+    if (locator == null) {
+      return CallFields.Target.NONE;
+    }
+    return targets.computeIfAbsent(scope.getLocation(), path -> {
+      try {
+        return Wrapped.find(path, locator.findAllLocations());
+      } catch (RuntimeException e) {
+        return CallFields.Target.NONE;
+      }
+    });
   }
 
   private LogEvent.Context context(CorrelationInfo correlation, ComponentLocation location) {
@@ -256,9 +289,9 @@ public class LogOperations implements Initialisable {
    */
   private Long flowDuration(String tracePoint, CorrelationInfo correlation, Warnings warnings) {
     if (TracePoints.startsFlow(tracePoint)) {
-      starts.start(correlation.getEventId(), warnings);
+      STARTS.start(correlation.getEventId(), warnings);
     } else if (TracePoints.endsFlow(tracePoint)) {
-      return starts.end(correlation.getEventId());
+      return STARTS.end(correlation.getEventId());
     }
     return null;
   }
@@ -275,7 +308,7 @@ public class LogOperations implements Initialisable {
   }
 
   /** What the runtime holds of the payload, without reading it. */
-  private static TracePointFields.Held held(TypedValue<Object> typed) {
+  static TracePointFields.Held held(TypedValue<Object> typed) {
     if (typed == null) {
       return TracePointFields.Held.NONE;
     }

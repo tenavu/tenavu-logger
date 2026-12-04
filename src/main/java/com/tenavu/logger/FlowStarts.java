@@ -54,16 +54,39 @@ final class FlowStarts {
     }
   }
 
-  /** Forgets the start of the event and returns the milliseconds since it; null when there is none. */
+  /**
+   * Forgets the start of the event and returns the milliseconds since it; null when there is none.
+   * An error handler, or a flow reached by flow-ref, runs under a child of the event whose id is
+   * the parent's followed by {@code _<digits>} (observed on CE 4.9.0), so an id with no start of
+   * its own is looked up again without its last such suffix, nearest ancestor first.
+   */
   Long end(String eventId) {
-    if (eventId == null) {
+    String key = eventId;
+    while (key != null) {
+      Long start;
+      synchronized (this) {
+        start = starts.remove(key);
+      }
+      if (start != null) {
+        return TimeUnit.NANOSECONDS.toMillis(clock.getAsLong() - start);
+      }
+      key = parent(key);
+    }
+    return null;
+  }
+
+  /** The id without its last {@code _<digits>}; null when it has none. */
+  private static String parent(String eventId) {
+    int underscore = eventId.lastIndexOf('_');
+    if (underscore < 1 || underscore == eventId.length() - 1) {
       return null;
     }
-    Long start;
-    synchronized (this) {
-      start = starts.remove(eventId);
+    for (int i = underscore + 1; i < eventId.length(); i++) {
+      if (eventId.charAt(i) < '0' || eventId.charAt(i) > '9') {
+        return null;
+      }
     }
-    return start == null ? null : TimeUnit.NANOSECONDS.toMillis(clock.getAsLong() - start);
+    return eventId.substring(0, underscore);
   }
 
   /** For tests: how many starts are held. */

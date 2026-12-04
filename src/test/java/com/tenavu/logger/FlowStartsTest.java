@@ -35,6 +35,20 @@ class FlowStartsTest {
   }
 
   @Test
+  @DisplayName("Measured flow: a flow reached by flow-ref runs under a child id of the caller's event")
+  void childEventId() {
+    starts.start("uuid_6869009_57843060", sink);
+    now.addAndGet(200 * MS);
+    assertEquals(200L, starts.end("uuid_6869009_57843060_62091706"));
+    assertEquals(0, starts.size());
+    // Another request whose id only begins the same way is not an ancestor.
+    starts.start("uuid_6869009_57843060", sink);
+    assertNull(starts.end("uuid_6869009_5784306"));
+    assertNull(starts.end("uuid_6869009_x"));
+    assertEquals(1, starts.size());
+  }
+
+  @Test
   @DisplayName("End without start")
   void endWithoutStart() {
     assertNull(starts.end("e-1"));
