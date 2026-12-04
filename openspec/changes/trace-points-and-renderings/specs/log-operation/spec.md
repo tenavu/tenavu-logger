@@ -46,7 +46,7 @@ The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http:
 - **THEN** the event has no `tenavu.content` and no `tenavu.payload`
 
 ### Requirement: Payload
-`payload` SHALL become `tenavu.payload`, read as `content`, only on `server.*`, `consumer.*` and `client.*` events written at DEBUG or TRACE with `tenavu.payload.enabled` `true` (contract §1, §2); otherwise it SHALL NOT be read. A value of that property other than `true` or `false` SHALL fail the deployment.
+`payload` SHALL become `tenavu.payload`, read as `content`, only on `server.*` and `consumer.*` events written at DEBUG or TRACE with `tenavu.payload.enabled` `true` (contract §1, §2); otherwise it SHALL NOT be read. The scope's bodies are in `outbound-request-logging`. A value of that property other than `true` or `false` SHALL fail the deployment.
 
 #### Scenario: Enabled at DEBUG
 - **WHEN** the property is `true` and `server.start` is logged with `level` `DEBUG` and the logger at DEBUG
@@ -63,6 +63,21 @@ The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http:
 #### Scenario: Misspelt property
 - **WHEN** `tenavu.payload.enabled` is `yes`
 - **THEN** the deployment fails naming the property
+
+### Requirement: Event size
+The event SHALL be limited as contract §1 "Size" states, with its default limit, measured on the event's JSON in UTF-8 whatever the rendering. `tenavu.masked_fields` SHALL keep the paths of what was dropped.
+
+#### Scenario: Large content
+- **WHEN** `content` makes the event larger than the limit
+- **THEN** the event has no `tenavu.content` and `tenavu.truncated` is `true`
+
+#### Scenario: Large message
+- **WHEN** the message alone is over the limit
+- **THEN** the event is written whole with `tenavu.truncated` `true`
+
+#### Scenario: Same drops in text
+- **WHEN** the same large event is written in `json` and in `text`
+- **THEN** both have the same fields dropped and `tenavu.truncated` `true`
 
 ### Requirement: Writing the event
 Both operations SHALL write the event to the logger `tenavu.logger` at `level`, in the rendering `event-rendering` states, so the application's log configuration decides level and destination; the `json` rendering and the first line of `text` SHALL each be one line. When the level is not enabled, `log` SHALL do no masking work and write nothing; only the start map of `trace-point-context` is touched.

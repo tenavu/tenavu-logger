@@ -23,7 +23,7 @@ On `server.start` the operation SHALL add, when held: `http.request.method`, `ht
 - **THEN** the event has no `http.*` field and is valid
 
 ### Requirement: Server end
-On `server.end` the operation SHALL add `http.response.status_code` from `status` when it is an integer from 100 to 599 or a string of three digits in that range, `http.response.body.size` and `tenavu.media_type` from `payload` as on `server.start`, the flow duration, and `tenavu.outcome` by the order of contract §1 "Outcome" when `outcome` is not given. A `status` it cannot use SHALL be left out with a warning.
+On `server.end` the operation SHALL add `http.response.status_code` from `status` when it is an integer from 100 to 599 or a string of three digits in that range, `http.response.body.size` from the byte length of `payload` alone (no header), `tenavu.media_type` from `payload`, the flow duration, and `tenavu.outcome` by the order of contract §1 "Outcome" when `outcome` is not given or is rejected. A `status` it cannot use SHALL be left out with a warning.
 
 #### Scenario: Created
 - **WHEN** the flow sets `vars.httpStatus` to `201` and logs `server.end`
@@ -40,6 +40,14 @@ On `server.end` the operation SHALL add `http.response.status_code` from `status
 #### Scenario: Application outcome
 - **WHEN** `server.end` is logged with `outcome` `declined` and status `402`
 - **THEN** `tenavu.outcome` is `declined`
+
+#### Scenario: Rejected application outcome
+- **WHEN** `server.end` is logged with `outcome` `Not Ok` and status `200`
+- **THEN** `tenavu.outcome` is `success` and a warning names `outcome`
+
+#### Scenario: Response of unknown length
+- **WHEN** the request had `Content-Length: 412` and the response payload's length is not known when `server.end` is logged
+- **THEN** the event has no `http.response.body.size`
 
 #### Scenario: Unusable status
 - **WHEN** `status` is `abc`, or no status is set and no error is present

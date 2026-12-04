@@ -15,7 +15,7 @@ The property `tenavu.log.format` SHALL choose the rendering of every event the e
 - **THEN** the deployment fails naming `tenavu.log.format`
 
 ### Requirement: Text line
-In `text` the message SHALL be the contract's line: time, level, trace point or `-`, body with line breaks as `\n`, the full `correlation_id`, then `key=value` for the other fields in event order, without the five repeated envelope fields and the nested values; a value bare or as JSON as the contract states.
+In `text` the message SHALL be the line of contract §1 "Renderings", as the contract's `vectors/rendering/text.json` pins it: the fields left out, the other keys sorted by code point, the escapes of `body`, values bare or as JSON, the full `correlation_id`.
 
 #### Scenario: One event, two renderings
 - **WHEN** the same `server.start` is written once with `json` and once with `text`
@@ -24,6 +24,14 @@ In `text` the message SHALL be the contract's line: time, level, trace point or 
 #### Scenario: Awkward values
 - **WHEN** the body has a line break and an attribute is `a b="c"`
 - **THEN** the line is one line, the body shows `\n` and the attribute is written `"a b=\"c\""`
+
+#### Scenario: Key order
+- **WHEN** an event holds `trace_id`, `http.route` and `tenavu.flow.name`
+- **THEN** the line writes them as `http.route`, `tenavu.flow.name`, `trace_id`
+
+#### Scenario: Control character
+- **WHEN** the body holds a carriage return and U+2028
+- **THEN** the line shows `\r` and `\u2028` and is one line
 
 #### Scenario: Full correlation id
 - **WHEN** the correlation id is 120 characters long

@@ -11,7 +11,8 @@ On CloudHub 2.0 (2026-12-04, `payments-app` of `tenavu-examples`) the events are
 - **BREAKING** `tracePoint` takes the contract's new values (`server.start`, `server.end`, `consumer.start`, `consumer.end`, `client.start`, `client.end`, `producer.send`, `internal`, `error`); the old ones are gone. Nothing is published, so no migration path.
 - `log` and `log-to-target` fill the fields of the trace point they are given, from what the Mule event already holds: three new optional parameters with default expressions (`messageAttributes` = `#[attributes]`, `error` = `#[error]`, `status` = `#[vars.httpStatus]`) and a default for the existing `payload` (`#[payload]`).
 - `server.end` and `consumer.end` carry the duration of the flow, from the `server.start` or `consumer.start` of the same Mule event, held in a bounded in-memory map.
-- `log-request` writes `client.start` and `client.end`, or one `producer.send` when it wraps a messaging publish; it finds the connector inside it at the first execution (`ConfigurationComponentLocator`) and takes a new `peer` parameter (`server.service.name`).
+- `log-request` writes `client.start` and `client.end`, or one `producer.send` when it wraps a messaging publish; it finds the connector inside it and that operation's location (file, line, path) at the first execution (`ConfigurationComponentLocator`) and takes a new `peer` parameter (`server.service.name`).
+- `error` carries the failing processor's location; with `service.version` a later diagnosis tool can open the code behind a line, and errors group by service, `error.type` and location.
 - An event written at DEBUG or TRACE also carries the listed headers, the redacted query, the masked payload (with `tenavu.payload.enabled`) or the stack trace, by trace point; an event at INFO or above never reads them (the contract's floor).
 - Two renderings by the property `tenavu.log.format`: `json` (default) and `text`; `text` also fills the log4j2 MDC while the line is written. `log-to-target` returns the JSON.
 - A benchmark states the cost per event at INFO and DEBUG, for both renderings.
@@ -26,7 +27,7 @@ On CloudHub 2.0 (2026-12-04, `payments-app` of `tenavu-examples`) the events are
 
 ### Modified Capabilities
 
-- `log-operation`: the new parameters and trace point values; `payload` defaults to the message payload and is written only on `server.*`, `consumer.*` and `client.*`.
+- `log-operation`: the new parameters and trace point values; `payload` defaults to the message payload and is written only on `server.*` and `consumer.*`; the size limit is measured on the JSON whatever the rendering.
 - `outbound-request-logging`: the new trace points, `peer`, the connector, `producer.send` and the response's fields.
 
 ## Impact
@@ -55,14 +56,15 @@ On CloudHub 2.0 (2026-12-04, `payments-app` of `tenavu-examples`) the events are
 None left from the request: Bruno answered all fifteen on 2026-12-04. Details chosen here, for gate 1:
 
 1. Parameter names `messageAttributes`, `error`, `status`, `peer`. Alternative: `inboundAttributes`, `httpStatus`, `calledService`.
-2. `tenavu.payload` is written only on `server.*`, `consumer.*` and `client.*` now that `payload` defaults to the message payload. Alternative: keep it on every event when DEBUG and `tenavu.payload.enabled` (every DEBUG line would carry the payload).
+2. `tenavu.payload` is written by `log` only on `server.*` and `consumer.*` (the scope writes the call's bodies) now that `payload` defaults to the message payload. Alternative: keep it on every event when DEBUG and `tenavu.payload.enabled` (every DEBUG line would carry the payload).
 3. `tenavu.log.headers` default `content-type,accept,user-agent,x-correlation-id`.
 4. The start map is an LRU of 10,000 entries per application; an evicted start gives a `server.end` without a duration, and only the first eviction warns.
 
-Two points the spec review raised, for Bruno to decide at gate 1:
+Two points the spec review raised and one addition of Bruno's, for gate 1:
 
 5. DEBUG details follow the event's own level (an `error` written at ERROR has no stack trace; a `server.start` at INFO has no body), because the contract's floor says `tenavu.payload` and `exception.stacktrace` never appear at INFO or above. Alternative: follow the logger's level, which needs the floor loosened in contract §2 and the schema (a major change of meaning, and the schema could no longer check it). Recommended: the event's level, as written.
-6. `messaging.destination.name` on `consumer.start` (Bruno's answer 9): no public API gives it for every broker; each connector's attributes class has its own getter. Recommended: the VM listener's queue now (tested in MUnit), the others in a follow-up card once each has a test. Alternative: none in this change.
+6. `messaging.destination.name` on `consumer.start` (Bruno's answer 9): no public API gives it for every broker; each connector's attributes class has its own getter. Recommended: the VM listener's queue now (tested in MUnit), the others in a follow-up card once each has a test; on yes, "Consumer start" and its "VM listener" scenario gain the queue name and task 4.3 tests it. Alternative: none in this change, which is what the spec says now.
+7. Location (`code.file.path`, `code.line.number`, `tenavu.component.path`) on `error` and on `client.*` and `producer.send`, found at deployment (Bruno's addition, 2026-12-04, for a diagnosis tool and error grouping). Not on the other points: `tenavu.flow.name` already places them, and a location on every line would add about 80 bytes to each.
 
 ## Documentation
 

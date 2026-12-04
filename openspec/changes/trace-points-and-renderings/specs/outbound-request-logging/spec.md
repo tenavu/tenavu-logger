@@ -74,7 +74,11 @@ The fields of contract §1 for `client.*` and `producer.send` SHALL be the scope
 ## ADDED Requirements
 
 ### Requirement: Connector of the call
-At its first execution the scope SHALL find, through the configuration's component locations, the first operation inside it, depth-first by processor index, whose namespace is not `mule`, `ee` or `tenavu-logger`, and write that prefix as `tenavu.connector` on every event, cached per scope. Without one, the events SHALL have no `tenavu.connector`.
+At its first execution the scope SHALL find, through the configuration's component locations, the first operation inside it, depth-first by processor index, whose namespace is not `mule`, `ee` or `tenavu-logger`, and write on every event its prefix as `tenavu.connector` and its location (contract §1), cached per scope. Without one, the events SHALL have none of them.
+
+#### Scenario: Call location
+- **WHEN** a scope wraps `http:request` at line 40 of `payments.xml`
+- **THEN** `client.start` and `client.end` hold `payments.xml`, `40` and that operation's path
 
 #### Scenario: Built request
 - **WHEN** a scope wraps `set-payload` and then `http:request`
