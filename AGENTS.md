@@ -41,7 +41,7 @@ Article: none
 - The version stays `1.0.0-SNAPSHOT` until the release process removes it, tags and deploys to
   Maven Central. The first official version is 1.0.0; no version, tag or release is made to try
   something out.
-- Libraries bundled with the connector (compile scope) stay at their latest versions, and the
+- Libraries bundled with the connector (compile and runtime scope, transitive ones included) stay at their latest versions, and the
   README's "Dependencies" table lists them. What the minimum runtime fixes is ignored in
   `.github/dependabot.yml`, with the reason.
 - No `parent` POM shared with the other connectors; repeated CI and release steps are

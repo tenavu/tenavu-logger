@@ -13,26 +13,21 @@ import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.xpath.XPath;
-import javax.xml.xpath.XPathConstants;
-import javax.xml.xpath.XPathFactory;
-
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.w3c.dom.Document;
-import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
 
 class BundledLibrariesTest {
 
   private static final Pattern ROW =
       Pattern.compile("^\\| \\[`([^`:]+:[^`]+)`\\]\\([^)]*\\) \\| ([^ |]+) \\|", Pattern.MULTILINE);
+  /** groupId:artifactId:type[:classifier]:version:scope. */
+  private static final Pattern RESOLVED = Pattern.compile(
+      "^ +([^: ]+:[^: ]+):[^: ]+(?::[^: ]+)??:([^: ]+):(?:compile|runtime)\\b", Pattern.MULTILINE);
 
   @Test
   @DisplayName("The README lists every bundled library with its version")
   void readmeListsTheBundledLibraries() throws Exception {
-    assertEquals(compileDependencies(), readmeTable());
+    assertEquals(bundledByMaven(), readmeTable());
   }
 
   private static Map<String, String> readmeTable() throws Exception {
@@ -47,20 +42,15 @@ class BundledLibrariesTest {
     return libraries;
   }
 
-  /** The direct dependencies without a scope, or with scope compile, properties resolved. */
-  private static Map<String, String> compileDependencies() throws Exception {
-    Document pom = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(Path.of("pom.xml").toFile());
-    XPath xpath = XPathFactory.newInstance().newXPath();
-    NodeList dependencies = (NodeList) xpath.evaluate(
-        "/project/dependencies/dependency[not(scope) or scope='compile']", pom, XPathConstants.NODESET);
+  /**
+   * What Maven resolves for compile and runtime, transitive ones included: the list the build
+   * writes (maven-dependency-plugin in pom.xml).
+   */
+  private static Map<String, String> bundledByMaven() throws Exception {
     Map<String, String> libraries = new TreeMap<>();
-    for (int i = 0; i < dependencies.getLength(); i++) {
-      Node dependency = dependencies.item(i);
-      String version = xpath.evaluate("version", dependency);
-      if (version.startsWith("${")) {
-        version = xpath.evaluate("/project/properties/*[name()='" + version.substring(2, version.length() - 1) + "']", pom);
-      }
-      libraries.put(xpath.evaluate("groupId", dependency) + ":" + xpath.evaluate("artifactId", dependency), version);
+    Matcher line = RESOLVED.matcher(Files.readString(Path.of("target/bundled-libraries.txt")));
+    while (line.find()) {
+      libraries.put(line.group(1), line.group(2));
     }
     return libraries;
   }
