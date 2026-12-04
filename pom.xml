@@ -58,6 +58,9 @@
     <!-- What the MUnit suites write; EmittedLineIT reads the events. -->
     <tenavu.logger.lines>${project.build.directory}/tenavu-logger-lines.log</tenavu.logger.lines>
     <tenavu.warnings>${project.build.directory}/tenavu-warnings.log</tenavu.warnings>
+    <!-- The JSON that log-to-target returned in the suites, one event a line, for EmittedLineIT. -->
+    <tenavu.logger.targets>${project.build.directory}/tenavu-logger-targets.log</tenavu.logger.targets>
+    <mule-vm-connector.version>2.0.1</mule-vm-connector.version>
   </properties>
 
   <dependencies>
@@ -210,6 +213,7 @@
                   <includes>
                     <include>tenavu-logger-lines.log</include>
                     <include>tenavu-warnings.log</include>
+                    <include>tenavu-logger-targets.log</include>
                   </includes>
                 </fileset>
               </filesets>
@@ -277,14 +281,16 @@
         <version>${munit-extensions-maven-plugin.version}</version>
         <!-- The goal is bound by the mule-extension packaging; this only configures it. -->
         <configuration>
-          <!-- A free port for the HTTP suite. -->
+          <!-- A free port for the HTTP suites. -->
           <dynamicPorts>
             <dynamicPort>tenavu.test.port</dynamicPort>
           </dynamicPorts>
           <systemPropertyVariables>
             <tenavu.logger.lines>${tenavu.logger.lines}</tenavu.logger.lines>
             <tenavu.warnings>${tenavu.warnings}</tenavu.warnings>
+            <tenavu.logger.targets>${tenavu.logger.targets}</tenavu.logger.targets>
             <tenavu.test.data>${project.basedir}/src/test/resources/data</tenavu.test.data>
+            <tenavu.test.output>${project.build.directory}</tenavu.test.output>
             <tenavu.environment.name>test</tenavu.environment.name>
             <tenavu.service.version>9.8.7</tenavu.service.version>
             <tenavu.payload.enabled>true</tenavu.payload.enabled>
@@ -308,6 +314,13 @@
             <groupId>org.mule.connectors</groupId>
             <artifactId>mule-file-connector</artifactId>
             <version>${mule-file-connector.version}</version>
+            <classifier>mule-plugin</classifier>
+          </dependency>
+          <!-- A publish and a listener for the scope's producer.send and consumer.start. -->
+          <dependency>
+            <groupId>org.mule.connectors</groupId>
+            <artifactId>mule-vm-connector</artifactId>
+            <version>${mule-vm-connector.version}</version>
             <classifier>mule-plugin</classifier>
           </dependency>
           <!-- A real outbound call for the scope: non-blocking, with a streamed body. -->
@@ -336,6 +349,7 @@
           <systemPropertyVariables>
             <slf4j.provider>com.tenavu.logger.policy.CapturingLogs</slf4j.provider>
             <tenavu.logger.lines>${tenavu.logger.lines}</tenavu.logger.lines>
+            <tenavu.logger.targets>${tenavu.logger.targets}</tenavu.logger.targets>
             <tenavu.build.directory>${project.build.directory}</tenavu.build.directory>
           </systemPropertyVariables>
         </configuration>
@@ -358,6 +372,7 @@
           <filterProperties>
             <mule.version>${mule.version}</mule.version>
             <munit.version>${munit.version}</munit.version>
+            <mule-http-connector.version>${mule-http-connector.version}</mule-http-connector.version>
           </filterProperties>
         </configuration>
         <executions>

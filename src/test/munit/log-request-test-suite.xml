@@ -207,7 +207,7 @@
   <munit:test name="callers-fields" description="Caller's fields">
     <munit:execution>
       <set-payload value="as-it-was-before" doc:name="Before the call"/>
-      <tenavu-logger:log-request message="#[payload]" eventName="scope.fields" processStage="#[payload]" attributes="#[{'com.acme.value': payload}]" doc:name="Wrap the call">
+      <tenavu-logger:log-request message="#[payload]" eventName="scope.fields" processStage="#[payload]" peer="#[payload]" attributes="#[{'com.acme.value': payload}]" doc:name="Wrap the call">
         <set-payload value="changed-by-the-call" doc:name="The call"/>
       </tenavu-logger:log-request>
     </munit:execution>
@@ -217,6 +217,7 @@
       <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.body as String)]" is="#[MunitTools::equalTo(['as-it-was-before', 'as-it-was-before'])]"/>
       <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.process.stage' as String)]" is="#[MunitTools::equalTo(['as-it-was-before', 'as-it-was-before'])]"/>
       <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'com.acme.value' as String)]" is="#[MunitTools::equalTo(['as-it-was-before', 'as-it-was-before'])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'server.service.name' as String)]" is="#[MunitTools::equalTo(['as-it-was-before', 'as-it-was-before'])]"/>
     </munit:validation>
   </munit:test>
   <flow name="failing-expression">

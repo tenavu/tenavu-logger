@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The log configuration of this application: tenavu.logger at DEBUG to a file of its own, and a second
+  file with a pattern that reads the MDC the text rendering fills (the "Fields for an appender" scenario).
+-->
+<Configuration>
+  <Appenders>
+    <Console name="Console" target="SYSTEM_OUT">
+      <PatternLayout pattern="%-5p %c: %m%n"/>
+    </Console>
+    <File name="Lines" fileName="${sys:tenavu.logger.lines}" append="false">
+      <PatternLayout pattern="%m%n" charset="UTF-8"/>
+    </File>
+    <File name="Fields" fileName="${sys:tenavu.logger.fields}" append="false">
+      <PatternLayout pattern="point=%X{tenavu.trace_point} method=%X{http.request.method} %X{correlationId}|%m%n" charset="UTF-8"/>
+    </File>
+    <File name="Everything" fileName="${sys:tenavu.warnings}" append="false">
+      <PatternLayout pattern="%-5p %c: %m%n" charset="UTF-8"/>
+    </File>
+  </Appenders>
+  <Loggers>
+    <Logger name="tenavu.logger" level="DEBUG">
+      <AppenderRef ref="Lines"/>
+      <AppenderRef ref="Fields"/>
+    </Logger>
+    <Root level="INFO">
+      <AppenderRef ref="Console"/>
+      <AppenderRef ref="Everything"/>
+    </Root>
+  </Loggers>
+</Configuration>
