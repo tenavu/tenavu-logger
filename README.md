@@ -1,8 +1,11 @@
 # tenavu-logger
 
 Structured logging for Mule 4, part of the tenavu family: a Mule extension (Java SDK) that writes
-one line of JSON per event, masked before it is written. It follows the
-[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/b48fa1c/docs/contract.md).
+one event per log record, masked before it is written, as one line of JSON or as a line for people.
+Each trace point of a flow fills its own context from the Mule event, so you write the trace point
+and the message. It follows the
+[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/a2b4c14/docs/contract.md)
+(commit `a2b4c14`, the pin of the files copied here; see [Build](#build)).
 
 **Status: nothing is published.** Build it from source.
 
@@ -49,11 +52,22 @@ of your runtime.
 | Operation | What it does |
 |---|---|
 | `tenavu-logger:log` | writes one event; the Mule message is not changed |
-| `tenavu-logger:log-to-target` | writes the same event and returns it as `application/json`, also when the level is not enabled. Use `target`: without it the event replaces the payload |
+| `tenavu-logger:log-to-target` | writes the same event and returns it as `application/json` (whatever `tenavu.log.format` says), also when the level is not enabled. Use `target`: without it the event replaces the payload |
+| `tenavu-logger:log-request` | a scope around an outbound call: see [below](#the-scope-around-an-outbound-call) |
+
+A flow writes the trace point and the message; the rest comes from the Mule event:
 
 ```xml
-<tenavu-logger:log message="Order received" eventName="orders.order_received" tracePoint="START"
-    content="#[payload]" attributes="#[{'http.request.method': attributes.method}]"/>
+<flow name="post:\orders:orders-config">
+    <tenavu-logger:log tracePoint="server.start" message="Order received" eventName="orders.order_received"/>
+    <!-- ... -->
+    <error-handler>
+        <on-error-propagate>
+            <tenavu-logger:log tracePoint="error" level="ERROR" message="Order failed"/>
+            <tenavu-logger:log tracePoint="server.end" message="Order answered"/>
+        </on-error-propagate>
+    </error-handler>
+</flow>
 
 <tenavu-logger:log-to-target level="ERROR" message="#[error.description]" target="event"/>
 ```
@@ -63,12 +77,15 @@ of your runtime.
 | `level` | `severity_text`, `severity_number` | `TRACE`, `DEBUG`, `INFO` (default), `WARN`, `ERROR`; anything else is `INFO`, with a warning |
 | `message` | `body` | required; null or empty gives an empty body |
 | `eventName` | `otel.event.name` | lowercase and dotted; `tenavu.audit` is refused |
-| `tracePoint` | `tenavu.trace_point` | `START`, `END`, `BEFORE_REQUEST`, `AFTER_REQUEST`, `FLOW`, `EXCEPTION` |
+| `tracePoint` | `tenavu.trace_point` | one of the nine [trace points](#trace-points). `log` leaves `client.start`, `client.end` and `producer.send` out, with a warning: the scope writes them. Any other value is left out, with a warning |
 | `processStage` | `tenavu.process.stage` | |
-| `outcome` | `tenavu.outcome` | lowercase snake_case |
+| `outcome` | `tenavu.outcome` | lowercase snake_case. `server.end` and `consumer.end` compute it when you give none (contract section 1, "Outcome"); yours wins |
 | `content` | `tenavu.content` | read by its media type, see below. An expression |
-| `payload` | `tenavu.payload` | read only at `TRACE` or `DEBUG` with `tenavu.payload.enabled=true`. An expression |
-| `attributes` | top-level fields | a map with dotted keys; `tenavu.*`, `otel.*`, `trace_id`, `span_id`, the fields the operation fills and what the event schema rejects are left out |
+| `attributes` | top-level fields | a map with dotted keys; `tenavu.*`, `otel.*`, `trace_id`, `span_id`, the fields the operation fills (including the ones of the trace point) and what the event schema rejects are left out, with a warning |
+| `payload` | `tenavu.payload` | Advanced tab, default `#[payload]`. Its size and media type fill the trace point's fields without reading it; its value is read only on `server.*` and `consumer.*` at `TRACE` or `DEBUG` with `tenavu.payload.enabled=true`. An expression |
+| `messageAttributes` | | Advanced tab, default `#[attributes]`: the attributes of the message, read for the fields of `server.start` (an HTTP request) and `consumer.start` (a VM message) |
+| `error` | | Advanced tab, default `#[error]`: read on `error`, `server.end` and `consumer.end` |
+| `status` | `http.response.status_code` | Advanced tab, default `#[vars.httpStatus]`, used on `server.end`: a whole number from 100 to 599, or a string of three digits. Anything else is left out, with a warning. Set the variable in the flow, or give `status` |
 | `target`, `targetValue` | | `log-to-target` only, as in any Mule operation |
 
 The event also holds `timestamp`, `service.name` (the application name), `service.version`,
@@ -77,6 +94,83 @@ The event also holds `timestamp`, `service.name` (the application name), `servic
 `tenavu.truncated`. It is written to the logger `tenavu.logger` at its level, as the whole log
 message, so the application's `log4j2.xml` decides level and destination. The operations' own
 warnings go to the logger `com.tenavu.logger`, once per operation element, field and rule.
+
+### Trace points
+
+`tenavu.trace_point` says where in the flow an event was written (contract section 1, "Trace
+points"). The column "Fills" lists what this connector adds by itself when the runtime already holds
+it; a field it does not hold is left out, never guessed.
+
+| Trace point | Written by | Fills |
+|---|---|---|
+| `server.start` | `log` | `http.request.method`, `http.route`, `tenavu.client.id` (the header `client_id`), `http.request.body.size`, `tenavu.media_type` |
+| `server.end` | `log` | `http.response.status_code`, `http.response.body.size`, `tenavu.media_type`, `tenavu.duration_ms` (the flow's), `tenavu.outcome` |
+| `consumer.start` | `log` | `tenavu.trigger`; for a messaging source `messaging.system.name` and `messaging.message.body.size`; `messaging.destination.name` for a VM listener only; `tenavu.media_type` |
+| `consumer.end` | `log` | `tenavu.duration_ms` (the flow's), `tenavu.outcome` |
+| `client.start` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.media_type`, and for `http` `http.request.body.size` |
+| `client.end` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.duration_ms`, `error.type` when the call failed; for `http` `http.response.status_code` and `http.response.body.size` |
+| `producer.send` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `messaging.system.name`, `tenavu.duration_ms`, `error.type` when it failed |
+| `internal` | `log` | nothing |
+| `error` | `log` | `error.type`, `exception.message` (masked, cut at 500 characters), and the failing processor's location |
+
+The location of a call or of a failing processor is `code.file.path` (the Mule configuration file),
+`code.line.number` and `tenavu.component.path` (the path in the flow). It is found in the
+configuration, once, and left out when the runtime does not name it.
+
+An event written at `DEBUG` or `TRACE` also carries, by trace point: on `server.start` the request
+headers listed in `tenavu.log.headers` (as `http.request.header.<name>`) and `url.query`, with the
+value of every parameter that has a floor name replaced by `REDACTED`; on `client.end` of `http` the
+response headers so listed; on `error` `exception.stacktrace`; and, on `server.*`, `consumer.*` and
+`client.*` with `tenavu.payload.enabled=true`, `tenavu.payload`. The level is the event's own:
+an `error` written at `ERROR` has no stack trace, whatever the logger's level is, and an event at
+`INFO` never reads any of these (contract section 1, "DEBUG"; section 2, the floor).
+
+**Duration of a flow.** `server.end` and `consumer.end` take their `tenavu.duration_ms` from the
+`server.start` or `consumer.start` of the same Mule event, which the connector keeps in memory (at
+most 10,000 at a time, [ADR 6](docs/adr/0006-context-from-default-parameters.md)). An end with no start
+has no duration: write the start. The map is touched whatever `level` is, so a disabled `server.end`
+still forgets its start.
+
+**Light by rule.** The default expressions are plain references: nothing is read until the trace
+point needs it, and at `INFO` nothing of the payload is read. [Performance](docs/performance.md)
+has the cost per event.
+
+### Switching the context off
+
+A parameter set to `#[null]` hands the operation nothing to read, and the fields that came from it
+are left out; the event stays valid:
+
+```xml
+<tenavu-logger:log tracePoint="server.start" message="Order received"
+    messageAttributes="#[null]" payload="#[null]"/>
+```
+
+`messageAttributes="#[null]"` leaves out the `http.*` and `messaging.*` fields and the client id,
+`payload="#[null]"` the size and media type, `error="#[null]"` the fields of `error` (and a flow is
+then `success` on `server.end` by its status alone) and `status="#[null]"` the status. Each is
+independent.
+
+### Renderings
+
+The property `tenavu.log.format` chooses how every event is written to `tenavu.logger`:
+`json` (the default) or `text`; anything else fails the deployment. Both write the same event, after
+masking and the size limit (contract section 1, "Renderings"; the line's grammar is pinned by the
+contract's `vectors/rendering`).
+
+- `json`: one line of JSON.
+- `text`: a line for a person, with the full correlation id and the other fields as `key=value`; with
+  `tenavu.logger` at `DEBUG`, `content` and `payload` follow on lines of their own. While the line is
+  written, every field of the event is also in the log4j2 thread context (MDC), and the thread context
+  is restored afterwards, so an appender or an OpenTelemetry export reads the fields without parsing the
+  line: `<PatternLayout pattern="%d %p %X{tenavu.trace_point} %X{http.request.method} %m%n"/>`.
+
+`log-to-target` returns the JSON in both. A program reads the `json` rendering or the MDC and never
+parses the `text` line.
+
+`tenavu.log.headers` (default `content-type,accept,user-agent,x-correlation-id`) lists the headers
+that `DEBUG` adds, compared without regard to case; a floor name in it (`authorization`) never goes
+through. A name with a character other than letters, digits, `-` and `_`, or an empty entry, fails
+the deployment.
 
 ### On CloudHub 2.0, keep the events going to the root logger
 
@@ -106,28 +200,40 @@ written this way.
 ## The scope around an outbound call
 
 ```xml
-<tenavu-logger:log-request eventName="orders.stock_request" attributes="#[{'http.request.method': 'GET'}]">
+<tenavu-logger:log-request eventName="orders.stock_request" peer="stock-api">
     <http:request method="GET" config-ref="stock" path="/stock"/>
 </tenavu-logger:log-request>
 ```
 
-`tenavu-logger:log-request` writes a `BEFORE_REQUEST` event, runs the processors inside it and
-writes an `AFTER_REQUEST` event with `tenavu.duration_ms`. When they fail, that second event is
-written at `ERROR`, whatever `level` is and even if the flow handles the error later, with the
-Mule error type in `error.type`; the error's description is not written, and the same error goes
-on to the flow's error handling.
+`tenavu-logger:log-request` writes a `client.start` event, runs the processors inside it and writes
+a `client.end` event with `tenavu.duration_ms`. When the first operation inside it is the `publish`
+of `jms`, `anypoint-mq`, `amqp`, `vm`, `kafka` or `ibm-mq`, it writes one `producer.send` after the
+call instead of the pair. When the processors fail, the second event is written at `ERROR`, whatever
+`level` is and even if the flow handles the error later, with the Mule error type in `error.type`;
+the error's description is not written, and the same error goes on to the flow's error handling.
+
+At its first execution the scope finds the first operation inside it (depth first) whose prefix is
+not `mule`, `ee` or `tenavu-logger`: its prefix is `tenavu.connector` and its place in the
+configuration the call's location. A scope that wraps only `set-payload` has neither.
 
 | Parameter | Note |
 |---|---|
 | `level` | the level of a call that succeeds; `INFO` by default |
-| `message` | the `body` of both events; absent or empty: `Request started`, then `Request finished` or `Request failed` |
+| `message` | the `body` of both events; absent or empty: `Request started`, then `Request finished` or `Request failed` (`Message sent` or `Message not sent` for a publish) |
 | `eventName`, `processStage` | as in the operations |
-| `attributes` | as in the operations, but only as an expression (a scope takes no child element); `error.type` is left out too, because the scope fills it |
+| `peer` | `server.service.name`: the logical name of what is called, given by you |
+| `payload` | Advanced tab, default `#[payload]`: what the call sends, for `http.request.body.size` and `tenavu.media_type`, and at `DEBUG` its masked value |
+| `attributes` | as in the operations, but only as an expression (a scope takes no child element); `error.type` and the fields the scope fills are left out too |
 | `target`, `targetValue` | as in any Mule scope: the result goes to the variable, the message stays as before, and variables set inside the scope are lost |
 
-- The parameters are read once, before the call, and both events hold the same values: the events
-  never carry a field of the response, such as its status code. Log it with `tenavu-logger:log`.
-- The scope writes no `content`, `payload` or `tenavu.outcome`.
+- The parameters are read once, before the call, and both events hold the same values.
+- Only for `http` does `client.end` read the result: `http.response.status_code` and
+  `http.response.body.size`, and at `DEBUG` the response headers listed in `tenavu.log.headers`
+  and, with `tenavu.payload.enabled=true`, the masked response body. After another connector's
+  call the result may still carry the attributes of an earlier HTTP call, so they are not read.
+- At `DEBUG` with payloads enabled the scope reads the bodies of the call: a body that is not
+  repeatable becomes `[REDACTED]` with a warning, and the flow still reads the whole response.
+- The scope writes no `content` and no `tenavu.outcome`.
 - The duration covers everything inside the scope, so keep only the call there.
 - Inside `until-successful`, each attempt writes its own pair of events.
 
@@ -138,6 +244,8 @@ on to the flow's error handling.
 | `tenavu.environment.name` | yes | `deployment.environment.name`; absent or empty fails the deployment |
 | `tenavu.service.version` | no | `service.version` |
 | `tenavu.payload.enabled` | no | `true` or `false` (default); any other value fails the deployment |
+| `tenavu.log.format` | no | `json` (default) or `text`; anything else fails the deployment |
+| `tenavu.log.headers` | no | the headers `DEBUG` adds; default `content-type,accept,user-agent,x-correlation-id`; see [Renderings](#renderings) |
 | `tenavu.policy.mode` | no | `default` or `strict`; anything else fails the deployment |
 | `tenavu.policy.hash_key` | no | the key of `hash`, read as `secure::tenavu.policy.hash_key` and, when that is absent, as the plain property (a platform's protected property); without it, values are redacted |
 
@@ -157,8 +265,12 @@ was loaded, or that none was found.
 
 - A JSON or text `content` or `payload` over 1 MiB is not parsed and becomes `[REDACTED]`. Java
   values are not bounded: a large one is masked whole on the flow's thread.
-- An event is at most 7168 bytes; above that `tenavu.payload`, `tenavu.content` and
-  `exception.stacktrace` are dropped, in that order, and `tenavu.truncated` is `true`.
+- An event is at most 7168 bytes, measured on its JSON whatever the rendering; above that
+  `tenavu.payload`, `tenavu.content` and `exception.stacktrace` are dropped, in that order, and
+  `tenavu.truncated` is `true` (contract section 1, "Size"). At `DEBUG` a real stack trace often
+  passes the limit by itself, and then the `error` event is written without
+  `exception.stacktrace` and with `tenavu.truncated`: this is the rule working, not a lost event. The
+  rest of the event (`error.type`, `exception.message`, the location) is still there.
 - A stream that is not repeatable is not read, so that the next processor still can: it becomes
   `[REDACTED]`. Use a repeatable streaming strategy for what you want logged.
 - The media type decides, so check what a source declares. The File connector 1.5.3 gives a
@@ -183,9 +295,11 @@ was loaded, or that none was found.
 | Runtime | How |
 |---|---|
 | Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit and the applications of `src/it` |
-| CloudHub 2.0, Mule 4.9.17 LTS, Java 17 | The two operations, with a throwaway application on 2026-12-03: the event as one line, a company policy from a jar, the hash key as a protected property, and a deployment stopped by an invalid policy. The scope on 2026-12-04, with the [payments example](https://github.com/tenavu/tenavu-examples): 21 events of its requests, `BEFORE_REQUEST` and `AFTER_REQUEST` among them, all valid against the contract's event schema |
+| CloudHub 2.0, Mule 4.9.17 LTS, Java 17 | The two operations, with a throwaway application on 2026-12-03: the event as one line, a company policy from a jar, the hash key as a protected property, and a deployment stopped by an invalid policy. The scope on 2026-12-04, with the [payments example](https://github.com/tenavu/tenavu-examples) and the trace point names of that day (`BEFORE_REQUEST` and `AFTER_REQUEST` are today's `client.start` and `client.end`): 21 events of its requests, all valid against the contract's event schema |
 
-Not verified: reading the hash key from the Secure Configuration Properties module (the lookup order
+Not verified: the trace points and the `text` rendering on CloudHub 2.0 (they run on Mule CE 4.9.0 only),
+the OpenTelemetry export of the MDC (Mule 4.11 and later, which this build does not run; the
+contract records a measurement), reading the hash key from the Secure Configuration Properties module (the lookup order
 is covered by a unit test only), any later runtime, more than one replica, and redeploying in place. After a
 failed deployment CloudHub 2.0 kept restarting the replica and did not report it as failed
 for the ten minutes watched: read the application's log for the reason. The company-jar
@@ -268,7 +382,13 @@ mvn clean verify
 It runs, in order: the JUnit tests, the MUnit suites of `src/test/munit` on Mule CE, the checks of
 the generated schema and of every line the suites wrote (`SchemaIT`, `EmittedLineIT`), and the
 applications of `src/it` against the installed connector (it installs the snapshot, and the
-applications of `src/it`, into the local repository).
+applications of `src/it`, into the local repository). The ones that need a property of their own
+(`tenavu.log.format=text`, the logger at `DEBUG`, a wrong property that must fail the deployment) are
+applications there, because all the suites of the connector's own build are one application.
+
+The cost of an event is measured by `mvn -Pbench verify`, which is not part of the build or of CI:
+[Performance](docs/performance.md) has the figures and says how to rerun them. JMH is in test scope
+of that profile only and is not shipped.
 
 The build and the tests need no credential and no licence: everything comes from public repositories.
 `.mvn/maven.config` makes Maven read `.mvn/settings.xml`, which has no server, in place of the
@@ -279,9 +399,10 @@ versions; CI sets its own in the reusable workflow.
 CI runs `mvn clean verify`, the contract copies check below, `openspec validate` and `actionlint` on
 every pull request. CI accepts only a pinned commit that is on `tenavu-contract`'s `main`. It holds no credential.
 
-The files copied from `tenavu-contract` (the `uk` pack, schemas, masking and pack vectors) are pinned to
-the commit in `src/test/resources/contract/commit`. To check the copies, with a checkout of that
-repository:
+The files copied from `tenavu-contract` (the `uk` pack, the schemas, and the masking, pack, rendering
+and trace point vectors) are pinned to the commit in `src/test/resources/contract/commit`, `a2b4c14`
+(the merge of [tenavu-contract#14](https://github.com/tenavu/tenavu-contract/pull/14)). To check the
+copies, with a checkout of that repository:
 
 ```bash
 scripts/contract-files.sh check ../tenavu-contract
@@ -290,4 +411,5 @@ scripts/contract-files.sh check ../tenavu-contract
 ## More
 
 - [Architecture](docs/architecture.md)
+- [Performance](docs/performance.md)
 - [Specifications](openspec/)

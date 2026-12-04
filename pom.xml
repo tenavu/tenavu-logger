@@ -400,4 +400,119 @@
       <url>https://repository.mulesoft.org/releases/</url>
     </pluginRepository>
   </pluginRepositories>
+
+  <profiles>
+    <!--
+      mvn -Pbench verify: the build, then the MUnit loops (the applications of src/bench) and the
+      JMH benchmarks (src/bench/java) (docs/performance.md). Not run by default or in CI. JMH is in test scope only: it
+      is not a dependency of the connector and is not shipped.
+    -->
+    <profile>
+      <id>bench</id>
+      <properties>
+        <jmh.version>1.37</jmh.version>
+      </properties>
+      <dependencies>
+        <dependency>
+          <groupId>org.openjdk.jmh</groupId>
+          <artifactId>jmh-core</artifactId>
+          <version>${jmh.version}</version>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>build-helper-maven-plugin</artifactId>
+            <version>3.9.0</version>
+            <executions>
+              <execution>
+                <id>add-bench-sources</id>
+                <phase>generate-test-sources</phase>
+                <goals>
+                  <goal>add-test-source</goal>
+                </goals>
+                <configuration>
+                  <sources>
+                    <source>src/bench/java</source>
+                  </sources>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <!-- JMH writes the list of its benchmarks while the test sources compile. -->
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>default-testCompile</id>
+                <configuration>
+                  <annotationProcessors combine.self="override">
+                    <annotationProcessor>org.openjdk.jmh.generators.BenchmarkProcessor</annotationProcessor>
+                  </annotationProcessors>
+                  <annotationProcessorPaths combine.self="override">
+                    <path>
+                      <groupId>org.openjdk.jmh</groupId>
+                      <artifactId>jmh-generator-annprocess</artifactId>
+                      <version>${jmh.version}</version>
+                    </path>
+                  </annotationProcessorPaths>
+                  <compilerArgs combine.self="override">
+                    <arg>-Xlint:all,-processing</arg>
+                  </compilerArgs>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <!-- The MUnit loops: applications in src/bench, run against the connector the build installed. -->
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-invoker-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>loops</id>
+                <goals>
+                  <goal>run</goal>
+                </goals>
+                <configuration>
+                  <projectsDirectory>src/bench</projectsDirectory>
+                  <cloneProjectsTo>${project.build.directory}/bench</cloneProjectsTo>
+                  <!-- The lines that start with LOOP are the result. -->
+                  <streamLogs>true</streamLogs>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <version>3.8.0</version>
+            <executions>
+              <execution>
+                <id>jmh</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>exec</goal>
+                </goals>
+                <configuration>
+                  <executable>${java.home}/bin/java</executable>
+                  <classpathScope>test</classpathScope>
+                  <arguments>
+                    <argument>-classpath</argument>
+                    <classpath/>
+                    <argument>org.openjdk.jmh.Main</argument>
+                    <!-- mule-core can bring another SLF4J provider; the forks use the tests' own. -->
+                    <argument>-jvmArgsAppend</argument>
+                    <argument>-Dslf4j.provider=com.tenavu.logger.policy.CapturingLogs</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

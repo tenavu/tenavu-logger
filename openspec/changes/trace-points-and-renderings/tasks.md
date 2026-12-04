@@ -33,10 +33,10 @@
 
 ## 5. Benchmark
 
-- [ ] 5.1 JMH benchmarks in test scope under the `bench` profile: event at INFO with and without context, `json` vs `text` vs `text` with MDC, DEBUG with headers and a 4 KB payload. Verify: `mvn -Pbench verify` prints the table.
-- [ ] 5.2 MUnit loop of 10,000 flows: no logger, core `logger`, `log` json, `log` text. Verify: the suite prints the times; both results and the machine in `docs/performance.md`.
+- [x] 5.1 JMH benchmarks in test scope under the `bench` profile: event at INFO with and without context, `json` vs `text` vs `text` with MDC, DEBUG with headers and a 4 KB payload. Verify: `mvn -Pbench verify` prints the table.
+- [x] 5.2 MUnit loop of 10,000 flows: no logger, core `logger`, `log` json, `log` text. Verify: the suite prints the times; both results and the machine in `docs/performance.md`.
 
 ## 6. Documentation and checks
 
-- [ ] 6.1 README (parameters and their defaults, the nine trace points and what each fills, renderings and properties, how to switch context off, links to the new pin), `docs/architecture.md`, ADR 6 (context from default parameters and the start map), ADR 7 (renderings and the MDC), `docs/performance.md`. Verify: names match the generated XSD.
-- [ ] 6.2 `mvn clean verify`, `openspec validate --all --strict`, `scripts/contract-files.sh check` pass.
+- [x] 6.1 README (parameters and their defaults, the nine trace points and what each fills, renderings and properties, how to switch context off, links to the new pin), `docs/architecture.md`, ADR 6 (context from default parameters and the start map), ADR 7 (renderings and the MDC), `docs/performance.md`. Verify: names match the generated XSD.
+- [x] 6.2 `mvn clean verify`, `openspec validate --all --strict`, `scripts/contract-files.sh check` pass.
