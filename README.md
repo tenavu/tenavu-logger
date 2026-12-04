@@ -115,7 +115,7 @@ it; a field it does not hold is left out, never guessed.
 
 The location of a call or of a failing processor is `code.file.path` (the Mule configuration file),
 `code.line.number` and `tenavu.component.path` (the path in the flow). It is found in the
-configuration, once, and left out when the runtime does not name it.
+configuration, once per processor and failing component, and left out when the runtime does not name it.
 
 An event written at `DEBUG` or `TRACE` also carries, by trace point: on `server.start` the request
 headers listed in `tenavu.log.headers` (as `http.request.header.<name>`) and `url.query`, with the
@@ -128,7 +128,7 @@ an `error` written at `ERROR` has no stack trace, whatever the logger's level is
 **Duration of a flow.** `server.end` and `consumer.end` take their `tenavu.duration_ms` from the
 `server.start` or `consumer.start` of the same Mule event, which the connector keeps in memory (at
 most 10,000 at a time, [ADR 6](docs/adr/0006-context-from-default-parameters.md)). An end with no start
-has no duration: write the start. The map is touched whatever `level` is, so a disabled `server.end`
+has no duration: write the start. Write `server.start` or `consumer.start` in the flow that owns the source: an end in a flow reached by `flow-ref` finds its caller's start, but a start written in a referenced flow is not found by an end in its caller. The map is touched whatever `level` is, so a disabled `server.end`
 still forgets its start.
 
 **Light by rule.** The default expressions are plain references: nothing is read until the trace
@@ -145,7 +145,7 @@ are left out; the event stays valid:
     messageAttributes="#[null]" payload="#[null]"/>
 ```
 
-`messageAttributes="#[null]"` leaves out the `http.*` and `messaging.*` fields and the client id,
+`messageAttributes="#[null]"` leaves out the `http.*` fields, `messaging.destination.name` and the client id (`tenavu.trigger` and `messaging.system.name` come from the flow's source),
 `payload="#[null]"` the size and media type, `error="#[null]"` the fields of `error` (and a flow is
 then `success` on `server.end` by its status alone) and `status="#[null]"` the status. Each is
 independent.

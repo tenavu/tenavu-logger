@@ -36,7 +36,7 @@ iterations of 1 s; the error is JMH's 99.9% interval.
 | `debugHeadersPayloadTextMdc` | the same, `text` with the MDC and the nested lines | 118.5 ± 2.1 |
 
 Reading it: the context of a trace point at INFO costs about 3 us more than an event with none; the
-`text` rendering about 0.5 to 0.8 us more than `json`, MDC included; most of DEBUG is the masking of
+`text` rendering about 0.5 to 0.8 us more than `json`, MDC included (slf4j's `BasicMDCAdapter` in these forks, not log4j2's thread context that Mule uses: the `loop-text` figures below include the runtime's own MDC); most of DEBUG is the masking of
 the 4 KB payload, and `text` adds the second line and the larger MDC. A level that is not enabled
 costs none of this: `log` returns before building anything (only the start map is touched).
 

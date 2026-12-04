@@ -1,7 +1,9 @@
+# trace-point-context Specification
+
 ## Purpose
 What each trace point of `log` and `log-to-target` fills by itself from the Mule event (contract §1 "Trace points", "Durations", "Outcome"), what DEBUG adds, and how little it reads to do so.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Server start
 On `server.start` the operation SHALL add, when held: `http.request.method`, `http.route` (the listener path) and `tenavu.client.id` (header `client_id`) from `messageAttributes`; `http.request.body.size` from the byte length of `payload` or else the `Content-Length` header; `tenavu.media_type` from the media type of `payload` as contract §1 states (a wildcard is left out). It SHALL NOT read the payload.
@@ -93,6 +95,10 @@ On `consumer.end` the operation SHALL add the flow duration and, when `outcome` 
 #### Scenario: Referenced flow
 - **WHEN** a flow logs `server.start` and then calls by `flow-ref` a flow that logs `server.end`
 - **THEN** that `server.end` has the caller's duration
+
+#### Scenario: Start in a referenced flow
+- **WHEN** a flow reached by `flow-ref` logs `server.start` and its caller then logs `server.end`
+- **THEN** that `server.end` has no duration
 
 #### Scenario: Overlapping requests
 - **WHEN** a slow and a fast request of the same flow overlap

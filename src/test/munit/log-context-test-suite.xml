@@ -142,6 +142,10 @@
     <tenavu-logger:log-to-target tracePoint="server.end" message="Child end" target="childEnd" doc:name="Server end in the referenced flow"/>
   </flow>
 
+  <flow name="ctx-start-child">
+    <tenavu-logger:log tracePoint="server.start" message="Start in a referenced flow" doc:name="Server start in the referenced flow"/>
+  </flow>
+
   <!-- trace-point-context: Server start -->
 
   <munit:test name="http-request" description="HTTP request">
@@ -286,10 +290,21 @@
   <munit:test name="flow-reference" description="Referenced flow">
     <munit:execution>
       <tenavu-logger:log tracePoint="server.start" message="Start in the caller" doc:name="Start"/>
+      <set-payload value="#[dw::Runtime::wait('waited', 200)]" doc:name="Wait 200 ms in the caller"/>
       <flow-ref name="ctx-child" doc:name="Run the referenced flow"/>
     </munit:execution>
     <munit:validation>
-      <munit-tools:assert-that doc:name="The end in the referenced flow has a duration" expression="#[vars.childEnd.'tenavu.duration_ms' != null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="The end in the referenced flow has the caller's duration" expression="#[(vars.childEnd.'tenavu.duration_ms' default -1) &gt;= 200]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="start-in-a-referenced-flow" description="Start in a referenced flow">
+    <munit:execution>
+      <flow-ref name="ctx-start-child" doc:name="Run a referenced flow that writes the start"/>
+      <tenavu-logger:log-to-target tracePoint="server.end" message="End in the caller" target="event" doc:name="End in the caller"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The caller's end finds no start" expression="#[vars.event.'tenavu.duration_ms' == null]" is="#[MunitTools::equalTo(true)]"/>
     </munit:validation>
   </munit:test>
 

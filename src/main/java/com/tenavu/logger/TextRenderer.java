@@ -100,7 +100,7 @@ final class TextRenderer {
   }
 
   private static boolean needsEscape(char c) {
-    return c <= 0x1F || c >= 0x7F && c <= 0x9F || c == ' ' || c == ' ' || c == '\\';
+    return c <= 0x1F || c >= 0x7F && c <= 0x9F || c == '\u2028' || c == '\u2029' || c == '\\';
   }
 
   private static String compact(Object value) {

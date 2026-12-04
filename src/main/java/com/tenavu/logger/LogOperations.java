@@ -82,6 +82,7 @@ public class LogOperations implements Initialisable {
   private static final FlowStarts STARTS = new FlowStarts(System::nanoTime);
   /** The source of each flow that wrote consumer.start, read once. */
   private final Map<String, Triggers.Source> sources = new ConcurrentHashMap<>();
+  private final Map<String, java.util.Optional<TracePointFields.Place>> places = new ConcurrentHashMap<>();
   /** The operation each scope wraps, found at its first execution. */
   private final Map<String, CallFields.Target> targets = new ConcurrentHashMap<>();
   private final CallFields callFields = new CallFields(reader);
@@ -337,15 +338,16 @@ public class LogOperations implements Initialisable {
     if (locator == null) {
       return null;
     }
-    try {
-      return locator.find(Location.builderFromStringRepresentation(path).build())
-          .map(Component::getLocation)
-          .map(place -> new TracePointFields.Place(place.getFileName().orElse(null),
-              place.getLineInFile().orElse(null), place.getLocation()))
-          .orElse(null);
-    } catch (RuntimeException e) {
-      return null;
-    }
+    return places.computeIfAbsent(path, key -> {
+      try {
+        return locator.find(Location.builderFromStringRepresentation(key).build())
+            .map(Component::getLocation)
+            .map(place -> new TracePointFields.Place(place.getFileName().orElse(null),
+                place.getLineInFile().orElse(null), place.getLocation()));
+      } catch (RuntimeException e) {
+        return java.util.Optional.empty();
+      }
+    }).orElse(null);
   }
 
   private static ContentReader.Source source(TypedValue<Object> typed) {

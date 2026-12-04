@@ -56,9 +56,10 @@ final class FlowStarts {
 
   /**
    * Forgets the start of the event and returns the milliseconds since it; null when there is none.
-   * An error handler, or a flow reached by flow-ref, runs under a child of the event whose id is
-   * the parent's followed by {@code _<digits>} (observed on CE 4.9.0), so an id with no start of
-   * its own is looked up again without its last such suffix, nearest ancestor first.
+   * A flow reached by flow-ref runs under a child of the event whose id is the parent's followed
+   * by {@code _<digits>} (observed on CE 4.9.0; an error handler keeps its flow's id), so an id with
+   * no start of its own is looked up again without its last such suffix, nearest ancestor first.
+   * A start written in a referenced flow is not found by an end in its caller.
    */
   Long end(String eventId) {
     String key = eventId;

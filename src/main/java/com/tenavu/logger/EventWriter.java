@@ -19,13 +19,13 @@ final class EventWriter {
 
   static void write(Logger logger, Severity severity, LogEvent.Built event, Settings.Format format,
       Warnings warnings) {
-    if (format == Settings.Format.JSON) {
-      severity.write(logger, event.json());
-      return;
-    }
     Map<String, String> previous = null;
     boolean set = false;
     try {
+      if (format == Settings.Format.JSON) {
+        severity.write(logger, event.json());
+        return;
+      }
       String line = TextRenderer.render(event.fields(), logger.isDebugEnabled());
       previous = MDC.getCopyOfContextMap();
       set = true;

@@ -34,7 +34,7 @@ has no timer, and `server.end` needs the duration of the flow that `server.start
   no start under its own id looks again without its last `_<digits>`, nearest ancestor first, and takes
   the first start it finds. An id that does not extend a start's id never matches it.
 - The source of the flow (`tenavu.trigger`) and the location of a failing or wrapped component come
-  from `ConfigurationComponentLocator`, once per flow or scope and cached.
+  from `ConfigurationComponentLocator`, once per flow, scope or failing component and cached. A start written in a flow reached by `flow-ref` is not found by an end in its caller (the lookup goes from child to parent only).
 
 Rejected for the map: a `ConcurrentHashMap` with no bound (an end that never comes leaks), Caffeine
 (a new bundled dependency for one map) and decoding the time from the event id (an implementation
