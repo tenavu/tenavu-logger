@@ -40,9 +40,9 @@ updates:
       - dependency-name: "org.mule.connectors:mule-file-connector"
         versions: ["[1.5.6,)"]
       - dependency-name: "org.mule.connectors:mule-http-connector"
-        versions: ["[1.12,)"]
+        versions: ["[1.12.0,1.12.3]"]
       - dependency-name: "org.mule.runtime.plugins:mule-extensions-maven-plugin"
-        versions: ["[1.11,)"]
+        versions: ["[1.10,)"]
     groups:
       # Majors come one by one, so that one that does not fit does not hold the rest.
       build-and-test:
