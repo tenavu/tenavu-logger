@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Public names
-The extension SHALL be named `Tenavu Logger`, with XML prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`, operations `log` and `log-to-target`, and scope `log-request`. In the operations `message` SHALL be required; `level`, `eventName`, `tracePoint`, `processStage`, `outcome`, `status` optional; `content`, `payload`, `messageAttributes`, `error` and the map `attributes` optional. The scope's are in `outbound-request-logging`.
+The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`, operations `log` and `log-to-target`, and scope `log-request`. The operations SHALL require `message`; optional strings `level`, `eventName`, `tracePoint`, `processStage`, `outcome`; optional, of any type, `content`, `payload`, `messageAttributes`, `error`, `status`; the optional map `attributes`. All accept expressions; the scope's `attributes` only an expression.
 
 #### Scenario: Names in the schema
 - **WHEN** the extension is built
@@ -12,7 +12,7 @@ The extension SHALL be named `Tenavu Logger`, with XML prefix `tenavu-logger`, n
 - **THEN** the XML is valid and `payload`, `messageAttributes`, `error` and `status` take their defaults
 
 ### Requirement: Optional event fields
-`eventName` SHALL set `otel.event.name`, `tracePoint` `tenavu.trace_point` (one of the contract's nine values), `processStage` `tenavu.process.stage` and `outcome` `tenavu.outcome`. A value the schema rejects after masking, an old trace point and the event name `tenavu.audit` SHALL be left out with a warning naming the field.
+`eventName` SHALL set `otel.event.name`, `tracePoint` `tenavu.trace_point` (one of the contract's values, as `trace-point-context` limits them), `processStage` `tenavu.process.stage` and `outcome` `tenavu.outcome`. A value the schema rejects after masking, an old trace point and the event name `tenavu.audit` SHALL be left out with a warning naming the field.
 
 #### Scenario: All set
 - **WHEN** all four hold accepted values
@@ -46,10 +46,10 @@ The extension SHALL be named `Tenavu Logger`, with XML prefix `tenavu-logger`, n
 - **THEN** the event has no `tenavu.content` and no `tenavu.payload`
 
 ### Requirement: Payload
-`payload` SHALL become `tenavu.payload`, read as `content`, only on `server.*`, `consumer.*` and `client.*` and only as contract §1 and §2 allow (DEBUG or TRACE and `tenavu.payload.enabled`); otherwise it SHALL NOT be read. A value of that property other than `true` or `false` SHALL fail the deployment.
+`payload` SHALL become `tenavu.payload`, read as `content`, only on `server.*`, `consumer.*` and `client.*` events written at DEBUG or TRACE with `tenavu.payload.enabled` `true` (contract §1, §2); otherwise it SHALL NOT be read. A value of that property other than `true` or `false` SHALL fail the deployment.
 
 #### Scenario: Enabled at DEBUG
-- **WHEN** the property is `true` and `server.start` is logged at `DEBUG`
+- **WHEN** the property is `true` and `server.start` is logged with `level` `DEBUG` and the logger at DEBUG
 - **THEN** the event holds the masked request payload
 
 #### Scenario: Other trace points
@@ -57,12 +57,27 @@ The extension SHALL be named `Tenavu Logger`, with XML prefix `tenavu-logger`, n
 - **THEN** the event has no `tenavu.payload`
 
 #### Scenario: INFO or not enabled
-- **WHEN** the level is `INFO`, or the property is absent
+- **WHEN** the event is written at `INFO` with the logger at DEBUG, or the property is absent
 - **THEN** the event has no `tenavu.payload`
 
 #### Scenario: Misspelt property
 - **WHEN** `tenavu.payload.enabled` is `yes`
 - **THEN** the deployment fails naming the property
+
+### Requirement: Writing the event
+Both operations SHALL write the event to the logger `tenavu.logger` at `level`, in the rendering `event-rendering` states, so the application's log configuration decides level and destination; the `json` rendering and the first line of `text` SHALL each be one line. When the level is not enabled, `log` SHALL do no masking work and write nothing; only the start map of `trace-point-context` is touched.
+
+#### Scenario: Application log configuration
+- **WHEN** the application routes `tenavu.logger` to a file at `INFO`
+- **THEN** an `INFO` event is a line of that file and a `DEBUG` event is not
+
+#### Scenario: Line breaks
+- **WHEN** the message holds line breaks, once in `json` and once in `text`
+- **THEN** each event is one line
+
+#### Scenario: Nothing read when disabled
+- **WHEN** `log` runs at a disabled level with `content` that cannot be read
+- **THEN** nothing is written and no warning is logged
 
 ## ADDED Requirements
 

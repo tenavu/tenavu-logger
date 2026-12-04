@@ -74,7 +74,11 @@ The fields of contract §1 for `client.*` and `producer.send` SHALL be the scope
 ## ADDED Requirements
 
 ### Requirement: Connector of the call
-At its first execution the scope SHALL find the first operation inside it, through the configuration's component locations, and write its XML prefix as `tenavu.connector` on every event, cached per scope. Without an operation inside, the events SHALL have no `tenavu.connector`.
+At its first execution the scope SHALL find, through the configuration's component locations, the first operation inside it, depth-first by processor index, whose namespace is not `mule`, `ee` or `tenavu-logger`, and write that prefix as `tenavu.connector` on every event, cached per scope. Without one, the events SHALL have no `tenavu.connector`.
+
+#### Scenario: Built request
+- **WHEN** a scope wraps `set-payload` and then `http:request`
+- **THEN** its events hold `http`
 
 #### Scenario: Three connectors
 - **WHEN** one scope wraps `http:request`, another `file:write` inside a `try`, another only `set-payload`
@@ -103,10 +107,10 @@ On `client.start` the scope SHALL add `tenavu.media_type` and, for `http`, `http
 - **THEN** its `client.end` has no `http.*` field
 
 ### Requirement: DEBUG in the scope
-When `tenavu.logger` is enabled for DEBUG and `tenavu.payload.enabled` is `true`, `client.start` SHALL add `payload` as `tenavu.payload`, and a successful `client.end` the result's payload when it is repeatable or already in memory, and the allowed response headers for `http`. Otherwise the scope SHALL read none of them.
+When the scope writes at DEBUG or TRACE, a successful `client.end` of `http` SHALL add the listed response headers (contract §1 "DEBUG"); with `tenavu.payload.enabled` `true`, `client.start` SHALL add `payload` as `tenavu.payload` and a successful `client.end` the result's payload, masked when it is repeatable or already in memory and `[REDACTED]` with a warning otherwise. At INFO or above it SHALL read none of them.
 
 #### Scenario: Bodies at DEBUG
-- **WHEN** the scope wraps an HTTP POST at DEBUG with payloads enabled
+- **WHEN** the scope, with `level` `DEBUG` and the logger at DEBUG, wraps an HTTP POST with payloads enabled
 - **THEN** `client.start` holds the masked request body, `client.end` the masked response body and `http.response.header.content-type`, and the flow reads the whole response
 
 #### Scenario: Non-repeatable response
