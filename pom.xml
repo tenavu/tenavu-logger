@@ -45,7 +45,7 @@
     <mule-file-connector.version>1.5.3</mule-file-connector.version>
     <mule-http-connector.version>1.10.3</mule-http-connector.version>
     <snakeyaml-engine.version>3.2</snakeyaml-engine.version>
-    <jackson-core.version>2.22.1</jackson-core.version>
+    <jackson-core.version>2.22.3</jackson-core.version>
     <slf4j.version>2.0.17</slf4j.version>
     <junit.version>5.14.5</junit.version>
     <json-schema-validator.version>1.5.9</json-schema-validator.version>
