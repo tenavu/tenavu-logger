@@ -252,6 +252,11 @@ final class TracePointFields {
       if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte
           || value instanceof BigInteger) {
         status = new BigInteger(value.toString()).bitLength() < 31 ? Integer.valueOf(value.toString()) : null;
+      } else if ((value instanceof Double || value instanceof Float)
+          && Double.isFinite(((Number) value).doubleValue())
+          && ((Number) value).doubleValue() == Math.rint(((Number) value).doubleValue())
+          && Math.abs(((Number) value).doubleValue()) < 100000) {
+        status = (int) ((Number) value).doubleValue();
       } else if (value instanceof BigDecimal decimal) {
         status = decimal.stripTrailingZeros().scale() <= 0 && decimal.abs().compareTo(BigDecimal.valueOf(100000)) < 0
             ? decimal.intValue() : null;

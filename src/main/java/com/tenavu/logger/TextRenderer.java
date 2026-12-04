@@ -62,11 +62,7 @@ final class TextRenderer {
   /** Every field as the MDC holds it: text, a nested value or an array as JSON. */
   static Map<String, String> fields(Map<String, Object> event) {
     Map<String, String> fields = new LinkedHashMap<>();
-    event.forEach((key, value) -> {
-      if (value != null) {
-        fields.put(key, value instanceof String text ? text : compact(value));
-      }
-    });
+    event.forEach((key, value) -> fields.put(key, value instanceof String text ? text : compact(value)));
     return fields;
   }
 

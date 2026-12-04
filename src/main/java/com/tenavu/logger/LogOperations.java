@@ -81,6 +81,9 @@ public class LogOperations implements Initialisable {
    */
   private static final FlowStarts STARTS = new FlowStarts(System::nanoTime);
   /** The source of each flow that wrote consumer.start, read once. */
+  /** The trace points whose row has a size or media type of the payload. */
+  private static final Set<String> PAYLOAD_SIZE_POINTS =
+      Set.of(TracePoints.SERVER_START, TracePoints.SERVER_END, TracePoints.CONSUMER_START);
   private final Map<String, Triggers.Source> sources = new ConcurrentHashMap<>();
   private final Map<String, java.util.Optional<TracePointFields.Place>> places = new ConcurrentHashMap<>();
   /** The operation each scope wraps, found at its first execution. */
@@ -238,6 +241,7 @@ public class LogOperations implements Initialisable {
       Chain operations,
       CompletionCallback<Object, Object> callback) {
     Warnings warnings = warnings(location);
+    Severity severity = Severity.of(level, warnings);
     new OutboundCall(new LogEvent(policy, warnings), context(correlation, location), warnings,
         new OutboundCall.Sink() {
           @Override
@@ -250,9 +254,11 @@ public class LogOperations implements Initialisable {
             EventWriter.write(EVENTS, severity, event, settings.format(), warnings);
           }
         },
-        Severity.of(level, warnings),
+        severity,
+        // The payload's size is read only for a client.start that will be written.
         new OutboundCall.Parameters(message, eventName, processStage, attributes, peer, source(payload),
-            held(payload), targetOf(location), settings.headers()),
+            severity.isEnabled(EVENTS) ? held(payload) : TracePointFields.Held.NONE, targetOf(location),
+            settings.headers()),
         callFields)
         .run(operations, callback);
   }
@@ -302,7 +308,8 @@ public class LogOperations implements Initialisable {
       TypedValue<Object> content, TypedValue<Object> payload, Map<String, Object> attributes,
       Object messageAttributes, Object error, Object status, Long duration) {
     TracePointFields.Derived derived = context.derive(new TracePointFields.Inputs(tracePoint, severity,
-        messageAttributes, held(payload), error, status, duration, sourceOf(tracePoint, location),
+        messageAttributes, tracePoint != null && PAYLOAD_SIZE_POINTS.contains(tracePoint) ? held(payload) : TracePointFields.Held.NONE,
+        error, status, duration, sourceOf(tracePoint, location),
         settings.headers(), this::placeOf), warnings);
     return new LogEvent.Fields(message.getValue(), eventName, tracePoint, processStage, outcome,
         source(content), source(payload), attributes, null, derived);

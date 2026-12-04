@@ -171,6 +171,10 @@ class TracePointTest {
       assertEquals(1, other.warnings.size(), String.valueOf(bad));
     }
     assertEquals(204, end(new java.math.BigDecimal("204"), false).run().get("http.response.status_code").asInt());
+    var whole = end(404.0, false).run();
+    assertEquals(404, whole.get("http.response.status_code").asInt());
+    assertEquals("not_found", whole.get("tenavu.outcome").asText());
+    assertEquals(201, end(201.0f, false).run().get("http.response.status_code").asInt());
   }
 
   @Test

@@ -209,4 +209,13 @@ class TextRendererTest {
     assertEquals(2, logger.messages.get(0).lines().count());
     assertEquals("{\"a\":1}", logger.contexts.get(0).get("tenavu.payload"));
   }
+
+  @Test
+  @DisplayName("A null field is in the MDC as null")
+  void nullInMdc() {
+    Map<String, Object> event = new java.util.LinkedHashMap<>();
+    event.put("body", "b");
+    event.put("tenavu.content", null);
+    assertEquals("null", TextRenderer.fields(event).get("tenavu.content"));
+  }
 }
