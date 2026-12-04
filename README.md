@@ -78,10 +78,10 @@ The event also holds `timestamp`, `service.name` (the application name), `servic
 message, so the application's `log4j2.xml` decides level and destination. The operations' own
 warnings go to the logger `com.tenavu.logger`, once per operation element, field and rule.
 
-### On CloudHub 2.0, do not give the events their own console appender
+### On CloudHub 2.0, keep the events going to the root logger
 
-A `log4j2.xml` often gives the events a console appender of their own, to drop the text around
-the line:
+A `log4j2.xml` may give the events a console appender of their own, to write the JSON without the
+text around it:
 
 ```xml
 <AsyncLogger name="tenavu.logger" level="INFO" additivity="false">
@@ -89,10 +89,11 @@ the line:
 </AsyncLogger>
 ```
 
-In an application on CloudHub 2.0 (Mule 4.9.17, 2026-12-04) this lost every event: none reached the
-application's logs and nothing reported an error. With the events going to the root logger's
-appender they arrived. Set the level of `tenavu.logger` there and leave its destination to the
-root:
+In an application on CloudHub 2.0 (Mule 4.9.17 LTS, 2026-12-04) this configuration lost every
+event: none reached the application's logs and nothing reported an error. Without the appender and
+without `additivity`, the events went to the root logger (there, a console appender on
+`SYSTEM_OUT`), all of them arrived, and the message of each log entry was the JSON alone. No other
+appender type or combination was tried. Set only the level of `tenavu.logger`:
 
 ```xml
 <AsyncLogger name="tenavu.logger" level="INFO"/>
