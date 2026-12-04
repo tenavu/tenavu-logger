@@ -78,6 +78,31 @@ The event also holds `timestamp`, `service.name` (the application name), `servic
 message, so the application's `log4j2.xml` decides level and destination. The operations' own
 warnings go to the logger `com.tenavu.logger`, once per operation element, field and rule.
 
+### On CloudHub 2.0, keep the events going to the root logger
+
+A `log4j2.xml` may give the events a console appender of their own, to write the JSON without the
+text around it:
+
+```xml
+<AsyncLogger name="tenavu.logger" level="INFO" additivity="false">
+    <AppenderRef ref="OwnConsole"/>
+</AsyncLogger>
+```
+
+In an application on CloudHub 2.0 (Mule 4.9.17 LTS, 2026-12-04) this configuration lost every
+event: none reached the application's logs and nothing reported an error. Without the appender and
+without `additivity`, the events went to the root logger (there, a console appender on
+`SYSTEM_OUT`), all of them arrived, and the message of each log entry was the JSON alone. No other
+appender type or combination was tried. Set only the level of `tenavu.logger`:
+
+```xml
+<AsyncLogger name="tenavu.logger" level="INFO"/>
+```
+
+The [example application](https://github.com/tenavu/tenavu-examples) has a
+[`log4j2.xml`](https://github.com/tenavu/tenavu-examples/blob/main/payments-app/src/main/resources/log4j2.xml)
+written this way.
+
 ## The scope around an outbound call
 
 ```xml
@@ -158,7 +183,7 @@ was loaded, or that none was found.
 | Runtime | How |
 |---|---|
 | Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit and the applications of `src/it` |
-| CloudHub 2.0, Mule 4.9.17 LTS, Java 17 | The two operations, not the scope. A throwaway application on 2026-12-03: the event as one line, a company policy from a jar, the hash key as a protected property, and a deployment stopped by an invalid policy |
+| CloudHub 2.0, Mule 4.9.17 LTS, Java 17 | The two operations, with a throwaway application on 2026-12-03: the event as one line, a company policy from a jar, the hash key as a protected property, and a deployment stopped by an invalid policy. The scope on 2026-12-04, with the [payments example](https://github.com/tenavu/tenavu-examples): 21 events of its requests, `BEFORE_REQUEST` and `AFTER_REQUEST` among them, all valid against the contract's event schema |
 
 Not verified: reading the hash key from the Secure Configuration Properties module (the lookup order
 is covered by a unit test only), any later runtime, more than one replica, and redeploying in place. After a
