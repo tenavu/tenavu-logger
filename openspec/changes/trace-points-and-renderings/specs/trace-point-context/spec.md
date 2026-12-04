@@ -54,7 +54,7 @@ On `server.end` the operation SHALL add `http.response.status_code` from `status
 - **THEN** the event has no `http.response.status_code`, the outcome is `success`, and the first case warns naming `status`
 
 ### Requirement: Consumer start
-On `consumer.start` the operation SHALL add `tenavu.trigger`, and `messaging.system.name` for a messaging source, from the source of its flow as design.md lists, read once per flow; `tenavu.media_type`, and `messaging.message.body.size` for a messaging source, from `payload` without reading it.
+On `consumer.start` the operation SHALL add `tenavu.trigger`, and `messaging.system.name` for a messaging source, from the source of its flow as design.md lists, read once per flow; `tenavu.media_type`, and `messaging.message.body.size` for a messaging source, from `payload` without reading it; for a VM listener, `messaging.destination.name` from `getQueueName()` of `messageAttributes`.
 
 #### Scenario: Scheduler
 - **WHEN** a flow started by a scheduler logs `consumer.start`
@@ -62,7 +62,7 @@ On `consumer.start` the operation SHALL add `tenavu.trigger`, and `messaging.sys
 
 #### Scenario: VM listener
 - **WHEN** a flow started by a VM listener with a 3-byte text message logs `consumer.start`
-- **THEN** the event holds `messaging`, `vm`, `text/plain` and `3`
+- **THEN** the event holds `messaging`, `vm`, the queue name, `text/plain` and `3`
 
 #### Scenario: No source
 - **WHEN** `consumer.start` is logged in a flow reached only by `flow-ref`

@@ -53,17 +53,17 @@ On CloudHub 2.0 (2026-12-04, `payments-app` of `tenavu-examples`) the events are
 
 ## Open questions
 
-None left from the request: Bruno answered all fifteen on 2026-12-04. Details chosen here, for gate 1:
+None left: Bruno answered all fifteen on 2026-12-04 and approved these details at gate 1 the same day:
 
 1. Parameter names `messageAttributes`, `error`, `status`, `peer`. Alternative: `inboundAttributes`, `httpStatus`, `calledService`.
 2. `tenavu.payload` is written by `log` only on `server.*` and `consumer.*` (the scope writes the call's bodies) now that `payload` defaults to the message payload. Alternative: keep it on every event when DEBUG and `tenavu.payload.enabled` (every DEBUG line would carry the payload).
 3. `tenavu.log.headers` default `content-type,accept,user-agent,x-correlation-id`.
 4. The start map is an LRU of 10,000 entries per application; an evicted start gives a `server.end` without a duration, and only the first eviction warns.
 
-Two points the spec review raised and one addition of Bruno's, for gate 1:
+Two points the spec review raised and one addition of Bruno's. Bruno approved all seven as recommended at gate 1 (2026-12-04); the spec encodes them:
 
 5. DEBUG details follow the event's own level (an `error` written at ERROR has no stack trace; a `server.start` at INFO has no body), because the contract's floor says `tenavu.payload` and `exception.stacktrace` never appear at INFO or above. Alternative: follow the logger's level, which needs the floor loosened in contract §2 and the schema (a major change of meaning, and the schema could no longer check it). Recommended: the event's level, as written.
-6. `messaging.destination.name` on `consumer.start` (Bruno's answer 9): no public API gives it for every broker; each connector's attributes class has its own getter. Recommended: the VM listener's queue now (tested in MUnit), the others in a follow-up card once each has a test; on yes, "Consumer start" and its "VM listener" scenario gain the queue name and task 4.3 tests it. Alternative: none in this change, which is what the spec says now.
+6. `messaging.destination.name` on `consumer.start` (Bruno's answer 9): no public API gives it for every broker; each connector's attributes class has its own getter. Recommended: the VM listener's queue now (tested in MUnit), the others in a follow-up card once each has a test; "Consumer start" and its "VM listener" scenario carry the queue name and task 4.3 tests it. Alternative: none in this change.
 7. Location (`code.file.path`, `code.line.number`, `tenavu.component.path`) on `error` and on `client.*` and `producer.send`, found at deployment (Bruno's addition, 2026-12-04, for a diagnosis tool and error grouping). Not on the other points: `tenavu.flow.name` already places them, and a location on every line would add about 80 bytes to each.
 
 ## Documentation
