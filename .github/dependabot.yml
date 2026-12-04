@@ -17,3 +17,29 @@ updates:
       actions:
         patterns:
           - "*"
+  # Libraries stay at their latest versions. The two bundled with the connector get a pull request
+  # each; build and test ones are grouped.
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+    # Fixed by the minimum runtime or measured against it (pom.xml); none ships with the connector.
+    # An ignored name gets no security pull request either: its alerts still show.
+    ignore:
+      - dependency-name: "org.mule.runtime:*"
+      - dependency-name: "org.mule.sdk:mule-sdk-api"
+      - dependency-name: "org.slf4j:slf4j-api"
+      - dependency-name: "com.mulesoft.munit:munit-runner"
+      - dependency-name: "com.mulesoft.munit:munit-tools"
+      - dependency-name: "org.mule.connectors:mule-file-connector"
+    groups:
+      build-and-test:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "com.fasterxml.jackson.core:jackson-core"
+          - "org.snakeyaml:snakeyaml-engine"
