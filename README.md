@@ -462,9 +462,10 @@ and the rules). It is on by default; `tenavu.summary.enabled=false` turns it off
   (strict mode, `allow`, `fields` and names do not apply); a masked value adds `tenavu.summary` to
   `tenavu.masked_fields`. Values are held in memory as given until then.
 - **One for each execution.** After the end that carried it, or after it was dropped, no other end
-  of that execution has one. The connector remembers the last 1,000 such executions: a start made
-  after that many others, in an `async` block or a referenced flow of an old execution, can carry a
-  summary of part of it.
+  of that execution has one, from any start of it still held. Once none is held, the connector
+  remembers the last 1,000 such executions: a start made later than that (in an `async` block or a
+  referenced flow that runs after 1,000 other executions had theirs) can carry a summary of part of
+  the execution.
 - A summary that cannot be recorded or built is left out, with a warning; the flow is not changed.
 
 What it does not say:
@@ -611,8 +612,9 @@ was loaded, or that none was found.
   recently used one is dropped, with one warning, and its later events have no key) and, apart from
   them, the last 1,000 ended ones. An `async` block that logs after more than 1,000 other executions
   ended finds none. An execution that logs no `server.end` or `consumer.end` stays among the first.
-- The [execution summary](#execution-summary) of an execution is not repeated for the last 1,000
-  executions that had theirs; see there.
+- A second [execution summary](#execution-summary), of part of an execution, is possible only from a
+  start made when none of that execution's starts is held any more and 1,000 other executions had
+  their summary or lost it since.
 - The business key does not cross applications by itself: see [sending it on](#sending-the-key-on).
 - The media type decides, so check what a source declares. The File connector 1.5.3 gives a
   `.json` file `text/json`, which is not read: set `outputMimeType="application/json"`.

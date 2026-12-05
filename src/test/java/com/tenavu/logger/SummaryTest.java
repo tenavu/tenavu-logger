@@ -247,6 +247,77 @@ class SummaryTest {
     assertFalse(child.carries());
   }
 
+  /** More executions than are remembered have their summary: what only the memory knew is gone. */
+  private void manyOthersEnd() {
+    for (int i = 0; i <= FlowStarts.DONE_LIMIT; i++) {
+      starts.start("later-" + i, sink);
+      starts.take("later-" + i);
+    }
+  }
+
+  /** The execution under this id records and carries no more. */
+  private void assertNoSecondSummary(String eventId) {
+    int held = starts.held();
+    starts.stage(eventId, "after", sink);
+    starts.call(eventId, call(1, null), sink);
+    assertFalse(starts.recording(eventId));
+    assertEquals(held, starts.held());
+    FlowStarts.Ended ended = starts.take(eventId);
+    assertTrue(ended.durationMs() != null);
+    assertFalse(ended.carries());
+  }
+
+  @Test
+  void theOuterStartAnInnerEndCarriedStaysClosed() {
+    starts.start("uuid", sink);
+    starts.start("uuid_1", sink);
+    starts.stage("uuid", "before", sink);
+    assertTrue(starts.take("uuid_1").carries());
+    manyOthersEnd();
+    assertNoSecondSummary("uuid");
+  }
+
+  @Test
+  void aRecordTheEntriesBoundDroppedStaysClosed() {
+    starts.start("uuid", sink);
+    starts.stage("uuid", "before", sink);
+    for (int e = 0; e <= FlowStarts.ENTRIES / 40; e++) {
+      starts.start("full-" + e, sink);
+      for (int i = 0; i < 20; i++) {
+        starts.stage("full-" + e, "stage_" + i, sink);
+        starts.call("full-" + e, call(i, null), sink);
+      }
+    }
+    assertEquals(1, warnings.size(), warnings.toString());
+    manyOthersEnd();
+    assertNoSecondSummary("uuid");
+  }
+
+  @Test
+  void aLostSummaryStaysClosed() {
+    starts.start("uuid", sink);
+    starts.stage("uuid", "before", sink);
+    starts.lose("uuid");
+    manyOthersEnd();
+    assertNoSecondSummary("uuid");
+  }
+
+  @Test
+  void aStartHeldApartFromTheClosedOneStaysClosed() {
+    starts.start("uuid", sink);
+    starts.start("uuid_1", sink);
+    starts.stage("uuid", "before", sink);
+    assertTrue(starts.take("uuid").carries());
+    manyOthersEnd();
+    // One made now, while another of the execution is still held, is closed too.
+    starts.start("uuid_2", sink);
+    assertNoSecondSummary("uuid_2");
+    assertNoSecondSummary("uuid_1");
+    // Nothing is left of an execution with no start.
+    assertEquals(0, starts.size());
+    assertEquals(0, starts.executions());
+  }
+
   @Test
   void longStagesAreNotMistakenForOthers() {
     starts.start("e", sink);

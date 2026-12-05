@@ -7,14 +7,16 @@
  * recorded under the outermost start of the event, so that a start written in a referenced flow
  * does not split it; the stages and calls held by all executions have a bound of their own, and
  * at it the record of the eldest execution is dropped, with one warning. An execution has one
- * summary: once carried or dropped, no start of it records or carries another, one made before
- * included; the execution is the id of its source's event, and the last DONE_LIMIT of those are
- * remembered. With tenavu.summary.enabled=false none of this is kept. What can go wrong: a start
- * or a record of an execution that comes after DONE_LIMIT others had their summary can begin one
- * of part of it.
+ * summary: once carried or dropped, no start of it records or carries another. The execution is
+ * the id of its source's event. Its starts share one closed flag, for as long as any of them is
+ * held; apart from that, the last DONE_LIMIT closed executions are remembered, for the starts made
+ * once none is held. With tenavu.summary.enabled=false none of this is kept. What can go wrong: a
+ * start made after all of its execution's starts are gone, and after DONE_LIMIT other executions
+ * were closed since, can begin a summary of part of it.
  */
 package com.tenavu.logger;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -29,7 +31,7 @@ final class FlowStarts {
   static final int LIMIT = 10_000;
   /** The stages and calls held across all executions. */
   static final int ENTRIES = 20_000;
-  /** The last executions, by the id of their source's event, that have no summary any more. */
+  /** The closed executions remembered, for their starts made once none is held. */
   static final int DONE_LIMIT = 1_000;
 
   /**
@@ -40,13 +42,27 @@ final class FlowStarts {
     static final Ended NONE = new Ended(null, false, null);
   }
 
-  private static final class Start {
+  /** What the held starts of one execution share. */
+  private static final class Execution {
     /** The id of the source's event. */
-    private final String execution;
+    private final String id;
+    /** It had its summary, or never will: no start of it records or carries one. */
+    private boolean closed;
+    /** The starts held; with none, the execution is forgotten here. */
+    private int starts;
+
+    private Execution(String id) {
+      this.id = id;
+    }
+  }
+
+  private static final class Start {
+    /** Null with the summaries off. */
+    private final Execution execution;
     private long at;
     private Summary summary;
 
-    private Start(String execution) {
+    private Start(Execution execution) {
       this.execution = execution;
     }
   }
@@ -70,6 +86,8 @@ final class FlowStarts {
       return size() > DONE_LIMIT;
     }
   };
+  /** The executions with a start held, by id. */
+  private final Map<String, Execution> executions = new HashMap<>();
   private final Map<String, Start> starts = new LinkedHashMap<>(256, 0.75f, true) {
     private static final long serialVersionUID = 1L;
 
@@ -102,7 +120,7 @@ final class FlowStarts {
     synchronized (this) {
       Start start = starts.get(eventId);
       if (start == null) {
-        start = new Start(summaries ? root(eventId) : eventId);
+        start = new Start(summaries ? join(root(eventId)) : null);
         start.at = clock.getAsLong();
         starts.put(eventId, start);
         any = true;
@@ -161,10 +179,11 @@ final class FlowStarts {
     if (!enabled) {
       return new Ended(duration, false, null);
     }
-    boolean carries = !done.containsKey(outermost.execution);
+    boolean carries = !closed(outermost);
     Summary summary = carries ? outermost.summary : null;
     close(outermost);
     release(nearest);
+    leave(nearest);
     return new Ended(duration, carries, summary);
   }
 
@@ -187,7 +206,7 @@ final class FlowStarts {
     }
     synchronized (this) {
       Start start = outermost(eventId);
-      return start != null && !done.containsKey(start.execution);
+      return start != null && !closed(start);
     }
   }
 
@@ -216,7 +235,7 @@ final class FlowStarts {
     boolean first = false;
     synchronized (this) {
       Start start = outermost(eventId);
-      if (start == null || done.containsKey(start.execution)) {
+      if (start == null || closed(start)) {
         return;
       }
       if (start.summary == null) {
@@ -265,12 +284,39 @@ final class FlowStarts {
     if (start.summary != null || !outer) {
       close(start);
     }
+    leave(start);
+  }
+
+  /** The execution a new start belongs to: closed already when it is remembered as such. */
+  private Execution join(String id) {
+    Execution execution = executions.computeIfAbsent(id, key -> {
+      Execution first = new Execution(key);
+      first.closed = done.containsKey(key);
+      return first;
+    });
+    execution.starts++;
+    return execution;
+  }
+
+  /** The start is no longer held. */
+  private void leave(Start start) {
+    if (start.execution != null && --start.execution.starts == 0) {
+      executions.remove(start.execution.id);
+    }
+  }
+
+  /** A start made with the summaries off has no execution, and records nothing. */
+  private static boolean closed(Start start) {
+    return start.execution == null || start.execution.closed;
   }
 
   /** The execution of this start has had its summary, or never will. */
   private void close(Start start) {
     release(start);
-    done.put(start.execution, Boolean.TRUE);
+    if (start.execution != null) {
+      start.execution.closed = true;
+      done.put(start.execution.id, Boolean.TRUE);
+    }
   }
 
   private void release(Start start) {
@@ -312,6 +358,11 @@ final class FlowStarts {
   /** For tests: how many executions are remembered as done. */
   synchronized int done() {
     return done.size();
+  }
+
+  /** For tests: how many executions have a start held. */
+  synchronized int executions() {
+    return executions.size();
   }
 
   /** For tests: how many stages and calls are held. */
