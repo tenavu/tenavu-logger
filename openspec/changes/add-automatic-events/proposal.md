@@ -13,7 +13,7 @@ A flow gets `server.start`, `server.end` and the call events only where the deve
 - What is written by hand is not written again: an execution that logs its own start or end gets no automatic one, also from a called flow or an APIkit implementation flow, and a call inside `log-request` gets no automatic call event. To know this, the automatic start is held while the execution may still log its own.
 - No element of the connector is needed: the dependency and the properties are enough.
 
-Call operations: `http:request`; `wsc:consume`; `db` `select`, `insert`, `update`, `delete`, `stored-procedure`, `bulk-insert`, `bulk-update`, `bulk-delete`, `execute-ddl`, `execute-script`; `jms` and `vm` `publish-consume`, `consume`; `anypoint-mq:consume`; `sftp` and `file` `read`, `write`, `list`, `copy`, `move`, `delete`, `rename`, `create-directory`. Publishes (`producer.send`): `jms`, `vm` and `anypoint-mq` `publish`.
+Call operations: `http:request`; `wsc:consume`; `db` `select`, `query-single`, `insert`, `update`, `delete`, `stored-procedure`, `bulk-insert`, `bulk-update`, `bulk-delete`, `execute-ddl`, `execute-script`; `jms` and `vm` `publish-consume`, `consume`; `anypoint-mq:consume`; `sftp` and `file` `read`, `write`, `list`, `copy`, `move`, `delete`, `rename`, `create-directory`. Publishes (`producer.send`): `jms`, `vm` and `anypoint-mq` `publish`.
 
 ## Capabilities
 

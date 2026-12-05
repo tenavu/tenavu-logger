@@ -73,6 +73,26 @@ cost. About 20 us of the
 connector's 40 us is the appender, which the core `logger` pays too; the JMH table says the connector's
 own work is a few microseconds of the rest.
 
+## Automatic events
+
+The application `src/bench/loop-automatic` makes 2,000 requests in `foreach` to a flow of its own,
+after a warm-up of 4,000, five times, once with no property and once with both switches on
+(measured on 2026-12-05, same machine, Mule CE 4.9.0, a file appender flushed on every line). With
+the switches on each request writes four events (`server.start`, `server.end`, `client.start`,
+`client.end`: 56,000 lines in a run). Three runs, in milliseconds for 2,000 requests:
+
+| Run | off, fastest (median) | on, fastest (median) |
+|---|---|---|
+| 1 | 376 (469) | 409 (514) |
+| 2 | 268 (431) | 397 (488) |
+| 3 | 278 (473) | 432 (621) |
+
+So the four events, with their notifications, interception and appender, added between about 20
+and 80 us to a request. The spread between runs is as large as the difference: read it as an order
+of magnitude. Not measured apart: the cost of the notifications and of the interception alone, the
+holding of a start, calls other than HTTP, concurrent load and CloudHub. With both switches off
+nothing is registered.
+
 ## Business keys held
 
 `BusinessKeys` keeps the key of an execution by its Mule event id, in two bounded maps:
@@ -124,5 +144,5 @@ starts for each application), and the JMH run about two minutes.
 (JAVA_HOME=$(mise where java@temurin-17) && export JAVA_HOME && mvn -Pbench invoker:run@loops)
 ```
 
-The loops print lines that start with `LOOP`; the JMH table comes at the end of its run. JMH is in the
+`-Dinvoker.test=<application>` runs one loop alone. The loops print lines that start with `LOOP`; the JMH table comes at the end of its run. JMH is in the
 test scope of the profile `bench` only: it is not a dependency of the connector and is not shipped.

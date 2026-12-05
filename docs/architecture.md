@@ -1,7 +1,8 @@
 # Architecture
 
 One Maven module, `com.tenavu:tenavu-logger-connector`, packaged as a Mule extension (Java SDK,
-minimum runtime 4.9, Java 17). It holds the operations, the scope around outbound calls, the trace
+minimum runtime 4.9, Java 17). It holds the operations, the scope around outbound calls, the
+automatic events, the trace
 point context (what each trace point fills from the Mule event), the JSON line and the data policy
 engine, which has no Mule types.
 
@@ -127,6 +128,41 @@ logger, so a level set for one child is the level of those events.
 
 A scope that wraps a messaging `publish` writes one `producer.send` in place of the pair.
 
+## Automatic events
+
+`registry-bootstrap.properties` makes the runtime build one `AutomaticRegistration` per
+application, with or without an element of the extension ([ADR 10](adr/0010-automatic-events.md)).
+With both switches off it stops there. Otherwise it loads what the operations load, into `Shared`,
+the one class both use.
+
+```mermaid
+sequenceDiagram
+  participant R as Mule runtime
+  participant G as AutomaticRegistration
+  participant F as AutomaticFlows
+  participant X as Executions
+  participant O as LogOperations
+  participant C as AutomaticCalls
+  R->>G: initialise(): switches, properties, policy
+  R->>F: PROCESS_START (pipeline notification)
+  F->>X: open execution, start held if the flow may log its own
+  R->>C: around(call operation)
+  C->>C: skip inside log-request; client.start, proceed, client.end
+  O->>X: a hand-written start cancels the held one, an end is marked
+  R->>F: PROCESS_END or PROCESS_COMPLETE with an error
+  F->>X: remove; write the held start, then the end unless written by hand
+```
+
+- Only the execution a flow's own source starts is traced: the event's originating location is
+  `<flow>/source`. A flow reached by `flow-ref` keeps its caller's.
+- A hand-written point finds its execution by its event id or an ancestor's, the same walk as the
+  flow starts and business keys.
+- Which flows can log their own start is read once, at the first execution (`FlowModel`). It only
+  decides how early the automatic start is written; the cancellation happens at run time.
+- The call interceptor keeps nothing per call in its instances: the state of a call lives in what
+  `around` returns. What it remembers across processors (the event ids inside a `log-request`, the
+  targeted requests waiting for a status) is in bounded maps.
+
 The fields per connector come from the call's own result or error ([ADR 9](adr/0009-declared-attributes-type.md)):
 the attributes after the call are read only as the wrapped operation's declared output attributes
 type allows, read once per scope from the runtime's extension model; the result's
@@ -149,6 +185,11 @@ more than one operation of the contract's connectors writes only what is known b
 | `ContextReader` | reads the attributes of other connectors by getter name, the `Method` cached per class |
 | `Triggers` | `tenavu.trigger` and `messaging.system.name` from the XML name of a flow's source |
 | `FlowStarts` | the bounded map of starts by Mule event id, for the duration of a flow |
+| `Shared` | what the operations and the automatic events share: the loaded properties and policy, the loggers, the bounded maps |
+| `AutomaticRegistration` | the object of `registry-bootstrap.properties`: reads the switches, registers the listeners, is the interceptor factory |
+| `Automatic`, `AutomaticEvents` | the `tenavu.trace.*` properties; the contract's table of call operations and the kind of a flow's events |
+| `AutomaticFlows`, `Executions`, `FlowModel` | the flow events; the bounded map of traced executions and their held starts; which flows can log a start or route |
+| `AutomaticCalls` | the call events, around the operation |
 | `OutboundCall` | one execution of the scope: its events, the time and the error type |
 | `CallFields`, `Wrapped`, `Targets` | what the scope fills (connector, location, the fields per connector, from the result or the error) and the finding of the operation it wraps, once per scope |
 | `AttributesRule` | whether the attributes after a call are the call's own, from the operation's declared type in the extension model (ADR 9) |
@@ -179,17 +220,17 @@ more than one operation of the contract's connectors writes only what is known b
 
 | Level | Where | Shows |
 |---|---|---|
-| unit (JUnit) | `src/test/java` | the engine, the contract's vectors (masking, packs, trace points), the event, the context reader, the start map, the writer |
+| unit (JUnit) | `src/test/java` | the engine, the contract's vectors (masking, packs, trace points, automatic events), the event, the context reader, the start map, the writer; of the automatic events, what a runtime cannot set up (failures to write, the bounded maps) |
 | MUnit | `src/test/munit` | the operations in a runtime: media types, streams, targets, the log, the trace points over a real HTTP listener, the scope with HTTP, File, VM, and the fields per connector with SOAP (a listener of the suite), DB on H2, JMS on ActiveMQ `vm://` and SFTP on Apache MINA SSHD; the logger of each event and levels per child; the business trail (the key across the flow's blocks, HTTP and JMS between two flows, the functions). MUnit deploys every suite as one application, whose layer is `process` (a system property in the pom) |
 | integration (failsafe) | `*IT` | the names in the XML schema; every written line against the event schema |
-| applications (invoker) | `src/it` | a company jar, failed deployments (a wrong layer and an expression in `loggerCategory` among them), a keyed hash, an own header list, the bodies at DEBUG |
+| applications (invoker) | `src/it` | a company jar, failed deployments (a wrong layer and an expression in `loggerCategory` among them), a keyed hash, an own header list, the bodies at DEBUG, and the automatic events (`automatic-*`): one invocation for each set of properties, since MUnit runs once in a Maven session |
 | benchmark (profile `bench`) | `src/bench` | JMH per event and MUnit loops of 10,000 flows; not in the build or in CI ([performance](performance.md)) |
 
 ## Sources of truth and limits
 
-- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/729932e/docs/contract.md)
+- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/86f8444/docs/contract.md)
   sections 1 and 2 and `openspec/`. The `uk` pack, the schemas and the masking, pack, trace point
-  and call vectors are copied at a pinned commit (`729932e`); the vectors run in the tests.
+  and call vectors are copied at a pinned commit (`86f8444`); the vectors run in the tests.
 - One loaded policy is immutable and shared; per-call state lives in `Masking` and `LogEvent`. The
   start map of `FlowStarts` and the key maps of `BusinessKeys` are the shared mutable state: statics
   of the operations class, so one of each for each application (ADR 6), their methods synchronized.
@@ -202,6 +243,8 @@ more than one operation of the contract's connectors writes only what is known b
   [README](../README.md#limits) says so for users). The size is measured on the JSON line.
 - Company files are read through an internal runtime API (ADR 1), and so is the declared
   attributes type of a wrapped operation (ADR 9).
+- The automatic events depend on a registration MuleSoft does not document and, to know which flows
+  can log a start, on an internal annotation of the components (ADR 10).
 - Limits: [README](../README.md#limits) and
   [what the floor does not cover](../README.md#what-the-floor-does-not-cover).
 
@@ -216,3 +259,4 @@ more than one operation of the contract's connectors writes only what is known b
 - [ADR 9](adr/0009-declared-attributes-type.md): the attributes after a call are read as the operation's declared type allows, from the runtime's extension model.
 - [ADR 7](adr/0007-renderings-and-the-mdc.md): the renderings, and the fields in the MDC; superseded by ADR 8.
 - [ADR 8](adr/0008-json-only.md): one JSON line, and nothing in the thread context.
+- [ADR 10](adr/0010-automatic-events.md): automatic events, registered by `registry-bootstrap.properties`.
