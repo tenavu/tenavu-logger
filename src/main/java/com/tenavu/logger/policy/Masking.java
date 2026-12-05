@@ -268,7 +268,7 @@ final class Masking {
       return result(topLevel(attributes));
     } catch (RuntimeException | StackOverflowError error) {
       // The map itself cannot be read: nothing of it can be returned.
-      LOG.warn("Masking failed on the attributes with {}: all are redacted", error.getClass().getName());
+      Warn.safely(LOG, "Masking failed on the attributes with {}: all are redacted", error.getClass().getName());
       return new Masked(REDACTED, List.of());
     }
   }
@@ -327,7 +327,7 @@ final class Masking {
       return key.equals(text.floor(key));
     } catch (RuntimeException | StackOverflowError error) {
       // The key itself cannot go into a path or a log message.
-      LOG.warn("An attribute key could not be checked ({}): the attribute is removed", error.getClass().getName());
+      Warn.safely(LOG, "An attribute key could not be checked ({}): the attribute is removed", error.getClass().getName());
       return false;
     }
   }
@@ -371,6 +371,6 @@ final class Masking {
   /** The path and the class of the error, never the value or a message that holds it. */
   private void failed(String path, Throwable error) {
     paths.add(path);
-    LOG.warn("Masking failed at {} with {}: the value is redacted", path, error.getClass().getName());
+    Warn.safely(LOG, "Masking failed at {} with {}: the value is redacted", path, error.getClass().getName());
   }
 }

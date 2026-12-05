@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  An API routed by APIkit: one implementation flow starts by hand, the other does not.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <apikit:config name="orders-config" api="api/api.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus"/>
+
+  <flow name="api-main">
+    <http:listener config-ref="listener" path="/api/*" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <apikit:router config-ref="orders-config" doc:name="Router"/>
+    <error-handler>
+      <on-error-propagate type="APIKIT:BAD_REQUEST" doc:name="400">
+        <set-variable variableName="httpStatus" value="#[400]" doc:name="Status"/>
+      </on-error-propagate>
+      <on-error-propagate type="APIKIT:METHOD_NOT_ALLOWED" doc:name="405">
+        <set-variable variableName="httpStatus" value="#[405]" doc:name="Status"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+
+  <flow name="post:\orders:application\json:orders-config">
+    <tenavu-logger:log eventName="api.start" message="by hand" tracePoint="server.start" businessKey="#[payload.id]" doc:name="By hand"/>
+    <set-variable variableName="httpStatus" value="#[201]" doc:name="201"/>
+  </flow>
+
+  <flow name="get:\items:orders-config">
+    <set-payload value="#[output application/json --- []]" doc:name="No items"/>
+  </flow>
+</mule>

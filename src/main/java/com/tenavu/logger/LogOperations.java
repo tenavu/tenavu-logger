@@ -17,9 +17,6 @@
  */
 package com.tenavu.logger;
 
-import com.tenavu.logger.policy.DataPolicy;
-import com.tenavu.logger.policy.PolicyException;
-
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Map;
@@ -48,22 +45,11 @@ import org.mule.runtime.extension.api.runtime.parameter.CorrelationInfo;
 import org.mule.runtime.extension.api.runtime.process.CompletionCallback;
 import org.mule.runtime.extension.api.runtime.route.Chain;
 import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /** Operations and scope that write structured log events. */
 public class LogOperations implements Initialisable {
 
-  /**
-   * Static: one map of the loggers used, whatever the number of processors. A lambda, not a method
-   * reference: log4j picks the logging context from the class that calls getLogger, which must be
-   * one of this extension.
-   */
-  private static final Categories CATEGORIES = new Categories(name -> LoggerFactory.getLogger(name));
-  private static final Logger LOG = LoggerFactory.getLogger("com.tenavu.logger");
-
-  private static final String ENVIRONMENT = "tenavu.environment.name";
-  private static final String VERSION = "tenavu.service.version";
-  private static final String PAYLOAD_ENABLED = "tenavu.payload.enabled";
+  private static final Categories CATEGORIES = Shared.CATEGORIES;
 
   @Inject
   private ConfigurationProperties properties;
@@ -81,14 +67,9 @@ public class LogOperations implements Initialisable {
 
   private final ContextReader reader = new ContextReader();
   private final TracePointFields context = new TracePointFields(reader);
-  /**
-   * Static: the runtime makes one instance of this class for each processor (measured on CE 4.9.0),
-   * and a start written by one must be found by the end written by another. The extension's class
-   * loader is the application's own, so this is one map for each application.
-   */
-  private static final FlowStarts STARTS = new FlowStarts(System::nanoTime);
-  /** Static for the same reason: the key one processor takes, the others write. */
-  private static final BusinessKeys KEYS = new BusinessKeys();
+  /** Shared with every other component of the application (Shared). */
+  private static final FlowStarts STARTS = Shared.STARTS;
+  private static final BusinessKeys KEYS = Shared.KEYS;
   /** The source of each flow that wrote consumer.start, read once. */
   /** The trace points whose row has a size or media type of the payload. */
   private static final Set<String> PAYLOAD_SIZE_POINTS =
@@ -99,35 +80,15 @@ public class LogOperations implements Initialisable {
   private final Targets targets = new Targets(() -> locator.findAllLocations(), this::extensions);
   private final CallFields callFields = new CallFields(reader);
 
-  private DataPolicy policy;
-  private Settings settings;
-  private String serviceName;
-  private String serviceVersion;
-  private String environment;
-  private boolean payloadEnabled;
+  private Shared.Loaded loaded;
 
   @Override
   public void initialise() throws InitialisationException {
-    environment = required(ENVIRONMENT);
-    serviceName = required("app.name");
-    serviceVersion = nonEmpty(VERSION).orElse(null);
-    // Not nonEmpty: an empty value is neither true nor false.
-    String enabled = properties.resolveStringProperty(PAYLOAD_ENABLED).orElse("false");
-    if (!enabled.equals("true") && !enabled.equals("false")) {
-      throw failure(PAYLOAD_ENABLED + " must be true or false", null);
-    }
-    payloadEnabled = enabled.equals("true");
-    try {
-      settings = Settings.of(properties::resolveStringProperty);
-    } catch (IllegalArgumentException e) {
-      throw failure("tenavu-logger: " + e.getMessage(), e);
-    }
     try {
       // The application's loader: the extension's own does not see the files of a company jar.
-      policy = Policies.of(muleContext.getExecutionClassLoader(),
-          Policies.lookup(properties::resolveStringProperty));
-    } catch (PolicyException e) {
-      throw failure("tenavu-logger cannot load the data policy. " + e.getMessage(), e);
+      loaded = Shared.load(properties::resolveStringProperty, muleContext::getExecutionClassLoader);
+    } catch (IllegalStateException e) {
+      throw new InitialisationException(I18nMessageFactory.createStaticMessage(e.getMessage()), e, this);
     }
   }
 
@@ -176,12 +137,13 @@ public class LogOperations implements Initialisable {
       @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) Object status) {
     Warnings warnings = warnings(location);
     Severity severity = Severity.of(level, warnings);
-    // Before the level check: a disabled end still forgets its start, and a disabled start
-    // still takes the business key.
-    Long duration = flowDuration(tracePoint, correlation, warnings);
+    // Before the level check: a disabled end still forgets its start, a disabled start still takes
+    // the business key, and either replaces the automatic one.
+    String execution = byHand(tracePoint, correlation.getEventId());
+    Long duration = flowDuration(tracePoint, execution, warnings);
     boolean boundary = TracePoints.startsFlow(tracePoint) || TracePoints.endsFlow(tracePoint);
     TracePointFields.Trail taken = boundary
-        ? trail(tracePoint, businessKey, messageAttributes, correlation, warnings)
+        ? trail(tracePoint, businessKey, messageAttributes, execution, warnings)
         : null;
     Logger events = CATEGORIES.operation(tracePoint, loggerCategory, warnings);
     // Checked first: a disabled level costs no masking and reads nothing.
@@ -189,7 +151,7 @@ public class LogOperations implements Initialisable {
       // Any other point only looks the key up, and only for an event that is written.
       TracePointFields.Trail trail = boundary
           ? taken
-          : trail(tracePoint, businessKey, messageAttributes, correlation, warnings);
+          : trail(tracePoint, businessKey, messageAttributes, execution, warnings);
       LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
           processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
           duration);
@@ -242,8 +204,9 @@ public class LogOperations implements Initialisable {
       @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) Object status) {
     Warnings warnings = warnings(location);
     Severity severity = Severity.of(level, warnings);
-    Long duration = flowDuration(tracePoint, correlation, warnings);
-    TracePointFields.Trail trail = trail(tracePoint, businessKey, messageAttributes, correlation, warnings);
+    String execution = byHand(tracePoint, correlation.getEventId());
+    Long duration = flowDuration(tracePoint, execution, warnings);
+    TracePointFields.Trail trail = trail(tracePoint, businessKey, messageAttributes, execution, warnings);
     LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
         processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
         duration);
@@ -297,8 +260,8 @@ public class LogOperations implements Initialisable {
     // One logger for both events of this execution, known once the wrapped connector is.
     Logger events = CATEGORIES.call(target.publish(), target.connector(), loggerCategory, warnings);
     // The key the execution holds before the call, for both events.
-    new OutboundCall(new LogEvent(policy, warnings),
-        context(correlation, location, trail(null, null, null, correlation, warnings)), warnings,
+    new OutboundCall(new LogEvent(loaded.policy(), warnings),
+        context(correlation, location, trail(null, null, null, correlation.getEventId(), warnings)), warnings,
         new OutboundCall.Sink() {
           @Override
           public boolean isEnabled(Severity severity) {
@@ -314,7 +277,7 @@ public class LogOperations implements Initialisable {
         // The payload's size is read only for a client.start that will be written.
         new OutboundCall.Parameters(message, eventName, processStage, attributes, peer, source(payload),
             severity.isEnabled(events) ? held(payload) : TracePointFields.Held.NONE,
-            target, settings.headers(), messageAttributes),
+            target, loaded.settings().headers(), messageAttributes),
         callFields)
         .run(operations, callback);
   }
@@ -330,32 +293,51 @@ public class LogOperations implements Initialisable {
 
   private LogEvent.Context context(CorrelationInfo correlation, ComponentLocation location,
       TracePointFields.Trail trail) {
-    return new LogEvent.Context(serviceName, serviceVersion, environment, correlation.getCorrelationId(),
-        location.getRootContainerName(), payloadEnabled, settings.apiLayer(), trail);
+    return loaded.context(correlation.getCorrelationId(), location.getRootContainerName(), trail);
   }
 
   private LogEvent.Built build(CorrelationInfo correlation, ComponentLocation location, Severity severity,
       TracePointFields.Trail trail, LogEvent.Fields fields, Warnings warnings) {
-    return new LogEvent(policy, warnings).build(context(correlation, location, trail), severity, fields,
+    return new LogEvent(loaded.policy(), warnings).build(context(correlation, location, trail), severity, fields,
         Instant.now());
+  }
+
+  /**
+   * Tells the traced execution of a start or end written by hand, so that no automatic one is
+   * written. Returns the event id the point is taken under: for a start, that of the execution, so
+   * that its key and time are the execution's also when a flow it calls logs it.
+   */
+  private static String byHand(String tracePoint, String eventId) {
+    boolean start = TracePoints.startsFlow(tracePoint);
+    if (start || TracePoints.endsFlow(tracePoint)) {
+      Executions.Execution traced = Shared.EXECUTIONS.find(eventId);
+      if (traced != null) {
+        if (start) {
+          traced.cancelStart();
+          return traced.id;
+        }
+        traced.endByHand();
+      }
+    }
+    return eventId;
   }
 
   /** The business key of the execution at this event; a start takes it, an end ends it. */
   private TracePointFields.Trail trail(String tracePoint, TypedValue<Object> businessKey, Object messageAttributes,
-      CorrelationInfo correlation, Warnings warnings) {
-    return context.trail(correlation.getEventId(), tracePoint, source(businessKey), messageAttributes,
-        settings.adopt(), KEYS, policy, warnings);
+      String eventId, Warnings warnings) {
+    return context.trail(eventId, tracePoint, source(businessKey), messageAttributes,
+        loaded.settings().adopt(), KEYS, loaded.policy(), warnings);
   }
 
   /**
    * Records the start of a flow, or takes it for the end; the duration is null for every other
    * trace point and for an end whose start is not held.
    */
-  private Long flowDuration(String tracePoint, CorrelationInfo correlation, Warnings warnings) {
+  private Long flowDuration(String tracePoint, String eventId, Warnings warnings) {
     if (TracePoints.startsFlow(tracePoint)) {
-      STARTS.start(correlation.getEventId(), warnings);
+      STARTS.start(eventId, warnings);
     } else if (TracePoints.endsFlow(tracePoint)) {
-      return STARTS.end(correlation.getEventId());
+      return STARTS.end(eventId);
     }
     return null;
   }
@@ -367,7 +349,7 @@ public class LogOperations implements Initialisable {
     TracePointFields.Derived derived = context.derive(new TracePointFields.Inputs(tracePoint, severity,
         messageAttributes, tracePoint != null && PAYLOAD_SIZE_POINTS.contains(tracePoint) ? held(payload) : TracePointFields.Held.NONE,
         error, status, duration, sourceOf(tracePoint, location),
-        settings.headers(), this::placeOf, outcomeCategory), warnings);
+        loaded.settings().headers(), this::placeOf, outcomeCategory), warnings);
     return new LogEvent.Fields(message.getValue(), eventName, tracePoint, processStage, outcome,
         source(content), source(payload), attributes, null, derived);
   }
@@ -424,26 +406,6 @@ public class LogOperations implements Initialisable {
   }
 
   private Warnings warnings(ComponentLocation location) {
-    return (field, rule, message) -> {
-      if (warned.add(location.getLocation() + '|' + field + '|' + rule)) {
-        LOG.warn("tenavu-logger: {}", message);
-      }
-    };
-  }
-
-  private java.util.Optional<String> nonEmpty(String name) {
-    return properties.resolveStringProperty(name).filter(text -> !text.isEmpty());
-  }
-
-  private String required(String name) throws InitialisationException {
-    java.util.Optional<String> value = nonEmpty(name);
-    if (value.isEmpty()) {
-      throw failure("tenavu-logger needs the property " + name + ", which is absent or empty", null);
-    }
-    return value.get();
-  }
-
-  private InitialisationException failure(String message, Throwable cause) {
-    return new InitialisationException(I18nMessageFactory.createStaticMessage(message), cause, this);
+    return Shared.warnings(warned, location.getLocation());
   }
 }

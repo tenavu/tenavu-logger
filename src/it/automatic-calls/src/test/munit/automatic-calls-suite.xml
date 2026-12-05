@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Each test is described by the scenario it proves.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+  <munit:config name="automatic-calls-suite.xml"/>
+
+  <sub-flow name="read-events">
+    <set-variable variableName="settled" value="#[%dw 2.0 import * from dw::Runtime --- true wait 700]" doc:name="An end may follow the answer"/>
+    <set-variable variableName="events" doc:name="Every event so far"
+      value='#[output application/java --- (((readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") default "") as String) splitBy "\n") filter ((line) -> line startsWith "{") map ((line) -> read(line, "application/json"))]'/>
+    <set-variable variableName="everything" doc:name="Every line that is not an event"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.warnings"), "text/plain") default "") as String]'/>
+  </sub-flow>
+
+  <munit:test name="proves-call-fails" description="Call fails">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="broken"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="fails" doc:name="Run fails"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="Both events" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "fails")) map ((e) -> e."tenavu.trace_point")]' is='#[MunitTools::equalTo(["client.start", "client.end"])]'/>
+      <munit-tools:assert-that doc:name="Levels and bodies" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "fails")) map ((e) -> e.severity_text ++ " " ++ e.body)]' is='#[MunitTools::equalTo(["INFO Request started", "ERROR Request failed"])]'/>
+      <munit-tools:assert-that doc:name="What failed" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "fails"))[1] then [$."http.response.status_code", $."error.type", $."tenavu.duration_ms" >= 0]]' is='#[MunitTools::equalTo([500, "HTTP:INTERNAL_SERVER_ERROR", true])]'/>
+      <munit-tools:assert-that doc:name="The flow gets the same error" expression='#[vars.caught]' is='#[MunitTools::equalTo("HTTP:INTERNAL_SERVER_ERROR")]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-call-fails-with-a-mapping" description="Call fails: an error mapping still applies">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="broken"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="fails-mapped" doc:name="Run fails-mapped"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The mapped error reaches the flow" expression='#[vars.caught]' is='#[MunitTools::equalTo("APP:BACKEND")]'/>
+      <munit-tools:assert-that doc:name="The end" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "fails-mapped"))[1] then [$.severity_text, $."http.response.status_code"]]' is='#[MunitTools::equalTo(["ERROR", 500])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-publish" description="Publish">
+    <munit:execution>
+      <flow-ref name="publishes" doc:name="Run publishes"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="Only a producer.send" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "publishes")) map ((e) -> [e."tenavu.trace_point", e.severity_text, e.body])]' is='#[MunitTools::equalTo([["producer.send", "INFO", "Message sent"]])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-retried" description="Retried">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="broken"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="retries" doc:name="Run retries"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="Each attempt" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "retries")) map ((e) -> e."tenavu.trace_point")]' is='#[MunitTools::equalTo(["client.start", "client.end", "client.start", "client.end"])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-not-a-call" description="Not a call">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="static-files"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="acknowledges" doc:name="Run acknowledges"/>
+      <http:request config-ref="self" method="GET" path="/static/index.html" doc:name="A static file"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="Nothing for the ack" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "acknowledges")) map ((e) -> (e."tenavu.trace_point") ++ " " ++ (e."messaging.operation.name" default e."tenavu.component.path")) map ((s) -> (s splitBy " ")[0])]' is='#[MunitTools::equalTo(["producer.send", "client.start", "client.end"])]'/>
+      <munit-tools:assert-that doc:name="Nothing for the static resource" expression='#[sizeOf((vars.events filter ((e) -> e."tenavu.flow.name" == "static-files")))]' is='#[MunitTools::equalTo(0)]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-database-error" description="Database error">
+    <munit:execution>
+      <flow-ref name="inserts-twice" doc:name="Run inserts-twice"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The insert failed" expression='#[vars.caught]' is='#[MunitTools::equalTo("DB:QUERY_EXECUTION")]'/>
+      <munit-tools:assert-that doc:name="Its events" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "inserts-twice")) map ((e) -> e."tenavu.trace_point" ++ " " ++ e.severity_text)]' is='#[MunitTools::equalTo(["client.start INFO", "client.end INFO", "client.start INFO", "client.end ERROR"])]'/>
+      <munit-tools:assert-that doc:name="No row value in an event" expression='#[write(vars.events, "application/json") contains "synthetic-row"]' is='#[MunitTools::equalTo(false)]'/>
+      <munit-tools:assert-that doc:name="Nor in a line of the logger" expression='#[sizeOf((vars.everything splitBy "\n") filter ((l) -> (l contains " com.tenavu.logger: ") and (l contains "synthetic-row")))]' is='#[MunitTools::equalTo(0)]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-file-name" description="File name">
+    <munit:execution>
+      <flow-ref name="reads-a-file" doc:name="Run reads-a-file"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The calls" expression='#[sizeOf((vars.events filter ((e) -> e."tenavu.flow.name" == "reads-a-file")))]' is='#[MunitTools::equalTo(4)]'/>
+      <munit-tools:assert-that doc:name="No line holds the name" expression='#[write(vars.events, "application/json") contains "customer-jane"]' is='#[MunitTools::equalTo(false)]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-target" description="Target">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="targets" doc:name="Run targets"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The payload is unchanged" expression='#[payload as String]' is='#[MunitTools::equalTo("mine")]'/>
+      <munit-tools:assert-that doc:name="The target holds the answer" expression='#[vars.answer as String]' is='#[MunitTools::equalTo("served")]'/>
+      <munit-tools:assert-that doc:name="The status of that call" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "targets"))[1]."http.response.status_code"]' is='#[MunitTools::equalTo(201)]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-named-and-not-named" description="Named and not named">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="two-peers" doc:name="Run two-peers"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="Only the named configuration" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "two-peers")) map ((e) -> e."server.service.name" default "none")]' is='#[MunitTools::equalTo(["payments-api", "payments-api", "none", "none"])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-inside-the-scope" description="Inside the scope">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="wraps" doc:name="Run wraps"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="Only the scope's events" expression='#[(vars.events filter ((e) -> ["wraps", "wrapped-private", "wrapped-sub"] contains e."tenavu.flow.name")) map ((e) -> [e."tenavu.trace_point", e."otel.event.name"])]' is='#[MunitTools::equalTo([["client.start", "wraps.call"], ["client.end", "wraps.call"]])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-after-the-scope" description="After the scope">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="beside-the-scope" doc:name="Run beside-the-scope"/>
+      <set-variable variableName="waited" value="#[%dw 2.0 import * from dw::Runtime --- true wait 800]" doc:name="Wait"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The call beside and the call after" expression='#[((vars.events filter ((e) -> e."tenavu.flow.name" == "beside-the-scope")) filter ((e) -> not (e."otel.event.name"?))) map ((e) -> e."tenavu.trace_point")]' is='#[MunitTools::equalTo(["client.start", "client.end", "client.start", "client.end"])]'/>
+      <munit-tools:assert-that doc:name="The first ran while the scope did" expression='#[do { var scope = (vars.events filter ((e) -> e."tenavu.flow.name" == "beside-the-scope")) filter ((e) -> e."otel.event.name"?) var beside = ((vars.events filter ((e) -> e."tenavu.flow.name" == "beside-the-scope")) filter ((e) -> not (e."otel.event.name"?)))[0].timestamp --- [sizeOf(scope), scope[0].timestamp &lt; beside and beside &lt; scope[1].timestamp] }]' is='#[MunitTools::equalTo([2, true])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-what-is-sent" description="What a traced call never carries: size and media type of what is sent only">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="sends" doc:name="Run sends"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="Only where the payload is sent" expression='#[((vars.events filter ((e) -> e."tenavu.flow.name" == "sends")) filter ((e) -> e."tenavu.trace_point" == "client.start")) map ((e) -> (e."tenavu.connector") ++ " " ++ (if (e."tenavu.media_type"?) "sent" else "none"))]' is='#[MunitTools::equalTo(["http sent", "http none", "file sent", "file none", "db none"])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-scope-errors" description="Inside the scope: the scope hands on the same error">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="broken"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="wraps-a-failure" doc:name="Run wraps-a-failure"/>
+      <set-variable variableName="first" value="#[vars.caught]" doc:name="Keep it"/>
+      <flow-ref name="wraps-no-connection" doc:name="Run wraps-no-connection"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="A failed response" expression='#[vars.first]' is='#[MunitTools::equalTo("HTTP:INTERNAL_SERVER_ERROR")]'/>
+      <munit-tools:assert-that doc:name="A refused connection" expression='#[vars.caught]' is='#[MunitTools::equalTo("HTTP:CONNECTIVITY")]'/>
+    </munit:validation>
+  </munit:test>
+</mule>

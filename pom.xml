@@ -67,6 +67,8 @@
     <mule-jms-connector.version>1.10.3</mule-jms-connector.version>
     <mule-wsc-connector.version>2.1.4</mule-wsc-connector.version>
     <mule-sftp-connector.version>2.7.3</mule-sftp-connector.version>
+    <!-- The APIkit router, for the application of src/it that proves the automatic events with it. -->
+    <mule-apikit-module.version>1.13.7</mule-apikit-module.version>
     <!-- Their embedded backends: an in-memory database, a broker on vm:// and an SFTP server. -->
     <h2.version>2.2.224</h2.version>
     <activemq.version>5.19.8</activemq.version>
@@ -462,6 +464,13 @@
             <mule.version>${mule.version}</mule.version>
             <munit.version>${munit.version}</munit.version>
             <mule-http-connector.version>${mule-http-connector.version}</mule-http-connector.version>
+            <mule-vm-connector.version>${mule-vm-connector.version}</mule-vm-connector.version>
+            <mule-db-connector.version>${mule-db-connector.version}</mule-db-connector.version>
+            <mule-jms-connector.version>${mule-jms-connector.version}</mule-jms-connector.version>
+            <mule-file-connector.version>${mule-file-connector.version}</mule-file-connector.version>
+            <mule-apikit-module.version>${mule-apikit-module.version}</mule-apikit-module.version>
+            <h2.version>${h2.version}</h2.version>
+            <activemq.version>${activemq.version}</activemq.version>
           </filterProperties>
         </configuration>
         <executions>

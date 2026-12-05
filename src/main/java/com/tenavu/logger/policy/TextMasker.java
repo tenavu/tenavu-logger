@@ -173,7 +173,7 @@ final class TextMasker {
     byte[] key = rules.hashKey();
     if (key == null) {
       if (warnedNoKey.compareAndSet(false, true)) {
-        LOG.warn("The policy asks for hash and tenavu.policy.hash_key is not set: values are redacted");
+        Warn.safely(LOG, "The policy asks for hash and tenavu.policy.hash_key is not set: values are redacted");
       }
       return REDACTED;
     }
