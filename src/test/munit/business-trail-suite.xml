@@ -168,7 +168,7 @@
     <tenavu-logger:log eventName="#[vars.marker]" tracePoint="consumer.start" businessKey="#[payload.order]" message="start" doc:name="Start"/>
   </flow>
 
-  <munit:test name="key-from-a-json-payload" description="A key from a JSON payload: a string, a number and an object">
+  <munit:test name="key-from-a-json-payload" description="A key from a payload: JSON string, number and object, a Java number, nothing and XML">
     <munit:execution>
       <set-variable variableName="marker" value="bt.json.string" doc:name="Marker"/>
       <set-payload value='#[output application/json --- {order: "ORD-7"}]' doc:name="A string"/>
@@ -184,6 +184,9 @@
       <flow-ref name="bt-key-of-an-expression" doc:name="Run"/>
       <set-variable variableName="marker" value="bt.null" doc:name="Marker"/>
       <set-payload value='#[output application/json --- {}]' doc:name="Nothing"/>
+      <flow-ref name="bt-key-of-an-expression" doc:name="Run"/>
+      <set-variable variableName="marker" value="bt.xml" doc:name="Marker"/>
+      <set-payload value='#[output application/xml --- {order: "ORD-8"}]' doc:name="XML"/>
       <flow-ref name="bt-key-of-an-expression" doc:name="Run"/>
     </munit:execution>
     <munit:validation>
@@ -202,6 +205,9 @@
       <set-variable variableName="marker" value="bt.null" doc:name="Marker"/>
       <flow-ref name="bt-find-events" doc:name="Find"/>
       <munit-tools:assert-that doc:name="Nothing" expression="#[vars.trail]" is="#[MunitTools::equalTo(['start=-'])]"/>
+      <set-variable variableName="marker" value="bt.xml" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find"/>
+      <munit-tools:assert-that doc:name="XML" expression="#[vars.trail]" is="#[MunitTools::equalTo(['start=ORD-8'])]"/>
     </munit:validation>
   </munit:test>
 

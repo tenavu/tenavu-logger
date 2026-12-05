@@ -160,9 +160,23 @@ final class TracePointFields {
    * the one received when {@code adopt} is on and the execution holds none; a usable key replaces
    * what is held under its own event id, and a start without one removes nothing. An end counts
    * the key as ended. Run also for a
-   * level that is not enabled: later events need the key.
+   * level that is not enabled: later events need the key. Nothing is thrown: what fails leaves
+   * the key already held, or none.
    */
   Trail trail(String eventId, String tracePoint, ContentReader.Source given, Object messageAttributes,
+      boolean adopt, BusinessKeys keys, DataPolicy policy, Warnings warnings) {
+    try {
+      return taken(eventId, tracePoint, given, messageAttributes, adopt, keys, policy, warnings);
+    } catch (RuntimeException | StackOverflowError e) {
+      // The class only: the message can quote the value.
+      warnings.warn("businessKey", "failed",
+          "the business key could not be taken (" + e.getClass().getName() + ")");
+      String held = keys.find(eventId);
+      return held == null ? Trail.NONE : new Trail(held, false);
+    }
+  }
+
+  private Trail taken(String eventId, String tracePoint, ContentReader.Source given, Object messageAttributes,
       boolean adopt, BusinessKeys keys, DataPolicy policy, Warnings warnings) {
     if (!TracePoints.startsFlow(tracePoint)) {
       // Read only to say so: a null typed as JSON arrives as text, and is not a key given.
@@ -192,6 +206,11 @@ final class TracePointFields {
     }
     // The one just taken, or the one the execution already held.
     String held = keys.find(eventId);
+    if (masked && held != null) {
+      // The event carries the held key, so masked_fields cannot say that this one was refused.
+      warnings.warn("businessKey", "policy",
+          "businessKey is left out: the data policy would change it; the key already held stays");
+    }
     return new Trail(held, masked && held == null);
   }
 

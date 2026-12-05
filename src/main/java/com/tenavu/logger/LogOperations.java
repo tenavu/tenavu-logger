@@ -167,9 +167,16 @@ public class LogOperations implements Initialisable {
     // Before the level check: a disabled end still forgets its start, and a disabled start
     // still takes the business key.
     Long duration = flowDuration(tracePoint, correlation, warnings);
-    TracePointFields.Trail trail = trail(tracePoint, businessKey, messageAttributes, correlation, warnings);
+    boolean boundary = TracePoints.startsFlow(tracePoint) || TracePoints.endsFlow(tracePoint);
+    TracePointFields.Trail taken = boundary
+        ? trail(tracePoint, businessKey, messageAttributes, correlation, warnings)
+        : null;
     // Checked first: a disabled level costs no masking and reads nothing.
     if (severity.isEnabled(EVENTS)) {
+      // Any other point only looks the key up, and only for an event that is written.
+      TracePointFields.Trail trail = boundary
+          ? taken
+          : trail(tracePoint, businessKey, messageAttributes, correlation, warnings);
       LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
           processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
           duration);

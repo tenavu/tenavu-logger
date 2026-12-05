@@ -103,6 +103,79 @@ class TracePointFieldsTest {
   }
 
   @Test
+  @DisplayName("Second start without a key: a key the data policy would change is said once, without it")
+  void policyRefusesWhileHeld() {
+    assertNull(start("f", "4111111111111111", request()));
+    assertTrue(warnings.isEmpty(), warnings.toString());
+    assertEquals("ORD-1", start("e", "ORD-1", request()));
+    assertEquals("ORD-1", start("e", "4111111111111111", request()));
+    assertEquals(List.of("businessKey|policy"), rules());
+    assertFalse(warnings.get(0).contains("4111"), warnings.get(0));
+  }
+
+  @Test
+  @DisplayName("Unusable key: a value that cannot be read never fails the flow")
+  void valueThatThrows() {
+    Number number = new Number() {
+      private static final long serialVersionUID = 1L;
+
+      @Override
+      public int intValue() {
+        return 0;
+      }
+
+      @Override
+      public long longValue() {
+        return 0;
+      }
+
+      @Override
+      public float floatValue() {
+        return 0;
+      }
+
+      @Override
+      public double doubleValue() {
+        return 0;
+      }
+
+      @Override
+      public String toString() {
+        throw new IllegalStateException("synthetic secret-value");
+      }
+    };
+    CharSequence text = new CharSequence() {
+      @Override
+      public int length() {
+        return 1;
+      }
+
+      @Override
+      public char charAt(int index) {
+        return 'a';
+      }
+
+      @Override
+      public CharSequence subSequence(int start, int end) {
+        return this;
+      }
+
+      @Override
+      public String toString() {
+        throw new StackOverflowError("synthetic secret-value");
+      }
+    };
+    assertNull(start("e", number, request()));
+    assertNull(start("e", text, request()));
+    assertEquals("ORD-1", start("e", "ORD-1", request()));
+    assertEquals("ORD-1", start("e", number, request()));
+    assertEquals("ORD-1", start("e", text, request()));
+    assertTrue(warnings.stream().allMatch(w -> w.startsWith("businessKey|failed|")), warnings.toString());
+    assertTrue(warnings.get(0).contains("java.lang.IllegalStateException"), warnings.get(0));
+    assertTrue(warnings.stream().noneMatch(w -> w.contains("secret-value")), warnings.toString());
+  }
+
+  @Test
   @DisplayName("Not adoptable")
   void notAdoptable() {
     assertNull(start("e-1", null, request("k".repeat(5000))));

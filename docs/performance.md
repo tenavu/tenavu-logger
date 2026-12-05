@@ -34,8 +34,9 @@ iterations of 1 s; the error is JMH's 99.9% interval.
 
 Reading it: the context of a trace point at INFO costs about 3 us more than an event with none;
 most of DEBUG is the masking of the 4 KB payload. A level that is not enabled
-costs none of this: `log` returns before building anything (only the start map and the business keys
-are touched, and a start still takes its key).
+costs none of this: `log` returns before building anything. The exception is a trace point that starts
+or ends a flow: the start map and the business keys are touched whatever the level, and a start still
+reads the received key and checks the one it takes.
 
 What it does not measure: the appender (the application's `log4j2.xml`), the evaluation of the
 default expressions by the runtime, and the thread that Mule runs the operation on.
@@ -71,8 +72,9 @@ own work is a few microseconds of the rest.
 | ended executions | 1,000 | the oldest ended one is dropped, silently |
 
 An entry is an event id and a key of at most 128 code points, so both full maps are expected to take a
-few megabytes at most (estimated, not measured). Each event looks its id up, then its ancestors', under
-one lock per application; until the application takes a first key, the look-up returns at once. The
+few megabytes at most (estimated, not measured). Each event that is written, and each start and end of
+a flow, looks its id up, then its ancestors', under one lock per application (the scope also looks up
+when its level is not enabled); until the application takes a first key, the look-up returns at once. The
 data policy runs once on a key, when a start takes it. The cost of the business trail was not
 measured: the figures above are from before it.
 
