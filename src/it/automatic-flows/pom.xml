@@ -193,6 +193,11 @@
       <id>mulesoft-releases</id>
       <url>https://repository.mulesoft.org/releases/</url>
     </repository>
+    <!-- mule-apikit-module needs com.github.everit-org.json-schema, which releases does not have. -->
+    <repository>
+      <id>mulesoft-public</id>
+      <url>https://repository.mulesoft.org/nexus/content/repositories/public/</url>
+    </repository>
   </repositories>
   <pluginRepositories>
     <pluginRepository>

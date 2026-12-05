@@ -13,6 +13,7 @@ package com.tenavu.logger;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.inject.Inject;
 
@@ -122,6 +123,9 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
   /** The HTTP connector's notification of a response, for the status of a targeted request. */
   private static NotificationListener<ExtensionNotification> listener(AutomaticCalls calls) {
     return new ExtensionNotificationListener() {
+      /** Every response of the application passes here: a failure is said once. */
+      private final AtomicBoolean unread = new AtomicBoolean();
+
       @Override
       public void onNotification(ExtensionNotification notification) {
         try {
@@ -131,7 +135,9 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
           }
         } catch (RuntimeException | LinkageError e) {
           // The call's end is then written without a status.
-          Shared.warn("tenavu-logger: a notification could not be read ({})", e.getClass().getName());
+          if (unread.compareAndSet(false, true)) {
+            Shared.warn("tenavu-logger: a notification could not be read ({})", e.getClass().getName());
+          }
         }
       }
     };
