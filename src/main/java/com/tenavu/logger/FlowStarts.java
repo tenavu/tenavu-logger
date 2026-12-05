@@ -201,7 +201,12 @@ final class FlowStarts {
 
   /** Records a call's entry (Summary.entry) in the summary of the event's execution. */
   void call(String eventId, Map<String, Object> entry, Warnings warnings) {
-    record(eventId, summary -> summary.call(entry), warnings);
+    if (idle()) {
+      return;
+    }
+    // A peer name has no length limit of its own: it is read outside the lock.
+    Map<String, Object> ready = Summary.limited(entry);
+    record(eventId, summary -> summary.add(ready), warnings);
   }
 
   /** Whether a stage or a call of this event would be recorded. */

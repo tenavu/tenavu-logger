@@ -108,7 +108,11 @@ final class Summary {
 
   /** Records the entry of a call that finished; past the limit a failed one is the one kept. */
   void call(Map<String, Object> given) {
-    Map<String, Object> entry = limited(given);
+    add(limited(given));
+  }
+
+  /** Records an entry already within the limits of its strings (limited). */
+  void add(Map<String, Object> entry) {
     if (entry.isEmpty()) {
       return;
     }
@@ -230,7 +234,7 @@ final class Summary {
   }
 
   /** Without the strings over their limit: they are left out, never cut. */
-  private static Map<String, Object> limited(Map<String, Object> fields) {
+  static Map<String, Object> limited(Map<String, Object> fields) {
     Map<String, Object> kept = new LinkedHashMap<>(fields);
     kept.entrySet().removeIf(field -> field.getValue() instanceof String text
         && longer(text, COMPONENT.equals(field.getKey()) || FILE.equals(field.getKey()) ? PATH_LIMIT : TEXT_LIMIT));
