@@ -13,7 +13,9 @@ package com.tenavu.logger;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalLong;
 import java.util.concurrent.TimeUnit;
 
@@ -44,6 +46,22 @@ public class EventBenchmark {
       new LogEvent.Context("orders-api", "1.2.3", "test", "3f6c2a1e-9b7d-4c1a-8e2f-0d5b6a7c8e9f", "post:\\orders", true);
   private static final Instant NOW = Instant.parse("2026-12-03T10:15:30Z");
 
+  private static final String EXECUTION = "3f6c2a1e-9b7d-4c1a-8e2f-0d5b6a7c8e9f";
+  /** The fields of an HTTP call, as client.end has them. */
+  private static final Map<String, Object> CALL = call();
+
+  private static Map<String, Object> call() {
+    Map<String, Object> call = new LinkedHashMap<>();
+    call.put("tenavu.connector", "http");
+    call.put("server.service.name", "payments-api");
+    call.put("http.response.status_code", 201);
+    call.put("tenavu.component.path", "post-orders/processors/1");
+    call.put("code.file.path", "orders.xml");
+    call.put("code.line.number", 31);
+    return call;
+  }
+
+  private final FlowStarts starts = new FlowStarts(System::nanoTime);
   private final ContextReader reader = new ContextReader();
   private final TracePointFields trace = new TracePointFields(reader);
   private final LogEvent events = new LogEvent(Trace.POLICY, WARNINGS);
@@ -128,5 +146,61 @@ public class EventBenchmark {
   public long debugHeadersPayloadJson() {
     EventWriter.write(debug, Severity.DEBUG, event(Severity.DEBUG, "server.start", true), WARNINGS);
     return debug.sink;
+  }
+
+  /** An end with no summary: what the two cases below are compared with. */
+  @Benchmark
+  public long endJson() {
+    return end(null);
+  }
+
+  /** server.end with the summary of 3 stages and 3 calls: built, masked and written. */
+  @Benchmark
+  public long endSummaryJson() {
+    return end(recorded(3));
+  }
+
+  /** server.end with a full summary, 20 stages and 20 calls: about 5 KB, under the size limit. */
+  @Benchmark
+  public long endFullSummaryJson() {
+    return end(recorded(20));
+  }
+
+  /** What an execution pays to hold its summary: a start, 3 stages, 3 calls and the end's take. */
+  @Benchmark
+  public FlowStarts.Ended recordSummary() {
+    starts.start(EXECUTION, WARNINGS);
+    for (int i = 0; i < 3; i++) {
+      starts.stage(EXECUTION, i % 2 == 0 ? "card_authorisation" : "payment_received", WARNINGS);
+      starts.call(EXECUTION, Summary.entry(CALL, 12L, null), WARNINGS);
+    }
+    return starts.take(EXECUTION);
+  }
+
+  /** The same with no summary recorded: the start and the take of a flow's duration alone. */
+  @Benchmark
+  public FlowStarts.Ended recordNothing() {
+    starts.start(EXECUTION, WARNINGS);
+    return starts.take(EXECUTION);
+  }
+
+  private static Summary recorded(int entries) {
+    Summary summary = new Summary();
+    for (int i = 0; i < entries; i++) {
+      summary.stage("stage_" + i);
+      summary.call(Summary.entry(CALL, 12L, null));
+    }
+    return summary;
+  }
+
+  /** As the operation: the summary is made from the record, then masked with the event. */
+  private long end(Summary recorded) {
+    TracePointFields.Derived derived = trace.derive(new TracePointFields.Inputs("server.end", Severity.INFO,
+        null, new TracePointFields.Held(OptionalLong.of(412), "application/json"), null, 201,
+        890L, null, HEADERS, path -> null), WARNINGS);
+    LogEvent.Fields fields = new LogEvent.Fields("Order answered", null, "server.end", null, null, null, null,
+        null, null, derived, recorded == null ? null : Summary.of(recorded, null, path -> null));
+    EventWriter.write(info, Severity.INFO, events.build(CONTEXT, Severity.INFO, fields, NOW), WARNINGS);
+    return info.sink;
   }
 }
