@@ -1,0 +1,9 @@
+# Design
+
+- **Registration:** `registry-bootstrap.properties` registers one object for the listener and one `ProcessorInterceptorFactory`. Alternative: a global `<tenavu-logger:config/>`, documented but one line of XML in every application; rejected by the card. ADR 10 records the choice and the risk.
+- **Flows:** `PipelineMessageNotification` (public `mule-api`): `PROCESS_START` writes the start, the first of `PROCESS_END` or `PROCESS_COMPLETE` with an exception writes the end. A START whose id, walked up by the suffix rule of `FlowStarts`, finds an execution held open (traced or excluded) is a child; a child, or a flow without a source, is not traced. `FlowInterceptor` rejected for its cost (spike: about 12 µs per flow).
+- **Calls:** the interceptor registers `around`, `before` and `after`; `client.end` is written when `around` completes, timed by a local variable, with the error read from the `MessagingException` and any result without one but null treated as failure. Events are built by `OutboundCall`, as the scope's.
+- **Scopes running:** while a `log-request` runs, a bounded set holds the id its inner chain runs under, a child of the flow's, recorded when the interceptor sees the scope's first inner processor; a call is skipped when its id or an ancestor is in the set. An `async` or parallel branch outside the scope keeps its events.
+- **Hand-written end:** the operation records, in a bounded set, the nearest open traced execution found by the same ancestor walk; the listener takes it at the end.
+- **Hand-written start:** at the latest at the first start notification, `ConfigurationComponentLocator` finds the `log` and `log-to-target` of each flow's own processors, and `tracePoint` is read from the component's parameters annotation (internal key, tested on CE 4.9.0 and 4.11.0).
+- **Shared state:** properties, policy, flow starts and business keys move out of `LogOperations` into one class both use.
