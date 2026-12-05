@@ -1,5 +1,5 @@
 7eee3544588bc356151049353c4467315ab30aff5bf2cb0884454ed1def72441  src/main/resources/com/tenavu/logger/packs/uk.yaml
-5e53f6d8356be7611d087b9a42e4916333b076339c62223b5ccb3450fd712346  src/test/resources/contract/schemas/log-event.schema.json
+d4d9a7bbe32e320382dc0b9c29c85abe5597c3ec5a032ef1a17d5bf155f29ba9  src/test/resources/contract/schemas/log-event.schema.json
 6ae9f55a542f7bee85fb5d99a6be7027052bdb87938def9dab3bbbf2695083f2  src/test/resources/contract/schemas/pack.schema.json
 d64625a8aeeb31c6824446d0d4a94c67621a936ea226326f8ead084da11defdf  src/test/resources/contract/schemas/policy.schema.json
 76627d2b894d30af4d697d366e2aa62cd25080cd611f1af8738f6d91a2141113  src/test/resources/contract/schemas/problem.schema.json
@@ -10,5 +10,6 @@ f1d1dd665e8fb62bbd943a9b1226f2e904c4fded43a2de31bd70061ba7f84d2b  src/test/resou
 f22d664bec4a91af20dc667b7196f65c2be59bf4faac4760e5463b739696f4c0  src/test/resources/contract/vectors/masking/strict.json
 92dc6efee3d45c485deff82f4794b4c7085530a92d5fe42fd6725e39288c942c  src/test/resources/contract/vectors/masking/uk-pack.json
 f3f96ef8ca3ce852ac887d4a2ef83e925efa95e6a6f36350119228c5eb0b5b12  src/test/resources/contract/vectors/packs/company.json
+938ca548633a0ee5adc6e79b6b00faed9c1645197a43360535ecb2f696c4fa9b  src/test/resources/contract/vectors/trace-points/call-fields.json
 a2645a2399e7b3ec5ce0f5b224a1c1353e1a862445efd2d5a86030804a9097af  src/test/resources/contract/vectors/trace-points/fields.json
-35db90b6496bf675fefab4b1505db917f4bfc699d0bc8881e9e85dc61e3cf594  src/test/resources/contract/vectors/vectors.schema.json
+31050bdf098a27356eb0dd0a07fd4878151121aec5d971695ceead310b5243ba  src/test/resources/contract/vectors/vectors.schema.json
