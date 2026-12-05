@@ -2,7 +2,8 @@
 
 One Maven module, `com.tenavu:tenavu-logger-connector`, packaged as a Mule extension (Java SDK,
 minimum runtime 4.9, Java 17). It holds the operations, the scope around outbound calls, the
-automatic events, the trace
+automatic events, the execution
+summary, the trace
 point context (what each trace point fills from the Mule event), the JSON line and the data policy
 engine, which has no Mule types.
 
@@ -56,7 +57,8 @@ sequenceDiagram
   participant W as EventWriter
   participant L as logger of the category
   F->>O: log(tracePoint, message, ...) with messageAttributes, error, status, payload
-  O->>S: start or end of the flow (before the level check)
+  O->>S: start or end of the flow, and the stage (before the level check)
+  S-->>O: on an end, the duration and what was recorded
   O->>T: trail(event id, trace point, businessKey, messageAttributes) (before the level check)
   T->>K: take, replace, find or end the business key
   O->>G: operation(trace point, loggerCategory)
@@ -171,6 +173,37 @@ type allows, read once per scope from the runtime's extension model; the result'
 deep, for the failed HTTP response, the first `SQLException` and a SOAP fault. A scope that wraps
 more than one operation of the contract's connectors writes only what is known before the call.
 
+## Execution summary
+
+`FlowStarts` holds, beside each start, a `Summary`: the stages and call entries of the execution,
+under the outermost start of the event id, with the limits of one execution and a bound of 20,000
+entries across them. The values are held as given.
+
+```mermaid
+sequenceDiagram
+  participant O as LogOperations / OutboundCall / AutomaticFlows
+  participant S as FlowStarts
+  participant Sm as Summary
+  participant E as LogEvent
+  participant D as DataPolicy (Masking)
+  O->>S: stage, or call (Summary.entry of the call's fields), also below the level
+  S->>Sm: record, up to the limits
+  O->>S: take, at the end
+  S-->>O: duration, and the record for the first end of the execution
+  O->>Sm: of(record, the end's error, places)
+  Sm-->>O: tenavu.summary before masking
+  O->>E: build
+  E->>D: maskAttributes, tenavu.summary leaf by leaf
+  E->>Sm: drop(step), while the event is over the size
+```
+
+The end releases the record, and so does dropping its start. Nothing about the error is held: it is
+read from the Mule error object when the end is built (`error` of a hand-written end,
+`getEvent().getError()` on an automatic one), its location found as the `error` event finds it. A
+call that finishes reads its fields once, for the summary and for its event; when the event is not
+written they are read as at `INFO`. A failure to record drops that execution's summary rather than
+write part of it.
+
 ## Module map
 
 `src/main/java/com/tenavu/logger/`:
@@ -185,7 +218,8 @@ more than one operation of the contract's connectors writes only what is known b
 | `TracePoints`, `TracePointFields` | the nine trace points; what each fills from the references it is given (the fields, the outcome and its category, DEBUG extras); which business key an event has |
 | `ContextReader` | reads the attributes of other connectors by getter name, the `Method` cached per class |
 | `Triggers` | `tenavu.trigger` and `messaging.system.name` from the XML name of a flow's source |
-| `FlowStarts` | the bounded map of starts by Mule event id, for the duration of a flow |
+| `FlowStarts` | the bounded map of starts by Mule event id, for the duration of a flow, and beside each the record of its summary, with the bound across executions |
+| `Summary` | the record of one execution and its limits; `tenavu.summary` from it and the end's error; the order of the drops for size |
 | `Shared` | what the operations and the automatic events share: the loaded properties and policy, the loggers, the bounded maps |
 | `AutomaticRegistration` | the object of `registry-bootstrap.properties`: reads the switches, registers the listeners, is the interceptor factory |
 | `Automatic`, `AutomaticEvents` | the `tenavu.trace.*` properties; the contract's table of call operations and the kind of a flow's events |
@@ -196,7 +230,7 @@ more than one operation of the contract's connectors writes only what is known b
 | `AttributesRule` | whether the attributes after a call are the call's own, from the operation's declared type in the extension model (ADR 9) |
 | `LogEvent` | builds the event: key checks, one masking pass, schema rules, size; its fields and JSON |
 | `ContentReader` | reads `content` and `payload` by media type; leaves streams as they were |
-| `Settings` | the properties `tenavu.log.headers`, `tenavu.api.layer` and `tenavu.business_key.adopt` |
+| `Settings` | the properties `tenavu.log.headers`, `tenavu.api.layer`, `tenavu.business_key.adopt` and `tenavu.summary.enabled` |
 | `Categories` | the logger of an event, by trace point, connector or `loggerCategory`; each looked up once |
 | `EventWriter` | writes the event's JSON line; never touches the thread context |
 | `Policies` | one loaded policy per application; the names of the hash key |
@@ -222,17 +256,17 @@ more than one operation of the contract's connectors writes only what is known b
 
 | Level | Where | Shows |
 |---|---|---|
-| unit (JUnit) | `src/test/java` | the engine, the contract's vectors (masking, packs, trace points, automatic events), the event, the context reader, the start map, the writer; of the automatic events, what a runtime cannot set up (failures to write, the bounded maps) |
+| unit (JUnit) | `src/test/java` | the engine, the contract's vectors (masking, packs, trace points, automatic events, the summary and its size order), the summary's record and bounds, the event, the context reader, the start map, the writer; of the automatic events, what a runtime cannot set up (failures to write, the bounded maps) |
 | MUnit | `src/test/munit` | the operations in a runtime: media types, streams, targets, the log, the trace points over a real HTTP listener, the scope with HTTP, File, VM, and the fields per connector with SOAP (a listener of the suite), DB on H2, JMS on ActiveMQ `vm://` and SFTP on Apache MINA SSHD; the logger of each event and levels per child; the business trail (the key across the flow's blocks, HTTP and JMS between two flows, the functions). MUnit deploys every suite as one application, whose layer is `process` (a system property in the pom) |
 | integration (failsafe) | `*IT` | the names in the XML schema; every written line against the event schema |
-| applications (invoker) | `src/it` | a company jar, failed deployments (a wrong layer and an expression in `loggerCategory` among them), a keyed hash, an own header list, the bodies at DEBUG, and the automatic events (`automatic-*`): one invocation for each set of properties, since MUnit runs once in a Maven session |
+| applications (invoker) | `src/it` | a company jar, failed deployments (a wrong layer and an expression in `loggerCategory` among them), a keyed hash, an own header list, the bodies at DEBUG, the execution summary (`summary`, on and off; its scenarios with automatic flows are in `automatic-calls`) and the automatic events (`automatic-*`): one invocation for each set of properties, since MUnit runs once in a Maven session |
 | benchmark (profile `bench`) | `src/bench` | JMH per event and MUnit loops of 10,000 flows; not in the build or in CI ([performance](performance.md)) |
 
 ## Sources of truth and limits
 
-- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/86f8444/docs/contract.md)
+- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/7549b7f/docs/contract.md)
   sections 1 and 2 and `openspec/`. The `uk` pack, the schemas and the masking, pack, trace point
-  and call vectors are copied at a pinned commit (`86f8444`); the vectors run in the tests.
+  and call vectors are copied at a pinned commit (`7549b7f`); the vectors run in the tests.
 - One loaded policy is immutable and shared; per-call state lives in `Masking` and `LogEvent`. The
   start map of `FlowStarts` and the key maps of `BusinessKeys` are the shared mutable state: statics
   of the operations class, so one of each for each application (ADR 6), their methods synchronized.

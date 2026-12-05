@@ -4,9 +4,10 @@ Structured logging for Mule 4, part of the tenavu family: a Mule extension (Java
 one event per log record, masked before it is written, as one line of JSON or as a line for people.
 Each trace point of a flow fills its own context from the Mule event, so you write the trace point
 and the message. A business key finds the events of one record across applications
-([business trail](#the-business-trail)). It follows the
-[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/86f8444/docs/contract.md)
-(commit `86f8444`, the pin of the files copied here; see [Build](#build)).
+([business trail](#the-business-trail)), and the end of each execution
+says what it did and where it failed ([execution summary](#execution-summary)). It follows the
+[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/7549b7f/docs/contract.md)
+(commit `7549b7f`, the pin of the files copied here; see [Build](#build)).
 
 **Status: nothing is published.** Build it from source.
 
@@ -89,7 +90,7 @@ A flow writes the trace point and the message; the rest comes from the Mule even
 | `attributes` | top-level fields | a map with dotted keys; `tenavu.*`, `otel.*`, `trace_id`, `span_id`, the fields the operation fills (including the ones of the trace point) and what the event schema rejects are left out, with a warning |
 | `payload` | `tenavu.payload` | Advanced tab, default `#[payload]`. Its size and media type fill the trace point's fields without reading it; its value is read only on `server.*` and `consumer.*` at `TRACE` or `DEBUG` with `tenavu.payload.enabled=true`. An expression |
 | `messageAttributes` | | Advanced tab, default `#[attributes]`: the attributes of the message, read for the fields of `server.start` (an HTTP request) and `consumer.start` (a VM message), and for the [business key received](#business-key) |
-| `error` | | Advanced tab, default `#[error]`: read on `error`, `server.end` and `consumer.end` |
+| `error` | | Advanced tab, default `#[error]`: read on `error`, `server.end` and `consumer.end`, where it is also the error of the [execution summary](#execution-summary) |
 | `status` | `http.response.status_code` | Advanced tab, default `#[vars.httpStatus]`, used on `server.end`: a whole number from 100 to 599, or a string of three digits. Anything else is left out, with a warning. Set the variable in the flow, or give `status` |
 | `target`, `targetValue` | | `log-to-target` only, as in any Mule operation |
 
@@ -111,9 +112,9 @@ it; a field it does not hold is left out, never guessed.
 | Trace point | Written by | Fills |
 |---|---|---|
 | `server.start` | `log` | `http.request.method`, `http.route`, `tenavu.client.id` (the header `client_id`), `http.request.body.size`, `tenavu.media_type` |
-| `server.end` | `log` | `http.response.status_code`, `http.response.body.size`, `tenavu.media_type`, `tenavu.duration_ms` (the flow's), `tenavu.outcome`, `tenavu.outcome_category` when the outcome is not `success` |
+| `server.end` | `log` | `http.response.status_code`, `http.response.body.size`, `tenavu.media_type`, `tenavu.duration_ms` (the flow's), `tenavu.outcome`, `tenavu.outcome_category` when the outcome is not `success`, [`tenavu.summary`](#execution-summary) |
 | `consumer.start` | `log` | `tenavu.trigger`; for a messaging source `messaging.system.name` and `messaging.message.body.size`; `messaging.destination.name` for a VM listener only; `tenavu.media_type` |
-| `consumer.end` | `log` | `tenavu.duration_ms` (the flow's), `tenavu.outcome`, `tenavu.outcome_category` when the outcome is not `success` |
+| `consumer.end` | `log` | `tenavu.duration_ms` (the flow's), `tenavu.outcome`, `tenavu.outcome_category` when the outcome is not `success`, [`tenavu.summary`](#execution-summary) |
 | `client.start` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.media_type`, for `http` `http.request.body.size`, and the [fields per connector](#fields-per-connector) known before the call |
 | `client.end` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.duration_ms`, `error.type` when the call failed, and the [fields per connector](#fields-per-connector); for `http` also `http.response.body.size` |
 | `producer.send` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `messaging.system.name`, `tenavu.duration_ms`, `error.type` when it failed |
@@ -417,6 +418,61 @@ On a `server.end` or `consumer.end` whose `tenavu.outcome` is not `success`,
 than `failure` (`not_found`, `denied`, one of your own); `business` for a `server.end` answered 400 to
 499 other than 401, 403, 407, 408 and 429; else `technical`.
 
+## Execution summary
+
+`server.end` and `consumer.end`, written by hand or automatic, carry `tenavu.summary`: one line that
+says what the execution did and where it failed (contract section 1, "Summary", which owns the shape
+and the rules). It is on by default; `tenavu.summary.enabled=false` turns it off.
+
+```json
+"tenavu.summary": {
+  "stages": ["payment_received", "card_authorisation"],
+  "calls": [
+    {"tenavu.connector": "http", "server.service.name": "payments-api", "http.response.status_code": 201,
+     "tenavu.duration_ms": 12, "tenavu.component.path": "post-orders/processors/1",
+     "code.file.path": "orders.xml", "code.line.number": 31}
+  ],
+  "error": {"error.type": "MULE:EXPRESSION", "tenavu.component.path": "post-orders/processors/3",
+            "code.file.path": "orders.xml", "code.line.number": 48}
+}
+```
+
+| Part | Holds |
+|---|---|
+| `stages` | the `processStage` of the execution's `log`, `log-to-target` and `log-request`, in order; a stage equal to the one before it is there once; the end's own is not added |
+| `calls` | one entry for each call of a `log-request` or of the [automatic calls](#automatic-events), publishes included, in the order they finished: `tenavu.connector`, `server.service.name`, `tenavu.duration_ms`, `error.type`, `tenavu.component.path`, `code.file.path`, `code.line.number`, and `http.response.status_code`, `db.response.status_code` or `rpc.status_code`. What a call does not give is left out |
+| `error` | the error the end is given (the `error` parameter of a hand-written end; the one that left the flow on an automatic end): `error.type`, `tenavu.component.path`, `code.file.path`, `code.line.number`, and `causes` for the errors of a `scatter-gather` and others with child errors |
+
+- **Which end.** The first end with a `tenavu.duration_ms` carries it, also when its level is not
+  enabled, and releases it; an end with no start the connector saw has none, and neither does an
+  execution with nothing to say. As with the duration, write `server.start` or `consumer.start` in
+  the flow that owns the source, or turn automatic flows on. The summary then covers the flow, the
+  flows it calls, parallel branches and error handlers that ran before the end.
+- **Below the level.** Stages and calls are recorded also when their own events are not written:
+  with `tenavu.logger.client` at `WARN` the end still lists the calls that succeeded.
+- **Limits.** At most 20 stages, 20 calls and 5 causes; the rest are counted in `stages_omitted`,
+  `calls_omitted` and `causes_omitted`, and a failed call takes the place of a successful one. A path
+  over 256 characters, or another string over 64, is left out, never cut.
+- **Size.** On an event over 7168 bytes, after the payload, content and stack trace, the stages go,
+  then the successful calls, the other calls, the causes and then the whole summary.
+- **Memory.** At most 20,000 stages and calls are held across executions; past that the eldest
+  execution loses its summary, with one warning. At the bound that is about 8 to 30 MB of heap
+  ([measured](docs/performance.md#execution-summaries-held)).
+- **Data.** The floor and the detectors run on every string of the summary when the end is built
+  (strict mode, `allow`, `fields` and names do not apply); a masked value adds `tenavu.summary` to
+  `tenavu.masked_fields`. Values are held in memory as given until then.
+- A summary that cannot be recorded or built is left out, with a warning; the flow is not changed.
+
+What it does not say:
+
+- **No message.** Never a description, a message or a stack trace of any error: they quote values,
+  URLs and file paths. Write an `error` event for the message.
+- **Handled errors.** On an automatic end, an error that an `on-error-continue` handled did not leave
+  the flow: a failed call still shows its `error.type` in `calls`, but there is no `error`, and a
+  handled error of anything else leaves no trace. An end logged inside the handler has it.
+- **Only the calls the connector sees.** A call outside `log-request`, with automatic calls off or
+  its connector not traced, is not listed.
+
 ## Automatic events
 
 The dependency and one property give the start and end of flows, and the events of outbound calls,
@@ -514,6 +570,7 @@ What is written:
 | `tenavu.service.version` | no | `service.version` |
 | `tenavu.payload.enabled` | no | `true` or `false` (default); any other value fails the deployment |
 | `tenavu.api.layer` | no | `experience`, `process` or `system`; any other value fails the deployment; see [API layer](#api-layer) |
+| `tenavu.summary.enabled` | no | `true` (default, also when empty) or `false`: whether ends carry the [execution summary](#execution-summary); any other value fails the deployment |
 | `tenavu.business_key.adopt` | no | `true` or `false`: whether a received [business key](#business-key) is adopted; default `true`, `false` on the `experience` layer; any other value fails the deployment |
 | `tenavu.log.headers` | no | the headers `DEBUG` adds; default `content-type,accept,user-agent,x-correlation-id`; see [DEBUG headers](#debug-headers) |
 | `tenavu.policy.mode` | no | `default` or `strict`; anything else fails the deployment |
@@ -539,7 +596,8 @@ was loaded, or that none was found.
   values are not bounded: a large one is masked whole on the flow's thread.
 - An event is at most 7168 bytes, measured on its JSON; above that
   `tenavu.payload`, `tenavu.content` and `exception.stacktrace` are dropped, in that order, and
-  `tenavu.truncated` is `true` (contract section 1, "Size"). At `DEBUG` a real stack trace often
+  `tenavu.truncated` is `true` (contract section 1, "Size"); then the parts of
+  [`tenavu.summary`](#execution-summary) go. At `DEBUG` a real stack trace often
   passes the limit by itself, and then the `error` event is written without
   `exception.stacktrace` and with `tenavu.truncated`: this is the rule working, not a lost event. The
   rest of the event (`error.type`, `exception.message`, the location) is still there.
@@ -571,7 +629,7 @@ was loaded, or that none was found.
 
 | Runtime | How |
 |---|---|
-| Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit and the applications of `src/it`; the fields per connector with HTTP 1.11.3, Web Service Consumer 2.1.4, DB 1.16.0 on H2 2.2, JMS 1.10.3 on ActiveMQ 5.19 (`vm://`), File 1.5.5 and SFTP 2.7.3 on Apache MINA SSHD; the business trail: the key across private flows, sub-flows, `scatter-gather`, `choice`, `try`, `foreach`, `parallel-foreach`, `until-successful`, `async`, error handlers and the scope, an HTTP and a JMS hop, no key over VM, and the two DataWeave functions; the logger of each event and a level set for one [category](#categories) |
+| Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit and the applications of `src/it`; the [execution summary](#execution-summary) on hand-written and automatic ends, with HTTP, VM and DB on H2; the fields per connector with HTTP 1.11.3, Web Service Consumer 2.1.4, DB 1.16.0 on H2 2.2, JMS 1.10.3 on ActiveMQ 5.19 (`vm://`), File 1.5.5 and SFTP 2.7.3 on Apache MINA SSHD; the business trail: the key across private flows, sub-flows, `scatter-gather`, `choice`, `try`, `foreach`, `parallel-foreach`, `until-successful`, `async`, error handlers and the scope, an HTTP and a JMS hop, no key over VM, and the two DataWeave functions; the logger of each event and a level set for one [category](#categories) |
 | CloudHub 2.0, Mule 4.9.17 LTS, Java 17 | The two operations, with a throwaway application on 2026-12-03: the event as one line, a company policy from a jar, the hash key as a protected property, and a deployment stopped by an invalid policy. The scope on 2026-12-04, with the [payments example](https://github.com/tenavu/tenavu-examples) and the trace point names of that day (`BEFORE_REQUEST` and `AFTER_REQUEST` are today's `client.start` and `client.end`): 21 events of its requests, all valid against the contract's event schema |
 
 Automatic events: verified on Mule CE 4.9.0 only, by this build (HTTP 1.11.3, VM 2.0.1, DB 1.16.0,
@@ -580,6 +638,10 @@ JMS 1.10.3, File 1.5.5 and APIkit 1.13.7). Not verified: their registration and 
 the registration there, not this code); the calls of WSC, SFTP and Anypoint MQ (their operations are
 in the table and its vectors, but no application ran them traced); the status of a targeted request
 with another HTTP connector version; API Manager autodiscovery.
+
+Not verified: the execution summary on any other runtime (a spike read the error of a failed flow's
+notification on 4.11.0 too, not this code) or CloudHub, from sources other than HTTP, and around
+`parallel-foreach`, `until-successful` and APIkit.
 
 Not verified: the business trail on any runtime but Mule CE 4.9.0 in this build (on 4.11.0 only the
 function call form ran, in the SW-327 spike) and on CloudHub; the key through an APIkit router; the
@@ -693,8 +755,8 @@ CI runs `mvn clean verify`, the contract copies check below, `openspec validate`
 every pull request. CI accepts only a pinned commit that is on `tenavu-contract`'s `main`. It holds no credential.
 
 The files copied from `tenavu-contract` (the `uk` pack, the schemas, and the masking, pack, trace
-point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `86f8444`
-(the merge of [tenavu-contract#19](https://github.com/tenavu/tenavu-contract/pull/19)). To check the
+point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `7549b7f`
+(the merge of [tenavu-contract#20](https://github.com/tenavu/tenavu-contract/pull/20)). To check the
 copies, with a checkout of that repository:
 
 ```bash

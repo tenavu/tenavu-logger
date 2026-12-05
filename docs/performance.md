@@ -116,6 +116,49 @@ when its level is not enabled); until the application takes a first key, the loo
 data policy runs once on a key, when a start takes it. The cost of the business trail was not
 measured: the figures above are from before it.
 
+## Execution summary
+
+Measured on 2026-12-05, same machine, forks and iterations as the JMH table above
+(`EventBenchmark`):
+
+| Case | What | us |
+|---|---|---|
+| `endJson` | `server.end` with duration, status and outcome, no summary: built, masked, written to the logger | 4.11 ± 0.03 |
+| `endSummaryJson` | the same with the summary of 3 stages and 3 HTTP calls, made from the record | 9.59 ± 0.12 |
+| `endFullSummaryJson` | the same with 20 stages and 20 calls (about 5 KB, under the size limit) | 39.4 ± 1.4 |
+| `recordNothing` | a start and the end's take, nothing recorded | 0.064 ± 0.001 |
+| `recordSummary` | a start, 3 stages, 3 call entries and the take | 0.217 ± 0.002 |
+
+So the summary of a small execution adds about 5.5 us to its end, mostly the masking of its strings,
+and a full one about 35 us; recording is a few tens of nanoseconds for each entry, one thread, no
+contention.
+
+Not measured: the size drops of an end over 7168 bytes (each step serialises the event again), the
+reading of an error and its location, the lock under concurrent load, the reading of a call's fields
+when its events are below the level (see [fields per connector](#fields-per-connector-sw-335-spike)
+for those reads), and the whole of it inside a running Mule application: no MUnit loop was run
+with the summary on and off.
+
+## Execution summaries held
+
+At most 20,000 stages and calls are held across executions, beside at most 10,000 starts.
+`SummaryMemory` (`src/bench/java`) fills `FlowStarts` to that bound and reads the used heap after
+`System.gc()`, less the same executions with their starts alone (Temurin 17.0.21, default heap
+settings; measured on 2026-12-05). Every string is its own object, so these are upper figures: in
+an application the paths, names and connectors mostly come from the configuration and are shared.
+ASCII only: other text can take twice as much.
+
+| Content | Executions | Heap of the summaries at 20,000 entries |
+|---|---|---|
+| 10 stages and 10 calls each, short names and paths | 1,000 | 8 MB (about 400 bytes an entry) |
+| the same, every string at its limit | 1,000 | 15 MB |
+| 2 calls each, short names and paths | 10,000 | 16 MB (the lists of each execution weigh more) |
+| 2 calls each, every string at its limit | 10,000 | 29 MB |
+
+So the bound is about 8 to 30 MB of heap. It is reached only with that much in progress, or with
+ends that never come. Not measured: the heap of a running application, and the 1,000 ids of ended
+executions kept apart (an id each).
+
 ## Fields per connector (SW-335 spike)
 
 What `log-request` adds to a call to fill the fields per connector, measured on CE 4.9.0 on
@@ -143,6 +186,9 @@ starts for each application), and the JMH run about two minutes.
 ```bash
 # both, after the whole build (Java 17 form of the build)
 (JAVA_HOME=$(mise where java@temurin-17) && export JAVA_HOME && mvn -Pbench verify)
+
+# only the heap of the summaries
+(JAVA_HOME=$(mise where java@temurin-17) && export JAVA_HOME && mvn -Pbench test-compile exec:exec@memory)
 
 # only JMH
 (JAVA_HOME=$(mise where java@temurin-17) && export JAVA_HOME && mvn -Pbench test-compile exec:exec@jmh)
