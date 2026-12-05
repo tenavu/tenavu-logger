@@ -99,4 +99,18 @@ class SettingsTest {
     assertEquals(Set.of("health-flow", "ping-flow"), automatic(Map.of("tenavu.trace.flows.enabled", "true",
         "tenavu.trace.flows.exclude", " health-flow, ,ping-flow")).exclude());
   }
+
+  @Test
+  @DisplayName("Wrong value")
+  void wrongSummarySwitch() {
+    for (String value : List.of("no", "TRUE", "false ", "0")) {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+          () -> of(Map.of("tenavu.summary.enabled", value)), value);
+      assertEquals("tenavu.summary.enabled must be true or false", e.getMessage());
+    }
+    assertTrue(of(Map.of()).summary());
+    assertTrue(of(Map.of("tenavu.summary.enabled", "")).summary());
+    assertTrue(of(Map.of("tenavu.summary.enabled", "true")).summary());
+    assertEquals(false, of(Map.of("tenavu.summary.enabled", "false")).summary());
+  }
 }
