@@ -189,8 +189,13 @@ final class FlowStarts {
 
   /** Records a stage, as given, in the summary of the event's execution. */
   void stage(String eventId, String stage, Warnings warnings) {
-    if (stage != null && !stage.isEmpty()) {
-      record(eventId, summary -> summary.stage(stage), warnings);
+    if (idle()) {
+      return;
+    }
+    // Made ready outside the lock, which every execution shares.
+    Summary.Stage ready = Summary.Stage.of(stage);
+    if (ready != null) {
+      record(eventId, summary -> summary.add(ready), warnings);
     }
   }
 

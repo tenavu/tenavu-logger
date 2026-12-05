@@ -56,22 +56,37 @@ final class Summary {
   private String last;
   private boolean lastTooLong;
 
+  /** A stage ready to be recorded: itself, or the digest of one too long to be kept. */
+  record Stage(String kept, boolean tooLong) {
+
+    /** Null for no stage. A long one is read whole, so this is done before any lock is taken. */
+    static Stage of(String stage) {
+      if (stage == null || stage.isEmpty()) {
+        return null;
+      }
+      boolean tooLong = longer(stage, TEXT_LIMIT);
+      return new Stage(tooLong ? digest(stage) : stage, tooLong);
+    }
+  }
+
   /** Records a stage as given. */
   void stage(String stage) {
-    if (stage == null || stage.isEmpty()) {
+    Stage ready = Stage.of(stage);
+    if (ready != null) {
+      add(ready);
+    }
+  }
+
+  void add(Stage stage) {
+    if (stage.tooLong() == lastTooLong && stage.kept().equals(last)) {
       return;
     }
-    boolean tooLong = longer(stage, TEXT_LIMIT);
-    String same = tooLong ? digest(stage) : stage;
-    if (tooLong == lastTooLong && same.equals(last)) {
-      return;
-    }
-    last = same;
-    lastTooLong = tooLong;
-    if (tooLong || stages.size() >= STAGES) {
+    last = stage.kept();
+    lastTooLong = stage.tooLong();
+    if (stage.tooLong() || stages.size() >= STAGES) {
       stagesOmitted++;
     } else {
-      stages.add(stage);
+      stages.add(stage.kept());
     }
   }
 
