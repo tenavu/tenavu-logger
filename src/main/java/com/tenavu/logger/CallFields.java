@@ -373,7 +373,7 @@ final class CallFields {
   }
 
   private static TracePointFields.Derived derived(Map<String, Object> fields) {
-    return new TracePointFields.Derived(fields, null, List.of(), KEYS, RESPONSE_HEADER_PREFIX);
+    return new TracePointFields.Derived(fields, null, List.of(), KEYS, RESPONSE_HEADER_PREFIX, null);
   }
 
   /** An HTTP status from 100 to 599; null for anything else. */

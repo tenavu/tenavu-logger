@@ -31,7 +31,7 @@ final class ContentReader {
   }
 
   /** Why a text source was not read; the message of the warning. */
-  private static final class NotRead extends Exception {
+  static final class NotRead extends Exception {
 
     private static final long serialVersionUID = 1L;
 
@@ -86,7 +86,8 @@ final class ContentReader {
     return redacted(section.name().toLowerCase(Locale.ROOT));
   }
 
-  private static String text(Source source) throws IOException, NotRead {
+  /** The text of a source, a repeatable stream read with a cursor of its own. */
+  static String text(Source source) throws IOException, NotRead {
     Object value = source.value();
     Charset charset = source.charset() == null ? StandardCharsets.UTF_8 : source.charset();
     if (value instanceof CharSequence chars) {

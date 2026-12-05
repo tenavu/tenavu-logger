@@ -3,9 +3,10 @@
 Structured logging for Mule 4, part of the tenavu family: a Mule extension (Java SDK) that writes
 one event per log record, masked before it is written, as one line of JSON or as a line for people.
 Each trace point of a flow fills its own context from the Mule event, so you write the trace point
-and the message. It follows the
-[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/1135f79/docs/contract.md)
-(commit `1135f79`, the pin of the files copied here; see [Build](#build)).
+and the message. A business key finds the events of one record across applications
+([business trail](#the-business-trail)). It follows the
+[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/48b8371/docs/contract.md)
+(commit `48b8371`, the pin of the files copied here; see [Build](#build)).
 
 **Status: nothing is published.** Build it from source.
 
@@ -80,16 +81,19 @@ A flow writes the trace point and the message; the rest comes from the Mule even
 | `tracePoint` | `tenavu.trace_point` | one of the nine [trace points](#trace-points). `log` leaves `client.start`, `client.end` and `producer.send` out, with a warning: the scope writes them. Any other value is left out, with a warning |
 | `processStage` | `tenavu.process.stage` | lowercase snake_case: `CARD_AUTHORISATION` and `Card Authorisation` become `card_authorisation` (contract section 1, "Process stage"); pass ASCII: any other letter becomes `_`, and a value with no ASCII letter or digit left is dropped, with a warning |
 | `outcome` | `tenavu.outcome` | lowercase snake_case. `server.end` and `consumer.end` compute it when you give none (contract section 1, "Outcome"); yours wins |
+| `outcomeCategory` | `tenavu.outcome_category` | `business` or `technical`, only on `server.end` and `consumer.end`; computed when you give none; see [outcome category](#outcome-category). Any other value or trace point is ignored, with a warning |
+| `businessKey` | `tenavu.business.key` | the record the execution is about, only on `server.start` and `consumer.start`; a literal or an expression; see [business key](#business-key) |
 | `content` | `tenavu.content` | read by its media type, see below. An expression |
 | `attributes` | top-level fields | a map with dotted keys; `tenavu.*`, `otel.*`, `trace_id`, `span_id`, the fields the operation fills (including the ones of the trace point) and what the event schema rejects are left out, with a warning |
 | `payload` | `tenavu.payload` | Advanced tab, default `#[payload]`. Its size and media type fill the trace point's fields without reading it; its value is read only on `server.*` and `consumer.*` at `TRACE` or `DEBUG` with `tenavu.payload.enabled=true`. An expression |
-| `messageAttributes` | | Advanced tab, default `#[attributes]`: the attributes of the message, read for the fields of `server.start` (an HTTP request) and `consumer.start` (a VM message) |
+| `messageAttributes` | | Advanced tab, default `#[attributes]`: the attributes of the message, read for the fields of `server.start` (an HTTP request) and `consumer.start` (a VM message), and for the [business key received](#business-key) |
 | `error` | | Advanced tab, default `#[error]`: read on `error`, `server.end` and `consumer.end` |
 | `status` | `http.response.status_code` | Advanced tab, default `#[vars.httpStatus]`, used on `server.end`: a whole number from 100 to 599, or a string of three digits. Anything else is left out, with a warning. Set the variable in the flow, or give `status` |
 | `target`, `targetValue` | | `log-to-target` only, as in any Mule operation |
 
 The event also holds `timestamp`, `service.name` (the application name), `service.version`,
 `deployment.environment.name`, `tenavu.contract.version`, `tenavu.correlation_id`,
+`tenavu.api.layer` and `tenavu.business.key` (see [business trail](#the-business-trail)),
 `tenavu.flow.name` (in a sub-flow, the sub-flow's name), `tenavu.masked_fields` and
 `tenavu.truncated`. It is written to the logger `tenavu.logger` at its level, as the whole log
 message, so the application's `log4j2.xml` decides level and destination. The operations' own
@@ -104,9 +108,9 @@ it; a field it does not hold is left out, never guessed.
 | Trace point | Written by | Fills |
 |---|---|---|
 | `server.start` | `log` | `http.request.method`, `http.route`, `tenavu.client.id` (the header `client_id`), `http.request.body.size`, `tenavu.media_type` |
-| `server.end` | `log` | `http.response.status_code`, `http.response.body.size`, `tenavu.media_type`, `tenavu.duration_ms` (the flow's), `tenavu.outcome` |
+| `server.end` | `log` | `http.response.status_code`, `http.response.body.size`, `tenavu.media_type`, `tenavu.duration_ms` (the flow's), `tenavu.outcome`, `tenavu.outcome_category` when the outcome is not `success` |
 | `consumer.start` | `log` | `tenavu.trigger`; for a messaging source `messaging.system.name` and `messaging.message.body.size`; `messaging.destination.name` for a VM listener only; `tenavu.media_type` |
-| `consumer.end` | `log` | `tenavu.duration_ms` (the flow's), `tenavu.outcome` |
+| `consumer.end` | `log` | `tenavu.duration_ms` (the flow's), `tenavu.outcome`, `tenavu.outcome_category` when the outcome is not `success` |
 | `client.start` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.media_type`, for `http` `http.request.body.size`, and the [fields per connector](#fields-per-connector) known before the call |
 | `client.end` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.duration_ms`, `error.type` when the call failed, and the [fields per connector](#fields-per-connector); for `http` also `http.response.body.size` |
 | `producer.send` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `messaging.system.name`, `tenavu.duration_ms`, `error.type` when it failed |
@@ -146,7 +150,7 @@ are left out; the event stays valid:
     messageAttributes="#[null]" payload="#[null]"/>
 ```
 
-`messageAttributes="#[null]"` leaves out the `http.*` fields, `messaging.destination.name` and the client id (`tenavu.trigger` and `messaging.system.name` come from the flow's source),
+`messageAttributes="#[null]"` leaves out the `http.*` fields, `messaging.destination.name`, the client id and the received business key (`tenavu.trigger` and `messaging.system.name` come from the flow's source),
 `payload="#[null]"` the size and media type, `error="#[null]"` the fields of `error` (and a flow is
 then `success` on `server.end` by its status alone) and `status="#[null]"` the status. Each is
 independent.
@@ -264,7 +268,8 @@ the call's own result or error, never from what the message held before it:
   that is the same object as `payload`, are never read: an operation with a `target` leaves the
   message as it was. When the model cannot be read, only `http`'s attributes are read, as before.
 - Never written, at any level: a statement or its values, a DB exception's message, a fault's
-  reason or detail, JMS user properties, a file's path or name. An `attributes` entry
+  reason or detail, JMS user properties (except the one named for the
+  [business key](#business-key), read at `consumer.start`), a file's path or name. An `attributes` entry
   `db.query.text`, or `file.path`, `file.name` or `file.directory` on an event at `INFO` or above,
   is left out with a warning.
 - A publish writes `producer.send` with its own `messaging.system.name` and none of these fields:
@@ -275,6 +280,96 @@ the call's own result or error, never from what the message held before it:
 - The duration covers everything inside the scope, so keep only the call there.
 - Inside `until-successful`, each attempt writes its own pair of events.
 
+## The business trail
+
+Three fields say which API-led layer wrote an event, which record it is about and who has to act on a
+failure (contract section 1, "API layer", "Business key" and "Outcome category").
+
+### API layer
+
+Set the property `tenavu.api.layer` to `experience`, `process` or `system`: every event of the
+operations and the scope then holds `tenavu.api.layer`. Absent or empty, the field is left out. Any
+other value, compared exactly, fails the deployment.
+
+### Business key
+
+Give the key once, at the start of the flow:
+
+```xml
+<flow name="orders-main">
+    <http:listener config-ref="api" path="/orders"/>
+    <tenavu-logger:log-to-target tracePoint="server.start" message="Order received"
+        businessKey="#[payload.orderId]" target="start"/>
+    <flow-ref name="create-order"/>
+    <tenavu-logger:log tracePoint="server.end" message="Order answered"/>
+</flow>
+```
+
+From there, every event of the same execution holds `tenavu.business.key`: private flows and
+sub-flows, routers and their routes, `foreach`, `async` blocks (also after the end), error handlers
+and the scope. An execution is one Mule event received by one source, inside one application.
+
+**Log the start in the flow that owns the source, once.** A key taken in a flow reached by `flow-ref`
+(an APIkit implementation flow too, expected to behave the same; not verified) is not given to its
+caller. A second `server.start` or `consumer.start` of the same Mule event (in a sub-flow, a `try` or
+the same flow) replaces the key when it has a usable `businessKey`; without one, the key already held
+stays.
+
+- **Value:** a string, a boolean or a whole number (`1042.0` is `1042`), with spaces, tabs and line
+  breaks removed from both ends, of 1 to 128 characters (code points). Anything else is left out,
+  with a warning that does not hold it; a key is never cut.
+- **Data:** the floor and the detectors in effect run on it. A key they would change (a card number,
+  an e-mail address) is not written at all, in clear or masked: the start records
+  `tenavu.business.key` in `tenavu.masked_fields`, and the received key is not used instead. Use the
+  identifier of a record, never personal data; a number of 13 to 19 digits can pass for a card number,
+  so give such an identifier a prefix with a letter.
+- **Received:** without a usable `businessKey`, `server.start` adopts the request header
+  `x-tenavu-business-key` (any case; not when it arrives twice) and `consumer.start` the JMS user
+  property `tenavu_business_key`, unless the execution already holds a key. Your `businessKey` wins.
+  The property `tenavu.business_key.adopt` (`true` or `false`) switches adopting; absent, it is on,
+  **except on the `experience` layer**, where the callers are outside the company.
+- **Only at the start:** `businessKey` on another trace point is ignored, with a warning, and an
+  `attributes` entry named `tenavu.business.key` is left out. An id created during the flow cannot
+  become the key.
+
+### Sending the key on
+
+The connector changes no outbound call. Add one line to each call that should carry the key, with the
+value the start's event holds, never a received header read by you (the connector may not have
+adopted it):
+
+```xml
+<http:request method="POST" config-ref="stock" path="/reservations">
+    <http:headers>#[TenavuLogger::businessHeaders(vars.start.'tenavu.business.key')]</http:headers>
+</http:request>
+
+<jms:publish config-ref="broker" destination="orders">
+    <jms:message>
+        <jms:properties>#[TenavuLogger::businessProperties(vars.start.'tenavu.business.key')]</jms:properties>
+    </jms:message>
+</jms:publish>
+```
+
+`TenavuLogger::businessHeaders(value)` gives `{"x-tenavu-business-key": value}` and
+`TenavuLogger::businessProperties(value)` `{"tenavu_business_key": value}`; join them to your own with
+`++`. Both give `{}`, never an error, when there is nothing to send: no value, a value the rule leaves
+out, one with a character outside printable ASCII, or one the floor or a neutral detector matches. A
+function does not see your policy or a pack: do not use as a key a value only a pack protects.
+
+| Connector | Sent with | Adopted at |
+|---|---|---|
+| HTTP | `businessHeaders` in the request headers | `server.start` |
+| JMS | `businessProperties` in the message properties | `consumer.start` |
+| VM | nothing: VM has no message properties | never |
+| AMQP, Anypoint MQ, IBM MQ, Kafka, batch | not verified | not verified |
+
+### Outcome category
+
+On a `server.end` or `consumer.end` whose `tenavu.outcome` is not `success`,
+`tenavu.outcome_category` is the first of: your `outcomeCategory`; `business` for an outcome other
+than `failure` (`not_found`, `denied`, one of your own); `business` for a `server.end` answered 400 to
+499 other than 401, 403, 407, 408 and 429; else `technical`.
+
 ## Properties
 
 | Property | Required | What |
@@ -282,6 +377,8 @@ the call's own result or error, never from what the message held before it:
 | `tenavu.environment.name` | yes | `deployment.environment.name`; absent or empty fails the deployment |
 | `tenavu.service.version` | no | `service.version` |
 | `tenavu.payload.enabled` | no | `true` or `false` (default); any other value fails the deployment |
+| `tenavu.api.layer` | no | `experience`, `process` or `system`; any other value fails the deployment; see [API layer](#api-layer) |
+| `tenavu.business_key.adopt` | no | `true` or `false`: whether a received [business key](#business-key) is adopted; default `true`, `false` on the `experience` layer; any other value fails the deployment |
 | `tenavu.log.headers` | no | the headers `DEBUG` adds; default `content-type,accept,user-agent,x-correlation-id`; see [DEBUG headers](#debug-headers) |
 | `tenavu.policy.mode` | no | `default` or `strict`; anything else fails the deployment |
 | `tenavu.policy.hash_key` | no | the key of `hash`, read as `secure::tenavu.policy.hash_key` and, when that is absent, as the plain property (a platform's protected property); without it, values are redacted |
@@ -310,6 +407,11 @@ was loaded, or that none was found.
   rest of the event (`error.type`, `exception.message`, the location) is still there.
 - A stream that is not repeatable is not read, so that the next processor still can: it becomes
   `[REDACTED]`. Use a repeatable streaming strategy for what you want logged.
+- Business keys are kept in memory, for at most 10,000 executions with no end (past that the least
+  recently used one is dropped, with one warning, and its later events have no key) and, apart from
+  them, the last 1,000 ended ones. An `async` block that logs after more than 1,000 other executions
+  ended finds none. An execution that logs no `server.end` or `consumer.end` stays among the first.
+- The business key does not cross applications by itself: see [sending it on](#sending-the-key-on).
 - The media type decides, so check what a source declares. The File connector 1.5.3 gives a
   `.json` file `text/json`, which is not read: set `outputMimeType="application/json"`.
 - `content` and `payload` take expressions. A literal (`content="note"`) is read by Mule as the
@@ -331,10 +433,13 @@ was loaded, or that none was found.
 
 | Runtime | How |
 |---|---|
-| Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit and the applications of `src/it`; the fields per connector with HTTP 1.11.3, Web Service Consumer 2.1.4, DB 1.16.0 on H2 2.2, JMS 1.10.3 on ActiveMQ 5.16 (`vm://`), File 1.5.5 and SFTP 2.7.3 on Apache MINA SSHD |
+| Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit and the applications of `src/it`; the fields per connector with HTTP 1.11.3, Web Service Consumer 2.1.4, DB 1.16.0 on H2 2.2, JMS 1.10.3 on ActiveMQ 5.19 (`vm://`), File 1.5.5 and SFTP 2.7.3 on Apache MINA SSHD; the business trail: the key across private flows, sub-flows, `scatter-gather`, `choice`, `try`, `foreach`, `parallel-foreach`, `until-successful`, `async`, error handlers and the scope, an HTTP and a JMS hop, no key over VM, and the two DataWeave functions |
 | CloudHub 2.0, Mule 4.9.17 LTS, Java 17 | The two operations, with a throwaway application on 2026-12-03: the event as one line, a company policy from a jar, the hash key as a protected property, and a deployment stopped by an invalid policy. The scope on 2026-12-04, with the [payments example](https://github.com/tenavu/tenavu-examples) and the trace point names of that day (`BEFORE_REQUEST` and `AFTER_REQUEST` are today's `client.start` and `client.end`): 21 events of its requests, all valid against the contract's event schema |
 
-Not verified: the trace points on CloudHub 2.0 (they run on Mule CE 4.9.0 only); the fields per
+Not verified: the business trail on any runtime but Mule CE 4.9.0 in this build (on 4.11.0 only the
+function call form ran, in the SW-327 spike) and on CloudHub; the key through an APIkit router; the
+key over AMQP, Anypoint MQ, IBM MQ, Kafka and batch, whose connectors or modules cannot be run here
+without an enterprise licence or were not measured (SW-341). Also not verified: the trace points on CloudHub 2.0 (they run on Mule CE 4.9.0 only); the fields per
 connector on Mule 4.10 and 4.11, on CloudHub, on EE, with other databases, brokers or JMS 2.x, and
 with DB 1.16.3 or WSC 2.2.4 and later (they do not deploy on CE 4.9.0); the OpenTelemetry
 export of the JSON line (Mule 4.11 and later, which this build does not run; the contract records a
@@ -439,8 +544,8 @@ CI runs `mvn clean verify`, the contract copies check below, `openspec validate`
 every pull request. CI accepts only a pinned commit that is on `tenavu-contract`'s `main`. It holds no credential.
 
 The files copied from `tenavu-contract` (the `uk` pack, the schemas, and the masking, pack, trace
-point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `1135f79`
-(the merge of [tenavu-contract#16](https://github.com/tenavu/tenavu-contract/pull/16)). To check the
+point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `48b8371`
+(the merge of [tenavu-contract#17](https://github.com/tenavu/tenavu-contract/pull/17)). To check the
 copies, with a checkout of that repository:
 
 ```bash

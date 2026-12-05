@@ -5,6 +5,7 @@
  */
 package com.tenavu.logger;
 
+import org.mule.runtime.extension.api.annotation.ExpressionFunctions;
 import org.mule.runtime.extension.api.annotation.Extension;
 import org.mule.runtime.extension.api.annotation.Operations;
 import org.mule.runtime.extension.api.annotation.dsl.xml.Xml;
@@ -17,5 +18,6 @@ import org.mule.sdk.api.meta.JavaVersion;
 @Xml(prefix = "tenavu-logger", namespace = "http://tenavu.com/schema/mule/tenavu-logger")
 @JavaVersionSupport({JavaVersion.JAVA_17})
 @Operations(LogOperations.class)
+@ExpressionFunctions(TraceFunctions.class)
 public class TenavuLoggerExtension {
 }

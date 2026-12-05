@@ -12,11 +12,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,6 +43,9 @@ class TracePointVectorsTest {
           case "message" -> message(vector);
           case "media_type" -> mediaType(vector);
           case "process_stage" -> processStage(vector);
+          case "outcome_category" -> outcomeCategory(vector);
+          case "business_key" -> businessKey(vector);
+          case "business_key_sent" -> businessKeySent(vector);
           default -> throw new AssertionError("unknown rule " + rule);
         }
       } catch (AssertionError e) {
@@ -48,8 +54,9 @@ class TracePointVectorsTest {
       executed.merge(rule, 1, Integer::sum);
     }
     assertEquals(List.of(), failures);
-    // The five rules of the file ran; a rule added to the contract fails here until it is run.
-    assertEquals(List.of("outcome", "query", "message", "media_type", "process_stage"), List.copyOf(executed.keySet()));
+    // Every rule of the file ran; a rule added to the contract fails here until it is run.
+    assertEquals(Set.of("outcome", "query", "message", "media_type", "process_stage", "outcome_category",
+        "business_key", "business_key_sent"), executed.keySet());
     assertTrue(executed.values().stream().allMatch(count -> count > 0));
   }
 
@@ -60,6 +67,55 @@ class TracePointVectorsTest {
     trace.error = input.get("error").asBoolean() ? Errors.of("APP", "FAILED", "synthetic", null, null) : null;
     trace.outcome = input.has("application_outcome") ? input.get("application_outcome").asText() : null;
     assertEquals(vector.get("expected").get("outcome").asText(), trace.run().get("tenavu.outcome").asText());
+  }
+
+  private static void outcomeCategory(JsonNode vector) {
+    JsonNode input = vector.get("input");
+    String point = input.get("trace_point").asText();
+    String outcome = input.get("outcome").asText();
+    Integer status = input.has("status") ? input.get("status").asInt() : null;
+    String given = input.has("application_category") ? input.get("application_category").asText() : null;
+    JsonNode expected = vector.get("expected").get("outcome_category");
+    String category = expected.isNull() ? null : expected.asText();
+    assertEquals(category, TracePointFields.category(point, outcome, status, given));
+    // And as the event carries it, the vector's outcome being the one written.
+    Trace trace = new Trace(point);
+    trace.status = status;
+    trace.error = input.get("error").asBoolean() ? Errors.of("APP", "FAILED", "synthetic", null, null) : null;
+    trace.outcome = outcome;
+    trace.category = given;
+    JsonNode event = trace.run();
+    assertEquals(outcome, event.get("tenavu.outcome").asText());
+    assertEquals(category, event.has("tenavu.outcome_category") ? event.get("tenavu.outcome_category").asText() : null);
+  }
+
+  private static Object value(JsonNode node) {
+    try {
+      return new ObjectMapper().treeToValue(node, Object.class);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private static void businessKey(JsonNode vector) {
+    JsonNode input = vector.get("input").get("business_key");
+    JsonNode expected = vector.get("expected").get("business_key");
+    String key = expected.isNull() ? null : expected.asText();
+    assertEquals(key, BusinessKey.value(value(input)));
+    // As an expression typed as JSON hands it over.
+    Object scalar = BusinessKey.scalar(
+        new ContentReader.Source(input.toString(), "application/json", StandardCharsets.UTF_8));
+    assertEquals(key, BusinessKey.value(scalar));
+  }
+
+  private static void businessKeySent(JsonNode vector) {
+    Object input = value(vector.get("input").get("business_key"));
+    JsonNode expected = vector.get("expected").get("sent");
+    TraceFunctions functions = new TraceFunctions();
+    assertEquals(expected.isNull() ? Map.of() : Map.of("x-tenavu-business-key", expected.asText()),
+        functions.businessHeaders(input));
+    assertEquals(expected.isNull() ? Map.of() : Map.of("tenavu_business_key", expected.asText()),
+        functions.businessProperties(input));
   }
 
   private static void query(JsonNode vector) {

@@ -66,7 +66,6 @@ final class ContextReader {
           } else if (headers.get(key) != null) {
             values.add(String.valueOf(headers.get(key)));
           }
-          break;
         }
       }
     } catch (RuntimeException e) {

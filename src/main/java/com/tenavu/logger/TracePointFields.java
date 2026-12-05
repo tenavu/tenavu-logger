@@ -44,13 +44,32 @@ final class TracePointFields {
   /** What one call gives a trace point; any reference may be null. */
   record Inputs(String tracePoint, Severity severity, Object messageAttributes, Held payload, Object error,
       Object status, Long durationMs, Triggers.Source source, List<String> headers,
-      Function<String, Place> places) {
+      Function<String, Place> places, String outcomeCategory) {
+
+    /** The inputs of a call that gives no outcomeCategory. */
+    Inputs(String tracePoint, Severity severity, Object messageAttributes, Held payload, Object error,
+        Object status, Long durationMs, Triggers.Source source, List<String> headers,
+        Function<String, Place> places) {
+      this(tracePoint, severity, messageAttributes, payload, error, status, durationMs, source, headers, places,
+          null);
+    }
   }
 
-  /** The fields, the outcome to use when the application gives none, and the keys the point owns. */
+  /**
+   * The business key of the execution at one event: null when it has none; {@code masked} when
+   * this start was given or received a key the data policy would change.
+   */
+  record Trail(String businessKey, boolean masked) {
+    static final Trail NONE = new Trail(null, false);
+  }
+
+  /**
+   * The fields, the outcome to use when the application gives none, the keys the point owns and
+   * the outcome category the application gave, when this point takes it.
+   */
   record Derived(Map<String, Object> fields, String outcome, List<String> maskedPaths, Set<String> keys,
-      String prefix) {
-    static final Derived NONE = new Derived(Map.of(), null, List.of(), Set.of(), null);
+      String prefix, String category) {
+    static final Derived NONE = new Derived(Map.of(), null, List.of(), Set.of(), null, null);
 
     boolean reserves(String key) {
       return keys.contains(key) || prefix != null && key.startsWith(prefix);
@@ -62,6 +81,9 @@ final class TracePointFields {
   private static final Pattern MEDIA_TYPE = Pattern.compile("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+");
   private static final String CLIENT_ID_HEADER = "client_id";
   private static final String LENGTH_HEADER = "content-length";
+  private static final Set<String> CATEGORIES = Set.of("business", "technical");
+  /** The statuses from 400 to 499 that say access or load, not that the request was refused. */
+  private static final Set<Integer> TECHNICAL_CLIENT_STATUSES = Set.of(401, 403, 407, 408, 429);
 
   private final ContextReader reader;
 
@@ -71,6 +93,7 @@ final class TracePointFields {
 
   Derived derive(Inputs in, Warnings warnings) {
     String point = in.tracePoint();
+    String category = givenCategory(in.outcomeCategory(), point, warnings);
     if (point == null || !TracePoints.ALL.contains(point) || TracePoints.isCall(point)) {
       return Derived.NONE;
     }
@@ -112,7 +135,119 @@ final class TracePointFields {
     if (TracePoints.isFlow(point) && !TracePoints.CONSUMER_END.equals(point)) {
       put(fields, "tenavu.media_type", mediaType(in.payload().mediaType()));
     }
-    return new Derived(fields, outcome, masked, keys, prefix);
+    return new Derived(fields, outcome, masked, keys, prefix, category);
+  }
+
+  private static String givenCategory(String given, String point, Warnings warnings) {
+    if (given == null || given.isEmpty()) {
+      return null;
+    }
+    if (!TracePoints.endsFlow(point)) {
+      warnings.warn("outcomeCategory", "point",
+          "outcomeCategory is ignored: it is used only on server.end and consumer.end");
+    } else if (!CATEGORIES.contains(given)) {
+      warnings.warn("outcomeCategory", "value", "outcomeCategory is ignored: it is business or technical");
+    } else {
+      return given;
+    }
+    return null;
+  }
+
+  // The business key
+
+  /**
+   * The key of the execution at this event. A start takes the application's key, or else adopts
+   * the one received when {@code adopt} is on and the execution holds none; a usable key replaces
+   * what is held under its own event id, and a start without one removes nothing. An end counts
+   * the key as ended. Run also for a
+   * level that is not enabled: later events need the key. Nothing is thrown: what fails leaves
+   * the key already held, or none.
+   */
+  Trail trail(String eventId, String tracePoint, ContentReader.Source given, Object messageAttributes,
+      boolean adopt, BusinessKeys keys, DataPolicy policy, Warnings warnings) {
+    try {
+      return taken(eventId, tracePoint, given, messageAttributes, adopt, keys, policy, warnings);
+    } catch (RuntimeException | StackOverflowError e) {
+      // The class only: the message can quote the value.
+      warnings.warn("businessKey", "failed",
+          "the business key could not be taken (" + e.getClass().getName() + ")");
+      String held = keys.find(eventId);
+      return held == null ? Trail.NONE : new Trail(held, false);
+    }
+  }
+
+  private Trail taken(String eventId, String tracePoint, ContentReader.Source given, Object messageAttributes,
+      boolean adopt, BusinessKeys keys, DataPolicy policy, Warnings warnings) {
+    if (!TracePoints.startsFlow(tracePoint)) {
+      // Read only to say so: a null typed as JSON arrives as text, and is not a key given.
+      if (BusinessKey.scalar(given) != null) {
+        warnings.warn("businessKey", "point",
+            "businessKey is ignored: it is used only on server.start and consumer.start");
+      }
+      String key = TracePoints.endsFlow(tracePoint) ? keys.end(eventId) : keys.find(eventId);
+      return key == null ? Trail.NONE : new Trail(key, false);
+    }
+    String key = null;
+    Object own = BusinessKey.scalar(given);
+    if (own != null) {
+      key = BusinessKey.value(own);
+      if (key == null) {
+        warnings.warn("businessKey", "value", "businessKey is left out: not a string, boolean or whole number "
+            + "of 1 to " + BusinessKey.MAX_CODE_POINTS + " characters");
+      }
+    }
+    if (key == null && adopt && keys.find(eventId) == null) {
+      key = received(tracePoint, messageAttributes, warnings);
+    }
+    boolean masked = key != null && !BusinessKey.passes(policy, key);
+    // Without a usable key what is held stays: every later event of the execution carries it.
+    if (key != null && !masked) {
+      keys.put(eventId, key, warnings);
+    }
+    // The one just taken, or the one the execution already held.
+    String held = keys.find(eventId);
+    if (masked && held != null) {
+      // The event carries the held key, so masked_fields cannot say that this one was refused.
+      warnings.warn("businessKey", "policy",
+          "businessKey is left out: the data policy would change it; the key already held stays");
+    }
+    return new Trail(held, masked && held == null);
+  }
+
+  /** The key the caller sent: the request header, or the JMS user property; null when none. */
+  private String received(String tracePoint, Object attributes, Warnings warnings) {
+    Object value = null;
+    try {
+      if (TracePoints.SERVER_START.equals(tracePoint)) {
+        if (reader.read(attributes, "getHeaders", BusinessKey.FIELD, warnings) instanceof Map<?, ?> headers) {
+          List<String> values = ContextReader.header(headers, BusinessKey.HEADER);
+          if (values.size() > 1) {
+            warnings.warn(BusinessKey.FIELD, "twice", "the received business key is not adopted: "
+                + "the header arrived more than once");
+            return null;
+          }
+          value = values.isEmpty() ? null : values.get(0);
+        }
+      } else {
+        Object properties = reader.read(attributes, "getProperties", BusinessKey.FIELD, warnings);
+        if (reader.read(properties, "getUserProperties", BusinessKey.FIELD, warnings) instanceof Map<?, ?> user) {
+          value = user.get(BusinessKey.PROPERTY);
+        }
+      }
+    } catch (RuntimeException | LinkageError e) {
+      warnings.warn(BusinessKey.FIELD, "context", "the received business key could not be read ("
+          + e.getClass().getName() + ")");
+      return null;
+    }
+    if (value == null) {
+      return null;
+    }
+    String key = BusinessKey.value(value);
+    if (key == null) {
+      warnings.warn(BusinessKey.FIELD, "received", "the received business key is not adopted: "
+          + "not a value of 1 to " + BusinessKey.MAX_CODE_POINTS + " characters");
+    }
+    return key;
   }
 
   // server.start
@@ -251,6 +386,25 @@ final class TracePointFields {
       return status == 404 ? "not_found" : status >= 400 ? "failure" : "success";
     }
     return error ? "failure" : "success";
+  }
+
+  /**
+   * Contract section 1, "Outcome category", for the outcome the event carries; null for a
+   * success. {@code status} is null when the event has no usable one.
+   */
+  static String category(String tracePoint, String outcome, Integer status, String given) {
+    if ("success".equals(outcome)) {
+      return null;
+    }
+    if (given != null && CATEGORIES.contains(given)) {
+      return given;
+    }
+    if (!"failure".equals(outcome)) {
+      return "business";
+    }
+    boolean rejected = TracePoints.SERVER_END.equals(tracePoint) && status != null && status >= 400
+        && status <= 499 && !TECHNICAL_CLIENT_STATUSES.contains(status);
+    return rejected ? "business" : "technical";
   }
 
   /** The status when it is a whole number from 100 to 599, or a string of three digits in that range. */

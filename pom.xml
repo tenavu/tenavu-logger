@@ -332,6 +332,8 @@
             <tenavu.test.output>${project.build.directory}</tenavu.test.output>
             <tenavu.environment.name>test</tenavu.environment.name>
             <tenavu.service.version>9.8.7</tenavu.service.version>
+            <!-- Every suite is one application: its events carry the layer (business-trail-suite). -->
+            <tenavu.api.layer>process</tenavu.api.layer>
             <tenavu.payload.enabled>true</tenavu.payload.enabled>
             <tenavu.test.sftp.root>${project.build.directory}/sftp-root</tenavu.test.sftp.root>
           </systemPropertyVariables>

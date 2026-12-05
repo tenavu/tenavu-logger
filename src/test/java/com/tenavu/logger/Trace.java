@@ -38,6 +38,7 @@ final class Trace {
   List<String> headers = DEFAULT_HEADERS;
   Function<String, TracePointFields.Place> places = path -> null;
   String outcome;
+  String category;
   Map<String, Object> attributes;
   ContentReader.Source payloadValue;
   boolean payloadEnabled;
@@ -63,7 +64,7 @@ final class Trace {
     Warnings sink = (field, rule, message) -> warnings.add(field + "|" + rule + "|" + message);
     TracePointFields.Derived derived = new TracePointFields(reader).derive(
         new TracePointFields.Inputs(tracePoint, severity, messageAttributes, payload, error, status, duration,
-            source, headers, places), sink);
+            source, headers, places, category), sink);
     LogEvent.Context context = new LogEvent.Context("orders-api", "1.2.3", "test", "correlation-1",
         "orders-flow", payloadEnabled);
     LogEvent.Fields fields = new LogEvent.Fields("synthetic message", null, tracePoint, null, outcome, null,

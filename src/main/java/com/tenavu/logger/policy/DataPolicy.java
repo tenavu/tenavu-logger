@@ -44,6 +44,15 @@ public final class DataPolicy {
     return new DataPolicy(new PolicyLoader(classpath, properties).load());
   }
 
+  /**
+   * The floor and the neutral detectors with no layer of an application: no policy file, pack or
+   * property is read.
+   */
+  public static DataPolicy core() {
+    return load(new ClassLoader(null) {
+    }, name -> Optional.empty());
+  }
+
   /** Whether the contract's floor names this field (section 2, "Floor"), compared normalised. */
   public static boolean isFloorName(String name) {
     return Names.isFloor(name);

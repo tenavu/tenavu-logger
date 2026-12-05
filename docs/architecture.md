@@ -46,6 +46,7 @@ sequenceDiagram
   participant F as Flow
   participant O as LogOperations
   participant S as FlowStarts
+  participant K as BusinessKeys
   participant T as TracePointFields
   participant E as LogEvent
   participant C as ContentReader
@@ -54,6 +55,8 @@ sequenceDiagram
   participant L as logger tenavu.logger
   F->>O: log(tracePoint, message, ...) with messageAttributes, error, status, payload
   O->>S: start or end of the flow (before the level check)
+  O->>T: trail(event id, trace point, businessKey, messageAttributes) (before the level check)
+  T->>K: take, replace, find or end the business key
   O->>O: level enabled? (log stops here if not)
   O->>T: derive(trace point, references, level)
   T-->>O: the fields of the trace point
@@ -68,6 +71,15 @@ sequenceDiagram
 
 The parameters `messageAttributes`, `error`, `status` and `payload` arrive as references taken from the
 Mule event by default expressions ([ADR 6](adr/0006-context-from-default-parameters.md)).
+The business key is the one field that outlives its event: `server.start` and `consumer.start` take
+the application's, or adopt the received one (`getHeaders` over HTTP, `getUserProperties` over JMS,
+read by name through `ContextReader`), check it against the data policy and hold it under the Mule
+event id. Every later event looks it up by that id and then by its ancestors', the same way an end
+finds the start of its flow; the scope looks it up once, before the call. A key the policy would
+change is never held. The DataWeave functions `TenavuLogger::businessHeaders` and
+`businessProperties` (`TraceFunctions`) check what an application sends with the core policy only
+(floor and neutral detectors): they have no application to ask.
+
 `TracePointFields` reads only what its trace point needs, and the DEBUG extras (headers, query,
 stack trace, payload) only for an event written at DEBUG or TRACE. `LogEvent` builds, masks and
 limits the event once, the process stage normalised after masking; `EventWriter` then writes its
@@ -118,8 +130,11 @@ more than one operation of the contract's connectors writes only what is known b
 | File | What it does |
 |---|---|
 | `TenavuLoggerExtension` | the public names |
+| `TraceFunctions` | the two DataWeave functions that give the business key of a call |
+| `BusinessKey` | the key's value rule, how an expression's value is read, the data policy check and what may be sent |
+| `BusinessKeys` | the two bounded maps of keys by Mule event id: executions in progress and the last ended ones |
 | `LogOperations` | `log`, `log-to-target` and the `log-request` scope, initialisation, once-only warnings; the parameters with default expressions |
-| `TracePoints`, `TracePointFields` | the nine trace points; what each fills from the references it is given (the fields, the outcome, DEBUG extras) |
+| `TracePoints`, `TracePointFields` | the nine trace points; what each fills from the references it is given (the fields, the outcome and its category, DEBUG extras); which business key an event has |
 | `ContextReader` | reads the attributes of other connectors by getter name, the `Method` cached per class |
 | `Triggers` | `tenavu.trigger` and `messaging.system.name` from the XML name of a flow's source |
 | `FlowStarts` | the bounded map of starts by Mule event id, for the duration of a flow |
@@ -128,7 +143,7 @@ more than one operation of the contract's connectors writes only what is known b
 | `AttributesRule` | whether the attributes after a call are the call's own, from the operation's declared type in the extension model (ADR 9) |
 | `LogEvent` | builds the event: key checks, one masking pass, schema rules, size; its fields and JSON |
 | `ContentReader` | reads `content` and `payload` by media type; leaves streams as they were |
-| `Settings` | the property `tenavu.log.headers` |
+| `Settings` | the properties `tenavu.log.headers`, `tenavu.api.layer` and `tenavu.business_key.adopt` |
 | `EventWriter` | writes the event's JSON line; never touches the thread context |
 | `Policies` | one loaded policy per application; the names of the hash key |
 | `Severity`, `Warnings` | levels; where warnings go |
@@ -153,19 +168,22 @@ more than one operation of the contract's connectors writes only what is known b
 | Level | Where | Shows |
 |---|---|---|
 | unit (JUnit) | `src/test/java` | the engine, the contract's vectors (masking, packs, trace points), the event, the context reader, the start map, the writer |
-| MUnit | `src/test/munit` | the operations in a runtime: media types, streams, targets, the log, the trace points over a real HTTP listener, the scope with HTTP, File, VM, and the fields per connector with SOAP (a listener of the suite), DB on H2, JMS on ActiveMQ `vm://` and SFTP on Apache MINA SSHD |
+| MUnit | `src/test/munit` | the operations in a runtime: media types, streams, targets, the log, the trace points over a real HTTP listener, the scope with HTTP, File, VM, and the fields per connector with SOAP (a listener of the suite), DB on H2, JMS on ActiveMQ `vm://` and SFTP on Apache MINA SSHD; the business trail (the key across the flow's blocks, HTTP and JMS between two flows, the functions). MUnit deploys every suite as one application, whose layer is `process` (a system property in the pom) |
 | integration (failsafe) | `*IT` | the names in the XML schema; every written line against the event schema |
-| applications (invoker) | `src/it` | a company jar, failed deployments, a keyed hash, an own header list, the bodies at DEBUG |
+| applications (invoker) | `src/it` | a company jar, failed deployments (a wrong layer among them), a keyed hash, an own header list, the bodies at DEBUG |
 | benchmark (profile `bench`) | `src/bench` | JMH per event and MUnit loops of 10,000 flows; not in the build or in CI ([performance](performance.md)) |
 
 ## Sources of truth and limits
 
-- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/1135f79/docs/contract.md)
+- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/48b8371/docs/contract.md)
   sections 1 and 2 and `openspec/`. The `uk` pack, the schemas and the masking, pack, trace point
-  and call vectors are copied at a pinned commit (`1135f79`); the vectors run in the tests.
+  and call vectors are copied at a pinned commit (`48b8371`); the vectors run in the tests.
 - One loaded policy is immutable and shared; per-call state lives in `Masking` and `LogEvent`. The
-  start map of `FlowStarts` is the one shared mutable state: a static of the operations class, so
-  one for each application (ADR 6).
+  start map of `FlowStarts` and the key maps of `BusinessKeys` are the shared mutable state: statics
+  of the operations class, so one of each for each application (ADR 6), their methods synchronized.
+  The keys have a map of their own so that the end of a flow does not forget them, and a second one
+  for ended executions so that those never push out one in progress
+  ([limits](performance.md#business-keys-held)).
 - At DEBUG a real stack trace often passes the 7168-byte limit of an event and is dropped, with
   `tenavu.truncated`, after `tenavu.payload` and `tenavu.content` (contract section 1, "Size"; the
   [README](../README.md#limits) says so for users). The size is measured on the JSON line.
