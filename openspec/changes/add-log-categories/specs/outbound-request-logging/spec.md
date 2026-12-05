@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Parameters of the scope
-The scope SHALL accept `level`, `message`, `eventName`, `processStage`, `peer`, `payload` (default `#[payload]`), `messageAttributes` (default `#[attributes]`) and `attributes` and `loggerCategory`, evaluated once before the inner processors. `peer` SHALL become `server.service.name`; `messageAttributes` SHALL serve only requirement "Attributes of the call". Without `message` the bodies SHALL be `Request started`, `Request finished`, `Request failed`, or `Message sent` and `Message not sent` for a publish.
+The scope SHALL accept `level`, `message`, `eventName`, `processStage`, `peer`, `payload` (default `#[payload]`), `messageAttributes` (default `#[attributes]`), `attributes` and `loggerCategory`, read once before inner processors. `peer` SHALL become `server.service.name`; `messageAttributes` SHALL serve only requirement "Attributes of the call". Without `message`, bodies SHALL be `Request started`, `Request finished`, `Request failed`, or `Message sent` and `Message not sent` for a publish.
 
 #### Scenario: Default messages
 - **WHEN** no `message` is given, in a call that succeeds and in one that fails

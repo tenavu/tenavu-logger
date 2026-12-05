@@ -41,6 +41,17 @@ reads the received key and checks the one it takes.
 What it does not measure: the appender (the application's `log4j2.xml`), the evaluation of the
 default expressions by the runtime, and the thread that Mule runs the operation on.
 
+**The logger of the category** (measured on 2026-12-05, same machine, forks and iterations; the
+logger is a stand-in, so log4j2's own level check is not in it). Before it knows whether to write,
+each call finds the event's logger and checks its level:
+
+| Case | What | us per call |
+|---|---|---|
+| `loggerOfTheCategory` | the logger of a trace point, from the map | 0.020 ± 0.001 |
+| `loggerOfTheApplication` | the same with a `loggerCategory`, checked against its rule | 0.122 ± 0.026 |
+
+The figures of the table above are from before the categories and were not measured again.
+
 ## In a flow (MUnit loop)
 
 The application `src/bench/loop-json` runs a flow 10,000 times in `foreach` + `flow-ref`, after a
