@@ -221,8 +221,8 @@ configuration the call's location. A scope that wraps only `set-payload` has nei
 | `message` | the `body` of both events; absent or empty: `Request started`, then `Request finished` or `Request failed` (`Message sent` or `Message not sent` for a publish) |
 | `eventName`, `processStage` | as in the operations |
 | `peer` | `server.service.name`: the logical name of what is called, given by you |
-| `payload` | Advanced tab, default `#[payload]`: what the call sends, for `http.request.body.size` and `tenavu.media_type`, and at `DEBUG` its masked value |
-| `messageAttributes` | Advanced tab, default `#[attributes]`: the attributes before the call, to tell whether those after it are the call's own (an operation with a `target` leaves them as they were); `#[null]` turns off the reading of a `jms:consume` |
+| `payload` | Advanced tab, default `#[payload]`: what the call sends, for `http.request.body.size` and `tenavu.media_type`, and at `DEBUG` its masked value; with another value, a `db` operation with a `target` can no longer tell an earlier call's row count from its own |
+| `messageAttributes` | Advanced tab, default `#[attributes]`: the attributes before the call, to tell whether those after it are the call's own (an operation with a `target` leaves them as they were); `#[null]` turns off the reading of a `jms:consume`, and with any other value than the default an operation with a `target` can no longer tell an earlier call's attributes from its own |
 | `attributes` | as in the operations, but only as an expression (a scope takes no child element); `error.type` and the fields the scope fills are left out too |
 | `target`, `targetValue` | as in any Mule scope: the result goes to the variable, the message stays as before, and variables set inside the scope are lost |
 

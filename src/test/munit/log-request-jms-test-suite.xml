@@ -160,10 +160,9 @@
 
   <munit:test name="jms-call-with-a-target" description="Call with a target: the consume">
     <munit:execution>
-      <flow-ref name="jms-send-an-order" doc:name="An order waits"/>
-      <munit:set-event doc:name="Attributes before the call">
-        <munit:attributes value="#[{source: 'test'}]"/>
-      </munit:set-event>
+      <flow-ref name="jms-send-an-order" doc:name="A first order waits"/>
+      <flow-ref name="jms-send-an-order" doc:name="A second order waits"/>
+      <jms:consume config-ref="jms-broker" destination="orders.in" maximumWait="5" maximumWaitUnit="SECONDS" doc:name="An earlier consume, whose attributes stay"/>
       <tenavu-logger:log-request eventName="jms.target" doc:name="Wrap a consume with a target">
         <jms:consume config-ref="jms-broker" destination="orders.in" maximumWait="5" maximumWaitUnit="SECONDS" target="order" doc:name="Take it into a variable"/>
       </tenavu-logger:log-request>
@@ -172,7 +171,8 @@
       <munit-tools:assert-that doc:name="It was consumed" expression="#[vars.order as String]" is="#[MunitTools::equalTo('an order')]"/>
       <set-variable variableName="marker" value="jms.target" doc:name="Marker"/>
       <flow-ref name="find-jms-events" doc:name="Find the events"/>
-      <munit-tools:assert-that doc:name="The same attributes as before: nothing read" expression="#[vars.events[1].'messaging.message.id' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="The earlier consume's attributes: nothing read" expression="#[vars.events[1].'messaging.message.id' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="The earlier consume's attributes are still on the message" expression="#[attributes.headers.messageId startsWith 'ID:']" is="#[MunitTools::equalTo(true)]"/>
     </munit:validation>
   </munit:test>
 

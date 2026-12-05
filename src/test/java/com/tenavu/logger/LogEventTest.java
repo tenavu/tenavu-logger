@@ -286,9 +286,10 @@ class LogEventTest {
     // One rule each, so the runtime's one warning per element and rule names both.
     assertEquals(List.of("attributes|never-statement", "attributes|never-file"), warnings.stream()
         .map(warning -> warning.split("\\|")[0] + "|" + warning.split("\\|")[1]).distinct().toList());
-    assertTrue(warnings.stream().anyMatch(warning -> warning.contains("db.query.text")
-        || warning.contains("statement")), warnings.toString());
-    assertTrue(warnings.stream().anyMatch(warning -> warning.contains("file")), warnings.toString());
+    for (String key : List.of("db.query.text", "file.name", "file.path", "file.directory")) {
+      assertTrue(warnings.stream().anyMatch(warning -> warning.contains("the attribute " + key + " ")),
+          key + ": " + warnings);
+    }
   }
 
   @Test

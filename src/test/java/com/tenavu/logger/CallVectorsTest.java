@@ -99,7 +99,8 @@ class CallVectorsTest {
     // The rule the runtime's model gives the operation; attributes that are not the call's own are
     // those the message held before it, the same object.
     AttributesRule rule = declared(connector, operation);
-    Object before = own ? new Object() : attributes;
+    // A void operation's stale attributes are rejected by its rule alone: another object before it.
+    Object before = own || rule.equals(AttributesRule.NEVER) ? new Object() : attributes;
     boolean publish = tracePoint.equals(TracePoints.PRODUCER_SEND);
     CallFields.Target target = new CallFields.Target(connector, operation, null, publish, rule, false);
     CallFields fields = new CallFields(new ContextReader());

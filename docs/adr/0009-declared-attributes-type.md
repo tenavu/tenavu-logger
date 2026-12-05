@@ -27,16 +27,19 @@ deprecated, as the class loader of [ADR 1](0001-policy-on-the-classpath.md) is.
 - At a scope's first execution `Targets` finds the operation it wraps (`Wrapped`), then reads its
   declared output attributes type once, by the extension's XML prefix and the operation's name (the
   element's or its camel case, `bulk-insert` is `bulkInsert`), at the extension's level or under a
-  configuration. `AttributesRule` turns it into a rule, kept with the target:
+  configuration. `AttributesRule` turns it into a rule, kept with the target. Whatever the rule,
+  attributes that are the same object as `messageAttributes` are not read:
   - `NEVER` for a void type: the attributes after the call are not read;
-  - `CLASS` for a class other than `Object`: read only when their class, a superclass or an interface has that
-    name, compared by name because the class lives in the connector's class loader, the names of a
+  - `CLASS` for a class other than `Object`: read only when they are another object than
+    `messageAttributes` and their class, a superclass or an interface has that name, compared by name because the class lives in the connector's class loader, the names of a
     class kept in a `ClassValue`;
   - `IDENTITY` for `Object` or no class: read only when they are another object than the
     `messageAttributes` parameter (default `#[attributes]`), evaluated before the call; a null
     `messageAttributes` proves nothing, so they are not read;
   - `HTTP_ONLY` when the model cannot be read (no extension manager, a model that throws, an
-    operation it does not list): `http`'s attributes are read, as before this change.
+    operation it does not list): `http`'s attributes are read, as before this change, when they
+    are another object than `messageAttributes`.
+- A DB count is read from the result only when it is another object than the scope's `payload`.
 - Nothing else is read through internal API: the error is read through public types
   (`ErrorMessageAwareException`, `java.sql.SQLException`) and the class named
   `org.mule.soap.api.exception.SoapFaultException`, by getter name.
