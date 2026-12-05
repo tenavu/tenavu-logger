@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The scope around the JMS connector, on an ActiveMQ broker inside the test (vm://, no
+  persistence). Why: jms:consume declares no attributes class, so its attributes are the call's
+  own only when they are another object than before the call, and jms:publish leaves the
+  previous call's attributes on the message. The application calls its own HTTP listener first.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:jms="http://www.mulesoft.org/schema/mule/jms"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/jms http://www.mulesoft.org/schema/mule/jms/current/mule-jms.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="log-request-jms-test-suite.xml"/>
+
+  <http:listener-config name="jms-listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+
+  <http:request-config name="jms-self" doc:name="Request">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <jms:config name="jms-broker" doc:name="ActiveMQ in the test">
+    <jms:active-mq-connection>
+      <jms:factory-configuration brokerUrl="vm://tenavu?broker.persistent=false&amp;broker.useJmx=false"/>
+    </jms:active-mq-connection>
+  </jms:config>
+
+  <munit:after-test name="jms-level-back" doc:name="tenavu.logger back to INFO">
+    <set-variable variableName="levelBack" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "INFO")]' doc:name="INFO"/>
+  </munit:after-test>
+
+  <flow name="jms-stock-service">
+    <http:listener config-ref="jms-listener" path="/stock" doc:name="The called system"/>
+    <set-payload value='#[output application/json --- {"stock": 3}]' doc:name="Its answer"/>
+  </flow>
+
+  <sub-flow name="find-jms-events">
+    <set-variable variableName="events" doc:name="Read the events of this test"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter ((line) -> line contains ("\"otel.event.name\":\"" ++ vars.marker ++ "\"")) map ((line) -> read(line, "application/json"))]'/>
+  </sub-flow>
+
+  <sub-flow name="jms-everything">
+    <set-variable variableName="everything" doc:name="Every event and every line of com.tenavu.logger"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") as String) ++ "\n" ++ (((readUrl("file://" ++ p("tenavu.warnings"), "text/plain") as String) splitBy "\n") filter ((line) -> line contains " com.tenavu.logger: ") joinBy "\n")]'/>
+  </sub-flow>
+
+  <sub-flow name="jms-send-an-order">
+    <jms:publish config-ref="jms-broker" destination="orders.in" doc:name="An order for the queue">
+      <jms:message>
+        <jms:body>#["an order"]</jms:body>
+        <jms:properties>#[{customerEmail: "jane@example.com"}]</jms:properties>
+      </jms:message>
+    </jms:publish>
+  </sub-flow>
+
+  <!-- outbound-request-logging: Fields per connector -->
+
+  <munit:test name="message-consumed" description="Message consumed">
+    <munit:execution>
+      <flow-ref name="jms-send-an-order" doc:name="An order waits"/>
+      <munit:set-event doc:name="Attributes before the call, as a flow's source gives them">
+        <munit:attributes value="#[{source: 'test'}]"/>
+      </munit:set-event>
+      <tenavu-logger:log-request eventName="jms.consumed" doc:name="Wrap the consume">
+        <jms:consume config-ref="jms-broker" destination="orders.in" maximumWait="5" maximumWaitUnit="SECONDS" doc:name="Take it"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="jms.consumed" doc:name="Marker"/>
+      <flow-ref name="find-jms-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The system on both" expression="#[vars.events map ((e) -> e.'messaging.system.name' as String)]" is="#[MunitTools::equalTo(['jms', 'jms'])]"/>
+      <munit-tools:assert-that doc:name="The destination" expression="#[vars.events[1].'messaging.destination.name']" is="#[MunitTools::equalTo('orders.in')]"/>
+      <munit-tools:assert-that doc:name="The message id" expression="#[vars.events[1].'messaging.message.id' startsWith 'ID:']" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Not redelivered" expression="#[vars.events[1].'tenavu.messaging.redelivered']" is="#[MunitTools::equalTo(false)]"/>
+      <munit-tools:assert-that doc:name="Delivered once" expression="#[vars.events[1].'tenavu.messaging.delivery_count']" is="#[MunitTools::equalTo(1)]"/>
+      <munit-tools:assert-that doc:name="Nothing of the message on the start" expression="#[vars.events[0].'messaging.message.id' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <flow name="jms-nothing-to-consume">
+    <try doc:name="Handle">
+      <tenavu-logger:log-request eventName="jms.empty" doc:name="Wrap the consume">
+        <jms:consume config-ref="jms-broker" destination="nothing.here" maximumWait="300" maximumWaitUnit="MILLISECONDS" doc:name="Wait for nothing"/>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue type="JMS:TIMEOUT" logException="false" doc:name="Handle by type">
+          <set-variable variableName="handled" value="#[error.errorType.identifier]" doc:name="Remember"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <munit:test name="nothing-to-consume" description="Nothing to consume">
+    <munit:execution>
+      <flow-ref name="jms-nothing-to-consume" doc:name="Run the consume"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Handled by type" expression="#[vars.handled]" is="#[MunitTools::equalTo('TIMEOUT')]"/>
+      <set-variable variableName="marker" value="jms.empty" doc:name="Marker"/>
+      <flow-ref name="find-jms-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="At ERROR" expression="#[vars.events[1].severity_text]" is="#[MunitTools::equalTo('ERROR')]"/>
+      <munit-tools:assert-that doc:name="The system" expression="#[vars.events[1].'messaging.system.name']" is="#[MunitTools::equalTo('jms')]"/>
+      <munit-tools:assert-that doc:name="No destination" expression="#[vars.events[1].'messaging.destination.name' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Attributes of the call -->
+
+  <munit:test name="publish-after-a-call" description="Publish after a call">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="jms-stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="jms-self" method="GET" path="/stock" doc:name="An earlier HTTP call"/>
+      <tenavu-logger:log-request eventName="jms.publish.after" doc:name="Wrap the publish">
+        <jms:publish config-ref="jms-broker" destination="published.after" doc:name="Publish">
+          <jms:message><jms:body>#["a message"]</jms:body></jms:message>
+        </jms:publish>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="jms.publish.after" doc:name="Marker"/>
+      <flow-ref name="find-jms-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="One producer.send" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['producer.send'])]"/>
+      <munit-tools:assert-that doc:name="No HTTP field, no destination" expression="#[keysOf(vars.events[0]) map ($ as String) filter (($ startsWith 'http.') or $ == 'messaging.destination.name')]" is="#[MunitTools::equalTo([])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="consume-after-a-call" description="Consume after a call">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="jms-stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="jms-send-an-order" doc:name="An order waits"/>
+      <http:request config-ref="jms-self" method="GET" path="/stock" doc:name="An earlier HTTP call"/>
+      <tenavu-logger:log-request eventName="jms.consume.after" doc:name="Wrap the consume">
+        <jms:consume config-ref="jms-broker" destination="orders.in" maximumWait="5" maximumWaitUnit="SECONDS" doc:name="Take it"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="jms.consume.after" doc:name="Marker"/>
+      <flow-ref name="find-jms-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The consumed message's id" expression="#[vars.events[1].'messaging.message.id' startsWith 'ID:']" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="No HTTP field" expression="#[keysOf(vars.events[1]) map ($ as String) filter ($ startsWith 'http.')]" is="#[MunitTools::equalTo([])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Parameters of the scope -->
+
+  <munit:test name="no-attributes-before-the-call" description="No attributes before the call">
+    <munit:execution>
+      <flow-ref name="jms-send-an-order" doc:name="An order waits"/>
+      <tenavu-logger:log-request eventName="jms.noattributes" messageAttributes="#[null]" doc:name="Wrap the consume">
+        <jms:consume config-ref="jms-broker" destination="orders.in" maximumWait="5" maximumWaitUnit="SECONDS" doc:name="Take it"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="jms.noattributes" doc:name="Marker"/>
+      <flow-ref name="find-jms-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The system" expression="#[vars.events[1].'messaging.system.name']" is="#[MunitTools::equalTo('jms')]"/>
+      <munit-tools:assert-that doc:name="Nothing read from the attributes" expression="#[keysOf(vars.events[1]) map ($ as String) filter (($ startsWith 'tenavu.messaging.') or $ == 'messaging.destination.name' or $ == 'messaging.message.id')]" is="#[MunitTools::equalTo([])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Never in the fields -->
+
+  <munit:test name="user-property" description="Fault reason and user property: the user property">
+    <munit:execution>
+      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "DEBUG")]' doc:name="tenavu.logger at DEBUG"/>
+      <flow-ref name="jms-send-an-order" doc:name="An order waits"/>
+      <tenavu-logger:log-request level="DEBUG" eventName="jms.never" doc:name="Wrap the consume at DEBUG">
+        <jms:consume config-ref="jms-broker" destination="orders.in" maximumWait="5" maximumWaitUnit="SECONDS" doc:name="Take it"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="DEBUG was set" expression="#[vars.debug]" is="#[MunitTools::equalTo('set')]"/>
+      <set-variable variableName="marker" value="jms.never" doc:name="Marker"/>
+      <flow-ref name="find-jms-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Both events at DEBUG" expression="#[vars.events map ((e) -> e.severity_text as String)]" is="#[MunitTools::equalTo(['DEBUG', 'DEBUG'])]"/>
+      <flow-ref name="jms-everything" doc:name="Every line"/>
+      <munit-tools:assert-that doc:name="Neither the property nor its value" expression='#[["customerEmail", "jane@example.com"] filter ((secret) -> vars.everything contains secret)]' is="#[MunitTools::equalTo([])]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

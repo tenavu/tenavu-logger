@@ -94,6 +94,7 @@
       <flow-ref name="find-http-events" doc:name="Find the events"/>
       <munit-tools:assert-that doc:name="Error type" expression="#[vars.events[1].'error.type']" is="#[MunitTools::equalTo('HTTP:NOT_FOUND')]"/>
       <munit-tools:assert-that doc:name="Level" expression="#[vars.events[1].severity_text]" is="#[MunitTools::equalTo('ERROR')]"/>
+      <munit-tools:assert-that doc:name="Failed HTTP call: the status of the failed response" expression="#[vars.events[1].'http.response.status_code']" is="#[MunitTools::equalTo(404)]"/>
     </munit:validation>
   </munit:test>
 
@@ -121,7 +122,7 @@
       <set-variable variableName="marker" value="http.located" doc:name="Marker"/>
       <flow-ref name="find-http-events" doc:name="Find the events"/>
       <munit-tools:assert-that doc:name="Both events hold the file" expression="#[vars.events map ((e) -> e.'code.file.path' as String)]" is="#[MunitTools::equalTo(['log-request-http-test-suite.xml', 'log-request-http-test-suite.xml'])]"/>
-      <munit-tools:assert-that doc:name="The line of the operation" expression="#[vars.events map ((e) -> e.'code.line.number')]" is="#[MunitTools::equalTo([109, 109])]"/>
+      <munit-tools:assert-that doc:name="The line of the operation" expression="#[vars.events map ((e) -> e.'code.line.number')]" is="#[MunitTools::equalTo([110, 110])]"/>
       <munit-tools:assert-that doc:name="The path of the operation" expression="#[vars.events map ((e) -> e.'tenavu.component.path' as String)]" is="#[MunitTools::equalTo(['located-call/processors/0/processors/0', 'located-call/processors/0/processors/0'])]"/>
       <munit-tools:assert-that doc:name="The connector and the peer" expression="#[vars.events map ((e) -> e.'tenavu.connector' ++ ' ' ++ e.'server.service.name')]" is="#[MunitTools::equalTo(['http stock', 'http stock'])]"/>
     </munit:validation>
@@ -246,21 +247,98 @@
     </munit:validation>
   </munit:test>
 
-  <munit:test name="write-after-a-call" description="Write after a call">
+  <!-- outbound-request-logging: Fields per connector -->
+
+  <http:request-config name="nobody" doc:name="A port where nothing listens">
+    <http:request-connection host="127.0.0.1" port="1"/>
+  </http:request-config>
+
+  <flow name="call-nobody">
+    <try doc:name="Handle">
+      <tenavu-logger:log-request eventName="http.refused" doc:name="Wrap the call">
+        <http:request config-ref="nobody" method="GET" path="/x" doc:name="A call nobody answers"/>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue type="HTTP:CONNECTIVITY" logException="false" doc:name="Handle by type">
+          <set-variable variableName="handled" value="#[error.errorType.identifier]" doc:name="Remember"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <munit:test name="refused-http-call" description="Refused HTTP call">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="stock-service"/>
     </munit:enable-flow-sources>
     <munit:execution>
       <http:request config-ref="self" method="GET" path="/stock" doc:name="An earlier HTTP call"/>
-      <tenavu-logger:log-request eventName="http.afterwrite" doc:name="Wrap the write">
-        <file:write config-ref="req-files" path='#[p("tenavu.test.output") ++ "/scope-written.txt"]' doc:name="Write"><file:content>written</file:content></file:write>
+      <flow-ref name="call-nobody" doc:name="Run the refused call"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Handled by type" expression="#[vars.handled]" is="#[MunitTools::equalTo('CONNECTIVITY')]"/>
+      <set-variable variableName="marker" value="http.refused" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="At ERROR" expression="#[vars.events[1].severity_text]" is="#[MunitTools::equalTo('ERROR')]"/>
+      <munit-tools:assert-that doc:name="No status" expression="#[vars.events[1].'http.response.status_code' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Several operations in one scope -->
+
+  <munit:after-test name="http-level-back" doc:name="tenavu.logger back to INFO">
+    <set-variable variableName="levelBack" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "INFO")]' doc:name="INFO"/>
+  </munit:after-test>
+
+  <flow name="run-two-http-calls">
+    <try doc:name="Handle">
+      <tenavu-logger:log-request eventName="http.two" doc:name="Wrap two calls">
+        <http:request config-ref="self" method="GET" path="/stock" doc:name="A call that answers"/>
+        <http:request config-ref="self" method="GET" path="/nothing-here" doc:name="A call that fails"/>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue type="HTTP:NOT_FOUND" logException="false" doc:name="Handle by type">
+          <set-variable variableName="handled" value="#[error.errorType.identifier]" doc:name="Remember"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <munit:test name="two-http-calls" description="Two HTTP calls">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="run-two-http-calls" doc:name="Run the scope"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Handled by type" expression="#[vars.handled]" is="#[MunitTools::equalTo('NOT_FOUND')]"/>
+      <set-variable variableName="marker" value="http.two" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="No status" expression="#[vars.events[1].'http.response.status_code' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <set-variable variableName="warnings" doc:name="The warnings of com.tenavu.logger"
+        value='#[((readUrl("file://" ++ p("tenavu.warnings"), "text/plain") as String) splitBy "\n") filter ((line) -> (line contains " com.tenavu.logger: ") and (line contains "log-request at run-two-http-calls/processors/0"))]'/>
+      <munit-tools:assert-that doc:name="One warning names log-request" expression="#[sizeOf(vars.warnings)]" is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="two-http-answers" description="Two HTTP answers">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="stock-service"/>
+      <munit:enable-flow-source value="fourteen-bytes"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "DEBUG")]' doc:name="tenavu.logger at DEBUG"/>
+      <tenavu-logger:log-request level="DEBUG" eventName="http.two.answers" doc:name="Wrap two calls at DEBUG">
+        <http:request config-ref="self" method="GET" path="/stock" doc:name="A first answer"/>
+        <http:request config-ref="self" method="GET" path="/fourteen" doc:name="A second answer"/>
       </tenavu-logger:log-request>
     </munit:execution>
     <munit:validation>
-      <set-variable variableName="marker" value="http.afterwrite" doc:name="Marker"/>
+      <munit-tools:assert-that doc:name="DEBUG was set" expression="#[vars.debug]" is="#[MunitTools::equalTo('set')]"/>
+      <set-variable variableName="marker" value="http.two.answers" doc:name="Marker"/>
       <flow-ref name="find-http-events" doc:name="Find the events"/>
-      <munit-tools:assert-that expression="#[vars.events map ((e) -> e.'tenavu.connector' as String)]" is="#[MunitTools::equalTo(['file', 'file'])]"/>
-      <munit-tools:assert-that doc:name="No HTTP field" expression="#[sizeOf(vars.events map ((e) -> keysOf(e) map ($ as String) filter ($ startsWith 'http.')) flatMap $)]" is="#[MunitTools::equalTo(0)]"/>
+      <munit-tools:assert-that doc:name="At DEBUG" expression="#[vars.events[1].severity_text]" is="#[MunitTools::equalTo('DEBUG')]"/>
+      <munit-tools:assert-that doc:name="Nothing of either answer" expression="#[keysOf(vars.events[1]) map ($ as String) filter ($ startsWith 'http.response.')]" is="#[MunitTools::equalTo([])]"/>
     </munit:validation>
   </munit:test>
 </mule>

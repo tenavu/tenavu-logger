@@ -17,6 +17,7 @@ import com.tenavu.logger.policy.DataPolicy;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -80,15 +81,24 @@ final class CallFields {
   private static final Set<String> CHANGES = Set.of("insert", "update", "delete");
   private static final String SOAP_FAULT = "org.mule.soap.api.exception.SoapFaultException";
 
-  /** The names of a class and its superclasses, kept per class: the "class" rule compares them. */
+  /** The names of a class, its superclasses and its interfaces, kept per class: the "class" rule compares them. */
   private static final ClassValue<Set<String>> NAMES = new ClassValue<>() {
     @Override
     protected Set<String> computeValue(Class<?> type) {
-      List<String> names = new ArrayList<>();
-      for (Class<?> current = type; current != null; current = current.getSuperclass()) {
-        names.add(current.getName());
-      }
+      Set<String> names = new HashSet<>();
+      add(type, names);
       return Set.copyOf(names);
+    }
+
+    /** file:read declares the interface FileAttributes, which LocalFileAttributes implements. */
+    private void add(Class<?> type, Set<String> names) {
+      for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+        if (names.add(current.getName())) {
+          for (Class<?> implemented : current.getInterfaces()) {
+            add(implemented, names);
+          }
+        }
+      }
     }
   };
 

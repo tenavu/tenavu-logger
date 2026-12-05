@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The scope around the File and SFTP connectors: the local file system, and an Apache MINA SSHD
+  server the suite starts (SftpServer). Why: a read declares FileAttributes, whose size is the
+  call's own, while a write declares none and leaves the previous call's attributes on the
+  message; a file's path and name are never written. The application calls its own HTTP
+  listener first.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:file="http://www.mulesoft.org/schema/mule/file"
+      xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+        http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="log-request-file-test-suite.xml"/>
+
+  <http:listener-config name="file-listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+
+  <http:request-config name="file-self" doc:name="Request">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <file:config name="file-local" doc:name="The SFTP server's folder, read locally">
+    <file:connection workingDir="${tenavu.test.sftp.root}"/>
+  </file:config>
+
+  <sftp:config name="file-sftp" doc:name="The SFTP server">
+    <sftp:connection host="127.0.0.1" port="${tenavu.test.sftp.port}" username="tenavu" password="tenavu" workingDir="/"/>
+  </sftp:config>
+
+  <munit:before-suite name="file-sftp-server" doc:name="Start the SFTP server and write a 12-byte file">
+    <set-variable variableName="port" doc:name="Start"
+      value='#[java!com::tenavu::logger::SftpServer::start(p("tenavu.test.sftp.port"), p("tenavu.test.sftp.root"), "tenavu", "tenavu")]'/>
+    <file:write config-ref="file-local" path="customer-jane.txt" doc:name="Twelve bytes"><file:content>twelve bytes</file:content></file:write>
+  </munit:before-suite>
+
+  <munit:after-test name="file-level-back" doc:name="tenavu.logger back to INFO">
+    <set-variable variableName="levelBack" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "INFO")]' doc:name="INFO"/>
+  </munit:after-test>
+
+  <flow name="file-stock-service">
+    <http:listener config-ref="file-listener" path="/stock" doc:name="The called system"/>
+    <set-payload value='#[output application/json --- {"stock": 3}]' doc:name="Its answer"/>
+  </flow>
+
+  <sub-flow name="find-file-events">
+    <set-variable variableName="events" doc:name="Read the events of this test"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter ((line) -> line contains ("\"otel.event.name\":\"" ++ vars.marker ++ "\"")) map ((line) -> read(line, "application/json"))]'/>
+  </sub-flow>
+
+  <sub-flow name="file-everything">
+    <set-variable variableName="everything" doc:name="Every event and every line of com.tenavu.logger"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") as String) ++ "\n" ++ (((readUrl("file://" ++ p("tenavu.warnings"), "text/plain") as String) splitBy "\n") filter ((line) -> line contains " com.tenavu.logger: ") joinBy "\n")]'/>
+  </sub-flow>
+
+  <!-- outbound-request-logging: Fields per connector -->
+
+  <munit:test name="file-and-sftp-read" description="File and SFTP read">
+    <munit:execution>
+      <tenavu-logger:log-request eventName="file.read" doc:name="Wrap the local read">
+        <file:read config-ref="file-local" path="customer-jane.txt" doc:name="Read"/>
+      </tenavu-logger:log-request>
+      <tenavu-logger:log-request eventName="file.sftp.read" doc:name="Wrap the SFTP read">
+        <sftp:read config-ref="file-sftp" path="/customer-jane.txt" doc:name="Read"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The SFTP body" expression="#[payload as String]" is="#[MunitTools::equalTo('twelve bytes')]"/>
+      <set-variable variableName="marker" value="file.read" doc:name="Marker"/>
+      <flow-ref name="find-file-events" doc:name="Find the local events"/>
+      <munit-tools:assert-that doc:name="The local size" expression="#[vars.events[1].'file.size']" is="#[MunitTools::equalTo(12)]"/>
+      <set-variable variableName="marker" value="file.sftp.read" doc:name="Marker"/>
+      <flow-ref name="find-file-events" doc:name="Find the SFTP events"/>
+      <munit-tools:assert-that doc:name="The SFTP size" expression="#[vars.events[1].'file.size']" is="#[MunitTools::equalTo(12)]"/>
+      <munit-tools:assert-that doc:name="Nothing of the result on the start" expression="#[vars.events[0].'file.size' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Attributes of the call -->
+
+  <munit:test name="read-after-a-call" description="Read after a call">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="file-stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="file-self" method="GET" path="/stock" doc:name="An earlier HTTP call"/>
+      <tenavu-logger:log-request eventName="file.read.after" doc:name="Wrap the read">
+        <file:read config-ref="file-local" path="customer-jane.txt" doc:name="Read"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="file.read.after" doc:name="Marker"/>
+      <flow-ref name="find-file-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The size" expression="#[vars.events[1].'file.size']" is="#[MunitTools::equalTo(12)]"/>
+      <munit-tools:assert-that doc:name="No HTTP field" expression="#[keysOf(vars.events[1]) map ($ as String) filter ($ startsWith 'http.')]" is="#[MunitTools::equalTo([])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Response fields -->
+
+  <munit:test name="write-after-a-call" description="Write after a call">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="file-stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="file-self" method="GET" path="/stock" doc:name="An earlier HTTP call"/>
+      <tenavu-logger:log-request eventName="file.write.after" doc:name="Wrap the write">
+        <file:write config-ref="file-local" path="written-after.txt" doc:name="Write"><file:content>written</file:content></file:write>
+      </tenavu-logger:log-request>
+      <tenavu-logger:log-request eventName="file.sftp.write.after" doc:name="Wrap the SFTP write">
+        <sftp:write config-ref="file-sftp" path="/sftp-written-after.txt" doc:name="Write"><sftp:content>written</sftp:content></sftp:write>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="file.write.after" doc:name="Marker"/>
+      <flow-ref name="find-file-events" doc:name="Find the local events"/>
+      <munit-tools:assert-that expression="#[vars.events map ((e) -> e.'tenavu.connector' as String)]" is="#[MunitTools::equalTo(['file', 'file'])]"/>
+      <munit-tools:assert-that doc:name="No HTTP field, no size" expression="#[(vars.events map ((e) -> keysOf(e) map ($ as String) filter (($ startsWith 'http.') or $ == 'file.size'))) flatMap $]" is="#[MunitTools::equalTo([])]"/>
+      <set-variable variableName="marker" value="file.sftp.write.after" doc:name="Marker"/>
+      <flow-ref name="find-file-events" doc:name="Find the SFTP events"/>
+      <munit-tools:assert-that doc:name="No HTTP field, no size over SFTP" expression="#[(vars.events map ((e) -> keysOf(e) map ($ as String) filter (($ startsWith 'http.') or $ == 'file.size'))) flatMap $]" is="#[MunitTools::equalTo([])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Never in the fields -->
+
+  <munit:test name="file-name" description="File name">
+    <munit:execution>
+      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "DEBUG")]' doc:name="tenavu.logger at DEBUG"/>
+      <tenavu-logger:log-request level="DEBUG" eventName="file.never" doc:name="Wrap the read at DEBUG">
+        <file:read config-ref="file-local" path="customer-jane.txt" doc:name="Read"/>
+      </tenavu-logger:log-request>
+      <tenavu-logger:log-request level="DEBUG" eventName="file.sftp.never" doc:name="Wrap the SFTP read at DEBUG">
+        <sftp:read config-ref="file-sftp" path="/customer-jane.txt" doc:name="Read"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="DEBUG was set" expression="#[vars.debug]" is="#[MunitTools::equalTo('set')]"/>
+      <set-variable variableName="marker" value="file.never" doc:name="Marker"/>
+      <flow-ref name="find-file-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Both events at DEBUG" expression="#[vars.events map ((e) -> e.severity_text as String)]" is="#[MunitTools::equalTo(['DEBUG', 'DEBUG'])]"/>
+      <flow-ref name="file-everything" doc:name="Every line"/>
+      <munit-tools:assert-that doc:name="Not the file's name" expression="#[vars.everything contains 'customer-jane']" is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

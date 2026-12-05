@@ -25,7 +25,7 @@ record AttributesRule(Kind kind, String className) {
   enum Kind {
     /** The operation declares no attributes: whatever the message holds is an earlier call's. */
     NEVER,
-    /** The attributes are the call's own when their class, or a superclass, has the declared name. */
+    /** The attributes are the call's own when their class, a superclass or an interface has the declared name. */
     CLASS,
     /** No class is declared: the attributes are the call's own when they are another object than before. */
     IDENTITY,

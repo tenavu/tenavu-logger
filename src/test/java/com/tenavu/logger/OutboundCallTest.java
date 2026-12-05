@@ -495,6 +495,14 @@ class OutboundCallTest {
   }
 
   @Test
+  @DisplayName("Declared class is an interface")
+  void declaredClassIsAnInterface() {
+    JsonNode event = end(target("file", "read", declared(Attributes.FileAttributes.class), false), null,
+        returning(Fakes.result("x", new Attributes.LocalFile(12, "/in/customer-jane.txt"))));
+    assertEquals(12, event.get("file.size").asInt());
+  }
+
+  @Test
   @DisplayName("Write after a call: a void operation reads nothing")
   void writeAfterACall() {
     JsonNode event = end(target("file", "write", AttributesRule.NEVER, false), null,

@@ -4,8 +4,8 @@ Structured logging for Mule 4, part of the tenavu family: a Mule extension (Java
 one event per log record, masked before it is written, as one line of JSON or as a line for people.
 Each trace point of a flow fills its own context from the Mule event, so you write the trace point
 and the message. It follows the
-[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/1a4ea41/docs/contract.md)
-(commit `1a4ea41`, the pin of the files copied here; see [Build](#build)).
+[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/1135f79/docs/contract.md)
+(commit `1135f79`, the pin of the files copied here; see [Build](#build)).
 
 **Status: nothing is published.** Build it from source.
 
@@ -107,11 +107,11 @@ it; a field it does not hold is left out, never guessed.
 | `server.end` | `log` | `http.response.status_code`, `http.response.body.size`, `tenavu.media_type`, `tenavu.duration_ms` (the flow's), `tenavu.outcome` |
 | `consumer.start` | `log` | `tenavu.trigger`; for a messaging source `messaging.system.name` and `messaging.message.body.size`; `messaging.destination.name` for a VM listener only; `tenavu.media_type` |
 | `consumer.end` | `log` | `tenavu.duration_ms` (the flow's), `tenavu.outcome` |
-| `client.start` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.media_type`, and for `http` `http.request.body.size` |
-| `client.end` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.duration_ms`, `error.type` when the call failed; for `http` `http.response.status_code` and `http.response.body.size` |
+| `client.start` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.media_type`, for `http` `http.request.body.size`, and the [fields per connector](#fields-per-connector) known before the call |
+| `client.end` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.duration_ms`, `error.type` when the call failed, and the [fields per connector](#fields-per-connector); for `http` also `http.response.body.size` |
 | `producer.send` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `messaging.system.name`, `tenavu.duration_ms`, `error.type` when it failed |
 | `internal` | `log` | nothing |
-| `error` | `log` | `error.type`, `exception.message` (masked, cut at 500 characters), and the failing processor's location |
+| `error` | `log` | `error.type`, `exception.message` (masked, cut at 500 characters; never for a `DB` error or `WSC:SOAP_FAULT`, whose description repeats a row, a statement or the fault's reason), and the failing processor's location |
 
 The location of a call or of a failing processor is `code.file.path` (the Mule configuration file),
 `code.line.number` and `tenavu.component.path` (the path in the flow). It is found in the
@@ -120,7 +120,8 @@ configuration, once per processor and failing component, and left out when the r
 An event written at `DEBUG` or `TRACE` also carries, by trace point: on `server.start` the request
 headers listed in `tenavu.log.headers` (as `http.request.header.<name>`) and `url.query`, with the
 value of every parameter that has a floor name replaced by `REDACTED`; on `client.end` of `http` the
-response headers so listed; on `error` `exception.stacktrace`; and, on `server.*`, `consumer.*` and
+response headers so listed; on `error` `exception.stacktrace` (not for a `DB` error or
+`WSC:SOAP_FAULT`, whose stack trace prints the same messages); and, on `server.*`, `consumer.*` and
 `client.*` with `tenavu.payload.enabled=true`, `tenavu.payload`. The level is the event's own:
 an `error` written at `ERROR` has no stack trace, whatever the logger's level is, and an event at
 `INFO` never reads any of these (contract section 1, "DEBUG"; section 2, the floor).
@@ -221,17 +222,54 @@ configuration the call's location. A scope that wraps only `set-payload` has nei
 | `eventName`, `processStage` | as in the operations |
 | `peer` | `server.service.name`: the logical name of what is called, given by you |
 | `payload` | Advanced tab, default `#[payload]`: what the call sends, for `http.request.body.size` and `tenavu.media_type`, and at `DEBUG` its masked value |
+| `messageAttributes` | Advanced tab, default `#[attributes]`: the attributes before the call, to tell whether those after a `jms:consume` are the call's own; `#[null]` turns that reading off |
 | `attributes` | as in the operations, but only as an expression (a scope takes no child element); `error.type` and the fields the scope fills are left out too |
 | `target`, `targetValue` | as in any Mule scope: the result goes to the variable, the message stays as before, and variables set inside the scope are lost |
 
 - The parameters are read once, before the call, and both events hold the same values.
-- Only for `http` does `client.end` read the result: `http.response.status_code` and
-  `http.response.body.size`, and at `DEBUG` the response headers listed in `tenavu.log.headers`
-  and, with `tenavu.payload.enabled=true`, the masked response body. After another connector's
-  call the result may still carry the attributes of an earlier HTTP call, so they are not read.
+- `client.end` reads the result's attributes only when they are the call's own (see
+  [Fields per connector](#fields-per-connector)). For `http` it reads `http.response.body.size`, and
+  at `DEBUG` the response headers listed in `tenavu.log.headers` and, with
+  `tenavu.payload.enabled=true`, the masked response body.
 - At `DEBUG` with payloads enabled the scope reads the bodies of the call: a body that is not
   repeatable becomes `[REDACTED]` with a warning, and the flow still reads the whole response.
 - The scope writes no `content` and no `tenavu.outcome`.
+- A scope that wraps more than one operation of `http`, `wsc`, `db`, `jms`, `file` or `sftp`
+  writes only the fields per connector known before the call, of the first one, reads nothing from
+  the result or the error (no response size or headers either), and warns once, naming
+  `log-request`: the result is the last operation's, and the fields would mix two calls.
+
+### Fields per connector
+
+What `log-request` adds by itself per connector (contract section 1, "Fields per connector"), from
+the call's own result or error, never from what the message held before it:
+
+| Connector | Before the call | After a call that succeeded | After a call that failed |
+|---|---|---|---|
+| `http` | | `http.response.status_code` | `http.response.status_code` of the response that failed; none when no response came |
+| `wsc` | `rpc.system.name` `soap` | the transport's `http.response.status_code` | `rpc.status_code` (the local part of the fault code), `tenavu.soap.fault.subcode` (SOAP 1.2) |
+| `db` | `db.operation.name` (the element, as written: `select`, `bulk-insert`) | `tenavu.db.affected_rows` for `insert`, `update` and `delete` | `db.response.status_code` (the SQLSTATE), `tenavu.db.vendor_code` (left out when it is 0) |
+| `jms` `consume` | `messaging.system.name` `jms` | `messaging.destination.name`, `messaging.message.id`, `tenavu.messaging.redelivered`, `tenavu.messaging.delivery_count` | |
+| `file`, `sftp` `read` | | `file.size` | |
+
+- At its first execution the scope reads, once, the wrapped operation's declared output attributes
+  type from the runtime's extension model ([ADR 9](docs/adr/0009-declared-attributes-type.md)). An
+  operation that declares none (`file:write`, `sftp:write`, `jms:publish`, every `db` operation)
+  has its message's attributes never read: they are still the previous call's, or null. A declared
+  class (`HttpResponseAttributes`, `SoapAttributes`, `FileAttributes`) is read only when the
+  attributes after the call are of that class, a subclass or a class that implements it.
+  `jms:consume` declares no class: its attributes are read only when they are another object than
+  `messageAttributes`, so a message with no attributes before the call gets none of its fields. When the model
+  cannot be read, only `http`'s attributes are read, as before.
+- Never written, at any level: a statement or its values, a DB exception's message, a fault's
+  reason or detail, JMS user properties, a file's path or name. An `attributes` entry
+  `db.query.text`, or `file.path`, `file.name` or `file.directory` on an event at `INFO` or above,
+  is left out with a warning.
+- A publish writes `producer.send` with its own `messaging.system.name` and none of these fields:
+  the result of `jms:publish` holds neither the destination nor the message id.
+- What these rules do not cover: an error the application re-typed in an `on-error`,
+  `MULE:RETRY_EXHAUSTED` around a database error, a `FILE:` or `SFTP:` error whose description names
+  the path, and what the application itself passes in `attributes` or `content`.
 - The duration covers everything inside the scope, so keep only the call there.
 - Inside `until-successful`, each attempt writes its own pair of events.
 
@@ -291,10 +329,12 @@ was loaded, or that none was found.
 
 | Runtime | How |
 |---|---|
-| Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit and the applications of `src/it` |
+| Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit and the applications of `src/it`; the fields per connector with HTTP 1.11.3, Web Service Consumer 2.1.4, DB 1.16.0 on H2 2.2, JMS 1.10.3 on ActiveMQ 5.16 (`vm://`), File 1.5.5 and SFTP 2.7.3 on Apache MINA SSHD |
 | CloudHub 2.0, Mule 4.9.17 LTS, Java 17 | The two operations, with a throwaway application on 2026-12-03: the event as one line, a company policy from a jar, the hash key as a protected property, and a deployment stopped by an invalid policy. The scope on 2026-12-04, with the [payments example](https://github.com/tenavu/tenavu-examples) and the trace point names of that day (`BEFORE_REQUEST` and `AFTER_REQUEST` are today's `client.start` and `client.end`): 21 events of its requests, all valid against the contract's event schema |
 
-Not verified: the trace points on CloudHub 2.0 (they run on Mule CE 4.9.0 only), the OpenTelemetry
+Not verified: the trace points on CloudHub 2.0 (they run on Mule CE 4.9.0 only); the fields per
+connector on Mule 4.10 and 4.11, on CloudHub, on EE, with other databases, brokers or JMS 2.x, and
+with DB 1.16.3 or WSC 2.2.4 and later (they do not deploy on CE 4.9.0); the OpenTelemetry
 export of the JSON line (Mule 4.11 and later, which this build does not run; the contract records a
 measurement), reading the hash key from the Secure Configuration Properties module (the lookup order
 is covered by a unit test only), any later runtime, more than one replica, and redeploying in place. After a
@@ -396,9 +436,9 @@ versions; CI sets its own in the reusable workflow.
 CI runs `mvn clean verify`, the contract copies check below, `openspec validate` and `actionlint` on
 every pull request. CI accepts only a pinned commit that is on `tenavu-contract`'s `main`. It holds no credential.
 
-The files copied from `tenavu-contract` (the `uk` pack, the schemas, and the masking, pack and trace
-point vectors) are pinned to the commit in `src/test/resources/contract/commit`, `1a4ea41`
-(the merge of [tenavu-contract#15](https://github.com/tenavu/tenavu-contract/pull/15)). To check the
+The files copied from `tenavu-contract` (the `uk` pack, the schemas, and the masking, pack, trace
+point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `1135f79`
+(the merge of [tenavu-contract#16](https://github.com/tenavu/tenavu-contract/pull/16)). To check the
 copies, with a checkout of that repository:
 
 ```bash

@@ -33,7 +33,7 @@ The scope SHALL accept `level`, `message`, `eventName`, `processStage`, `peer`, 
 ## ADDED Requirements
 
 ### Requirement: Attributes of the call
-At its first execution the scope SHALL read once, from the extension model, the declared output attributes type of the operation it wraps. After a successful call it SHALL read the message's attributes only as that type allows: never for a void type; for a class, when their class or a superclass has its name; for a type with no class, when `messageAttributes` is not null and they are another object. When the model cannot be read, it SHALL read them only for `http`.
+At its first execution the scope SHALL read once, from the extension model, the declared output attributes type of the operation it wraps. After a successful call it SHALL read the message's attributes only as that type allows: never for a void type; for a class, when their class, a superclass or an interface they implement has its name; for a type with no class, when `messageAttributes` is not null and they are another object. When the model cannot be read, it SHALL read them only for `http`.
 
 #### Scenario: Read after a call
 - **WHEN** a scope wraps `file:read` after an HTTP call in the same flow
@@ -52,7 +52,11 @@ At its first execution the scope SHALL read once, from the extension model, the 
 - **THEN** `client.end` has none of the fields read from attributes
 
 #### Scenario: Declared class is a superclass
-- **WHEN** the declared class is `FileAttributes` and the attributes after the call are a `LocalFileAttributes`
+- **WHEN** the declared class is `AbstractFileAttributes` and the attributes after the call are a `LocalFileAttributes`
+- **THEN** `client.end` holds `file.size`
+
+#### Scenario: Declared class is an interface
+- **WHEN** the declared type is the interface `FileAttributes` and the attributes after the call are a `LocalFileAttributes`, whose superclass implements it
 - **THEN** `client.end` holds `file.size`
 
 #### Scenario: Model read once

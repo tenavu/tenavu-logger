@@ -201,8 +201,13 @@ final class Attributes {
     }
   }
 
-  /** FileAttributes: the size, and the path and name the scope never reads. */
-  public static class File {
+  /** The File connector's FileAttributes, an interface: what file:read declares. */
+  public interface FileAttributes {
+    long getSize();
+  }
+
+  /** AbstractFileAttributes: the size, and the path and name the scope never reads. */
+  public static class File implements FileAttributes {
     private final long size;
     private final String path;
 
@@ -211,6 +216,7 @@ final class Attributes {
       this.path = path;
     }
 
+    @Override
     public long getSize() {
       return size;
     }
