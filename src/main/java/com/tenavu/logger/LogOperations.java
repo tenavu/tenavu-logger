@@ -53,8 +53,12 @@ import org.slf4j.LoggerFactory;
 /** Operations and scope that write structured log events. */
 public class LogOperations implements Initialisable {
 
-  /** Static: one map of the loggers used, whatever the number of processors. */
-  private static final Categories CATEGORIES = new Categories(LoggerFactory::getLogger);
+  /**
+   * Static: one map of the loggers used, whatever the number of processors. A lambda, not a method
+   * reference: log4j picks the logging context from the class that calls getLogger, which must be
+   * one of this extension.
+   */
+  private static final Categories CATEGORIES = new Categories(name -> LoggerFactory.getLogger(name));
   private static final Logger LOG = LoggerFactory.getLogger("com.tenavu.logger");
 
   private static final String ENVIRONMENT = "tenavu.environment.name";

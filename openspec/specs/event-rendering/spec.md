@@ -6,7 +6,7 @@ How tenavu-logger writes the finished event to the log: one line of its JSON, as
 ## Requirements
 
 ### Requirement: One JSON line
-The extension SHALL write every event to `tenavu.logger` as one line of its JSON, as contract §1 "One line of JSON" states, and SHALL NOT put, change or remove any entry of the log4j2 thread context. A failure of the appender SHALL be warned about and SHALL NOT reach the flow.
+The extension SHALL write every event to `tenavu.logger` or a child of it as one line of its JSON, as contract §1 "One line of JSON" states, and SHALL NOT put, change or remove any entry of the log4j2 thread context. A failure of the appender SHALL be warned about and SHALL NOT reach the flow.
 
 #### Scenario: Runtime's entries
 - **WHEN** the thread context holds `correlationId` before an event is written and another line is logged after it
