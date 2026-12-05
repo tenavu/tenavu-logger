@@ -9,10 +9,13 @@
  */
 package com.tenavu.logger;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,8 +52,9 @@ final class Summary {
   private final List<Map<String, Object>> calls = new ArrayList<>();
   private int stagesOmitted;
   private int callsOmitted;
-  /** The stage before, as given, to count a repeat once; a long one by its length and hash. */
+  /** The stage before, as given, to count a repeat once; of a long one only its digest is kept. */
   private String last;
+  private boolean lastTooLong;
 
   /** Records a stage as given. */
   void stage(String stage) {
@@ -58,15 +62,32 @@ final class Summary {
       return;
     }
     boolean tooLong = longer(stage, TEXT_LIMIT);
-    String same = tooLong ? stage.length() + "#" + stage.hashCode() : stage;
-    if (same.equals(last)) {
+    String same = tooLong ? digest(stage) : stage;
+    if (tooLong == lastTooLong && same.equals(last)) {
       return;
     }
     last = same;
+    lastTooLong = tooLong;
     if (tooLong || stages.size() >= STAGES) {
       stagesOmitted++;
     } else {
       stages.add(stage);
+    }
+  }
+
+  /** Stands for a long stage, whatever its size: SHA-256 of its chars as they are. */
+  private static String digest(String stage) {
+    try {
+      MessageDigest sha = MessageDigest.getInstance("SHA-256");
+      for (int i = 0; i < stage.length(); i++) {
+        char c = stage.charAt(i);
+        sha.update((byte) (c >> 8));
+        sha.update((byte) c);
+      }
+      return HexFormat.of().formatHex(sha.digest());
+    } catch (NoSuchAlgorithmException e) {
+      // Every Java platform has SHA-256.
+      throw new IllegalStateException(e);
     }
   }
 

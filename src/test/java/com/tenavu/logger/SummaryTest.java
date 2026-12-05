@@ -18,6 +18,10 @@ import com.tenavu.logger.policy.DataPolicy;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.time.Instant;
+import org.mule.runtime.api.event.EventContext;
+import org.mule.runtime.api.interception.InterceptionAction;
+import org.mule.runtime.api.interception.InterceptionEvent;
+import java.util.concurrent.CompletableFuture;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -211,13 +215,51 @@ class SummaryTest {
   }
 
   @Test
-  @DisplayName("No start")
-  void noStart() {
-    starts.stage("e", "received", sink);
-    starts.call("e", call(1, null), sink);
-    assertFalse(starts.recording("e"));
-    assertFalse(starts.take("e").carries());
+  void aStartMadeBeforeTheEndGivesNoSecondSummary() {
+    starts.start("uuid", sink);
+    starts.start("uuid_1", sink);
+    starts.stage("uuid", "before", sink);
+    assertTrue(starts.take("uuid").carries());
+    // The child's start is now the outermost one held: the execution had its summary all the same.
+    starts.stage("uuid_1", "after", sink);
+    assertFalse(starts.recording("uuid_1"));
     assertEquals(0, starts.held());
+    FlowStarts.Ended child = starts.take("uuid_1");
+    assertTrue(child.durationMs() != null);
+    assertFalse(child.carries());
+  }
+
+  @Test
+  void aStartMadeBeforeTheEvictionGivesNoSummary() {
+    starts.start("uuid", sink);
+    starts.stage("uuid", "before", sink);
+    starts.start("uuid_1", sink);
+    for (int i = 1; i < FlowStarts.LIMIT; i++) {
+      starts.start("other-" + i, sink);
+    }
+    // The execution's start, the eldest, is gone with its record; the child's is held.
+    assertEquals(FlowStarts.LIMIT, starts.size());
+    assertEquals(0, starts.held());
+    starts.stage("uuid_1", "after", sink);
+    assertEquals(0, starts.held());
+    FlowStarts.Ended child = starts.take("uuid_1");
+    assertTrue(child.durationMs() != null);
+    assertFalse(child.carries());
+  }
+
+  @Test
+  void longStagesAreNotMistakenForOthers() {
+    starts.start("e", sink);
+    String longOne = "Aa" + "s".repeat(64);
+    // Same length and hash as the one before, and a short one spelled as a length and a hash.
+    String sameHash = "BB" + "s".repeat(64);
+    assertEquals(longOne.hashCode(), sameHash.hashCode());
+    starts.stage("e", longOne, sink);
+    starts.stage("e", sameHash, sink);
+    starts.stage("e", sameHash.length() + "#" + sameHash.hashCode(), sink);
+    Map<String, Object> summary = end("e");
+    assertEquals(List.of(sameHash.length() + "#" + sameHash.hashCode()), summary.get("stages"));
+    assertEquals(2, summary.get("stages_omitted"));
   }
 
   /** A result that counts, or fails, each read of its attributes. */
@@ -347,27 +389,65 @@ class SummaryTest {
   @Test
   @DisplayName("Off")
   void off() {
-    assertFalse(Settings.of(name -> Optional.of("false").filter(v -> name.equals(Settings.SUMMARY))).summary());
-    assertTrue(Settings.of(name -> Optional.empty()).summary());
+    Settings off = Settings.of(name -> Optional.of("false").filter(v -> name.equals(Settings.SUMMARY)));
+    Settings on = Settings.of(name -> Optional.empty());
+    assertFalse(off.summary());
+    assertTrue(on.summary());
+
+    // The scope: with no summary, a disabled call reads nothing; with one, it reads its status.
     starts.start("e", sink);
     AtomicInteger reads = new AtomicInteger();
     disabled(OutboundCall.Calls.NONE, new ArrayList<>()).run(returning(result(reads, null)), new Ending());
     assertEquals(0, reads.get());
     assertEquals(0, starts.held());
+    disabled(OutboundCall.Calls.of(starts, "e", sink), new ArrayList<>())
+        .run(returning(result(reads, null)), new Ending());
+    assertTrue(reads.get() > 0);
+    assertEquals(1, starts.held());
+    starts.take("e");
 
-    // The automatic call events with the property off: nothing is recorded.
-    RecordingLogger logger = new RecordingLogger(false);
-    Shared.Loaded loaded = new Shared.Loaded(POLICY,
-        Settings.of(name -> Optional.of("false").filter(v -> name.equals(Settings.SUMMARY))), "orders", null, "test",
-        false);
+    // The automatic call events, through to the call's end.
+    assertEquals(0, heldAfterAnAutomaticCall(off, "off"));
+    assertEquals(1, heldAfterAnAutomaticCall(on, "on"));
+  }
+
+  /** The entries held once a db:select has run between its automatic events, with the setting. */
+  private int heldAfterAnAutomaticCall(Settings settings, String eventId) {
+    starts.start(eventId, sink);
+    Shared.Loaded loaded = new Shared.Loaded(POLICY, settings, "orders", null, "test", false);
     AutomaticCalls calls = new AutomaticCalls(loaded, java.util.Set.of("db"), name -> Optional.empty(), List::of,
-        location -> Map.of(), new BusinessKeys(), new Categories(name -> logger), starts);
-    calls.around(Fakes.operation("f/processors/0", "db", "select"), Map.of(),
-        proxy(org.mule.runtime.api.interception.InterceptionEvent.class,
-            Map.of("getContext", proxy(org.mule.runtime.api.event.EventContext.class, Map.of("getId", "e")),
-                "getCorrelationId", "c", "getMessage", Fakes.message("p", "a"))),
-        proxy(org.mule.runtime.api.interception.InterceptionAction.class,
-            Map.of("proceed", new java.util.concurrent.CompletableFuture<>())));
+        location -> Map.of(), new BusinessKeys(), new Categories(name -> new RecordingLogger(false)), starts);
+    InterceptionEvent event = proxy(InterceptionEvent.class,
+        Map.of("getContext", proxy(EventContext.class, Map.of("getId", eventId)),
+            "getCorrelationId", "c", "getMessage", Fakes.message("p", "a")));
+    CompletableFuture<InterceptionEvent> pending = new CompletableFuture<>();
+    CompletableFuture<InterceptionEvent> passed = calls.around(Fakes.operation("f/processors/0", "db", "select"),
+        Map.of(), event, proxy(InterceptionAction.class, Map.of("proceed", pending)));
+    pending.complete(event);
+    assertSame(event, passed.join());
+    int held = starts.held();
+    starts.take(eventId);
+    return held;
+  }
+
+  @Test
+  void nothingIsKeptWhenOff() {
+    starts.summaries(false);
+    starts.start("uuid", sink);
+    starts.start("uuid_1", sink);
+    starts.stage("uuid_1", "received", sink);
+    starts.call("uuid_1", call(1, null), sink);
+    assertFalse(starts.recording("uuid"));
+    starts.lose("uuid");
     assertEquals(0, starts.held());
+    FlowStarts.Ended child = starts.take("uuid_1");
+    assertTrue(child.durationMs() != null);
+    assertFalse(child.carries());
+    assertTrue(starts.take("uuid").durationMs() != null);
+    // Nor is a start the full map drops remembered.
+    for (int i = 0; i <= FlowStarts.LIMIT; i++) {
+      starts.start("other-" + i, sink);
+    }
+    assertEquals(0, starts.done());
   }
 }

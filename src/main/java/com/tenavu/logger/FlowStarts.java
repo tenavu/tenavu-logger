@@ -7,11 +7,14 @@
  * recorded under the outermost start of the event, so that a start written in a referenced flow
  * does not split it; the stages and calls held by all executions have a bound of their own, and
  * at it the record of the eldest execution is dropped, with one warning. An execution has one
- * summary: once carried or dropped, it records no more.
+ * summary: once carried or dropped, no start of it records or carries another, one made before
+ * included; the execution is the id of its source's event, and the last DONE_LIMIT of those are
+ * remembered. With tenavu.summary.enabled=false none of this is kept. What can go wrong: a start
+ * or a record of an execution that comes after DONE_LIMIT others had their summary can begin one
+ * of part of it.
  */
 package com.tenavu.logger;
 
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -26,7 +29,7 @@ final class FlowStarts {
   static final int LIMIT = 10_000;
   /** The stages and calls held across all executions. */
   static final int ENTRIES = 20_000;
-  /** The last executions, by the id of their source's event, that have no summary any more, so that a new start does not begin one. */
+  /** The last executions, by the id of their source's event, that have no summary any more. */
   static final int DONE_LIMIT = 1_000;
 
   /**
@@ -38,13 +41,21 @@ final class FlowStarts {
   }
 
   private static final class Start {
+    /** The id of the source's event. */
+    private final String execution;
     private long at;
     private Summary summary;
-    /** The summary was carried or dropped: nothing more is recorded. */
-    private boolean done;
+
+    private Start(String execution) {
+      this.execution = execution;
+    }
   }
 
   private final LongSupplier clock;
+  /** tenavu.summary.enabled; one for the application, as this object is. */
+  private volatile boolean summaries = true;
+  /** Whether any start is held: read without the lock, so that with none there is nothing to wait for. */
+  private volatile boolean any;
   private final boolean[] dropped = new boolean[1];
   private boolean warned;
   private boolean warnedEntries;
@@ -67,7 +78,7 @@ final class FlowStarts {
       boolean full = size() > LIMIT;
       if (full) {
         dropped[0] = true;
-        close(eldest.getKey(), eldest.getValue());
+        drop(eldest.getKey(), eldest.getValue());
       }
       return full;
     }
@@ -75,6 +86,11 @@ final class FlowStarts {
 
   FlowStarts(LongSupplier clock) {
     this.clock = clock;
+  }
+
+  /** Sets tenavu.summary.enabled, at deployment. */
+  void summaries(boolean enabled) {
+    summaries = enabled;
   }
 
   /** Records the start of the event; one it already has takes the new time and keeps its record. */
@@ -86,10 +102,10 @@ final class FlowStarts {
     synchronized (this) {
       Start start = starts.get(eventId);
       if (start == null) {
-        start = new Start();
-        start.done = done.containsKey(root(eventId));
+        start = new Start(summaries ? root(eventId) : eventId);
         start.at = clock.getAsLong();
         starts.put(eventId, start);
+        any = true;
       } else {
         start.at = clock.getAsLong();
       }
@@ -119,9 +135,9 @@ final class FlowStarts {
    * outermost start, and the first end with a duration takes it.
    */
   synchronized Ended take(String eventId) {
+    boolean enabled = summaries;
     String nearestId = null;
     Start nearest = null;
-    String outermostId = null;
     Start outermost = null;
     for (String key = eventId; key != null; key = parent(key)) {
       Start start = starts.get(key);
@@ -130,21 +146,26 @@ final class FlowStarts {
           nearestId = key;
           nearest = start;
         }
-        outermostId = key;
         outermost = start;
+        if (!enabled) {
+          break;
+        }
       }
     }
     if (nearest == null) {
       return Ended.NONE;
     }
     starts.remove(nearestId);
-    boolean carries = !outermost.done;
-    Summary summary = outermost.summary;
-    close(outermostId, outermost);
-    if (nearest != outermost) {
-      release(nearest);
+    any = !starts.isEmpty();
+    Long duration = TimeUnit.NANOSECONDS.toMillis(clock.getAsLong() - nearest.at);
+    if (!enabled) {
+      return new Ended(duration, false, null);
     }
-    return new Ended(TimeUnit.NANOSECONDS.toMillis(clock.getAsLong() - nearest.at), carries, summary);
+    boolean carries = !done.containsKey(outermost.execution);
+    Summary summary = carries ? outermost.summary : null;
+    close(outermost);
+    release(nearest);
+    return new Ended(duration, carries, summary);
   }
 
   /** Records a stage, as given, in the summary of the event's execution. */
@@ -160,24 +181,42 @@ final class FlowStarts {
   }
 
   /** Whether a stage or a call of this event would be recorded. */
-  synchronized boolean recording(String eventId) {
-    Start start = outermost(eventId);
-    return start != null && !start.done;
-  }
-
-  /** The execution of the event has no summary: something of it could not be recorded. */
-  synchronized void lose(String eventId) {
-    Start start = outermost(eventId);
-    if (start != null) {
-      release(start);
+  boolean recording(String eventId) {
+    if (idle()) {
+      return false;
+    }
+    synchronized (this) {
+      Start start = outermost(eventId);
+      return start != null && !done.containsKey(start.execution);
     }
   }
 
+  /** The execution of the event has no summary: something of it could not be recorded. */
+  void lose(String eventId) {
+    if (idle()) {
+      return;
+    }
+    synchronized (this) {
+      Start start = outermost(eventId);
+      if (start != null) {
+        close(start);
+      }
+    }
+  }
+
+  /** Nothing to record into: said without the lock, which every stage and call would else take. */
+  private boolean idle() {
+    return !summaries || !any;
+  }
+
   private void record(String eventId, Consumer<Summary> change, Warnings warnings) {
+    if (idle()) {
+      return;
+    }
     boolean first = false;
     synchronized (this) {
       Start start = outermost(eventId);
-      if (start == null || start.done) {
+      if (start == null || done.containsKey(start.execution)) {
         return;
       }
       if (start.summary == null) {
@@ -187,13 +226,8 @@ final class FlowStarts {
       int before = start.summary.size();
       change.accept(start.summary);
       held += start.summary.size() - before;
-      Iterator<Start> eldest = recorded.iterator();
-      while (held > ENTRIES && eldest.hasNext()) {
-        Start gone = eldest.next();
-        eldest.remove();
-        held -= gone.summary.size();
-        gone.summary = null;
-        gone.done = true;
+      while (held > ENTRIES && !recorded.isEmpty()) {
+        close(recorded.iterator().next());
         first = !warnedEntries;
         warnedEntries = true;
       }
@@ -215,10 +249,28 @@ final class FlowStarts {
     return outermost;
   }
 
-  /** The execution under this id has had its summary, or never will. */
-  private void close(String eventId, Start start) {
+  /**
+   * The start the full map drops. It ends its execution's summary when its record goes with it,
+   * or when no start of an outer event is held, which would have kept the record.
+   */
+  private void drop(String eventId, Start start) {
+    if (!summaries) {
+      return;
+    }
+    boolean outer = false;
+    for (String key = parent(eventId); key != null && !outer; key = parent(key)) {
+      // containsKey: a look that does not change the order of the map.
+      outer = starts.containsKey(key);
+    }
+    if (start.summary != null || !outer) {
+      close(start);
+    }
+  }
+
+  /** The execution of this start has had its summary, or never will. */
+  private void close(Start start) {
     release(start);
-    done.put(root(eventId), Boolean.TRUE);
+    done.put(start.execution, Boolean.TRUE);
   }
 
   private void release(Start start) {
@@ -227,7 +279,6 @@ final class FlowStarts {
       recorded.remove(start);
       start.summary = null;
     }
-    start.done = true;
   }
 
   /** The id of the source's event: without any such suffix. */
@@ -256,6 +307,11 @@ final class FlowStarts {
   /** For tests: how many starts are held. */
   synchronized int size() {
     return starts.size();
+  }
+
+  /** For tests: how many executions are remembered as done. */
+  synchronized int done() {
+    return done.size();
   }
 
   /** For tests: how many stages and calls are held. */
