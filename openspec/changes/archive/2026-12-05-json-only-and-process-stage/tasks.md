@@ -2,8 +2,8 @@
 
 ## 1. Contract
 
-- [ ] 1.1 tenavu-contract#15 merged. Verify: its `scripts/check.py` and CI on `main`.
-- [ ] 1.2 Move the pin to that commit; `scripts/contract-files.sh` stops knowing and copying `vectors/rendering`, and the copied `vectors/rendering/text.json` goes. Verify: `scripts/contract-files.sh check <tenavu-contract>`; `SchemaIT` and `EmittedLineIT` run against the new schema, which passes only once 3.1 normalises the stage (the new pattern rejects `as-it-was-before`).
+- [x] 1.1 tenavu-contract#15 merged. Verify: its `scripts/check.py` and CI on `main`.
+- [x] 1.2 Move the pin to that commit; `scripts/contract-files.sh` stops knowing and copying `vectors/rendering`, and the copied `vectors/rendering/text.json` goes. Verify: `scripts/contract-files.sh check <tenavu-contract>`; `SchemaIT` and `EmittedLineIT` run against the new schema, which passes only once 3.1 normalises the stage (the new pattern rejects `as-it-was-before`).
 
 ## 2. One JSON line
 

@@ -4,8 +4,8 @@ Structured logging for Mule 4, part of the tenavu family: a Mule extension (Java
 one event per log record, masked before it is written, as one line of JSON or as a line for people.
 Each trace point of a flow fills its own context from the Mule event, so you write the trace point
 and the message. It follows the
-[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/a2b4c14/docs/contract.md)
-(commit `a2b4c14`, the pin of the files copied here; see [Build](#build)).
+[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/1a4ea41/docs/contract.md)
+(commit `1a4ea41`, the pin of the files copied here; see [Build](#build)).
 
 **Status: nothing is published.** Build it from source.
 
@@ -392,8 +392,8 @@ CI runs `mvn clean verify`, the contract copies check below, `openspec validate`
 every pull request. CI accepts only a pinned commit that is on `tenavu-contract`'s `main`. It holds no credential.
 
 The files copied from `tenavu-contract` (the `uk` pack, the schemas, and the masking, pack and trace
-point vectors) are pinned to the commit in `src/test/resources/contract/commit`, `a2b4c14`
-(the merge of [tenavu-contract#14](https://github.com/tenavu/tenavu-contract/pull/14)). To check the
+point vectors) are pinned to the commit in `src/test/resources/contract/commit`, `1a4ea41`
+(the merge of [tenavu-contract#15](https://github.com/tenavu/tenavu-contract/pull/15)). To check the
 copies, with a checkout of that repository:
 
 ```bash

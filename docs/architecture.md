@@ -148,9 +148,9 @@ A scope that wraps a messaging `publish` writes one `producer.send` in place of 
 
 ## Sources of truth and limits
 
-- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/a2b4c14/docs/contract.md)
+- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/1a4ea41/docs/contract.md)
   sections 1 and 2 and `openspec/`. The `uk` pack, the schemas and the masking, pack and trace point
-  vectors are copied at a pinned commit (`a2b4c14`); the vectors run in the tests.
+  vectors are copied at a pinned commit (`1a4ea41`); the vectors run in the tests.
 - One loaded policy is immutable and shared; per-call state lives in `Masking` and `LogEvent`. The
   start map of `FlowStarts` is the one shared mutable state: a static of the operations class, so
   one for each application (ADR 6).
