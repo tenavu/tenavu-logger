@@ -57,18 +57,22 @@ The floor and detectors in effect SHALL run on the key as on a top-level value. 
 - **THEN** an event its caller logs afterwards has no key
 
 ### Requirement: Keys held
-The extension SHALL hold the keys of at most 10,000 executions with no end, dropping the least recently used with one warning, and, after the `server.end` or `consumer.end` of the same Mule event, those of the last 1,000 ended executions, apart from them.
+The extension SHALL hold the keys of at most 10,000 executions with no end, dropping the least recently used with one warning, and, apart from them, the last 1,000 ended ones. `server.end` and `consumer.end` end the key they find as the flow duration finds its start, also from a referenced flow.
 
 #### Scenario: Ended executions do not evict a live one
 - **WHEN** one execution holds a key and 10,001 others give a key and end
 - **THEN** the first one still has its key
+
+#### Scenario: End in a referenced flow
+- **WHEN** the source flow holds a key and `server.end` is logged in a private flow it calls
+- **THEN** the key counts as ended
 
 #### Scenario: Bounded
 - **WHEN** 10,001 executions give a key and none ends
 - **THEN** the least recently used key is no longer held and one warning says the map is full
 
 ### Requirement: Business key received
-Without a usable `businessKey`, `server.start` SHALL adopt the request header `x-tenavu-business-key`, whatever its case, and `consumer.start` the JMS user property `tenavu_business_key`, from `messageAttributes`, under the same value rule and data policy. A header that arrives more than once SHALL NOT be adopted. A usable `businessKey` SHALL win.
+Without a usable `businessKey`, `server.start` SHALL adopt the request header `x-tenavu-business-key`, whatever its case, and `consumer.start` the JMS user property `tenavu_business_key`, from `messageAttributes`, under the same value rule and data policy. A header that arrives more than once SHALL NOT be adopted. A usable `businessKey` SHALL win. A start SHALL adopt only when the execution holds no key.
 
 #### Scenario: HTTP hop
 - **WHEN** a request carries `X-Tenavu-Business-Key: ORD-1` and `server.start` has no `businessKey`
@@ -85,6 +89,10 @@ Without a usable `businessKey`, `server.start` SHALL adopt the request header `x
 #### Scenario: Own value wins, or the received one
 - **WHEN** the header is `A` and `businessKey` is `B`, and in another request `businessKey` is an object
 - **THEN** the first holds `B` and the second `A`
+
+#### Scenario: Key already held
+- **WHEN** the source flow holds `ORD-1` and a private flow logs `server.start` with no `businessKey`, the request header being `X`
+- **THEN** the events of both flows hold `ORD-1`
 
 #### Scenario: Not adoptable
 - **WHEN** the header is 5,000 characters long, or arrives twice
