@@ -10,7 +10,7 @@ A flow gets `server.start`, `server.end` and the call events only where the deve
 
 - Opt-in, off by default, decided at deployment: `tenavu.trace.flows.enabled` writes the start and end of every execution a flow's source starts; `tenavu.trace.calls.enabled` writes the events of outbound calls.
 - `tenavu.trace.flows.exclude`, `tenavu.trace.calls.connectors` and `tenavu.trace.peers.<config-ref>` narrow and name them.
-- What is written by hand is not written again: a flow that logs its start gets no automatic start, an execution that logged its end gets no automatic end, and a call inside `log-request` gets no automatic call event.
+- What is written by hand is not written again: an execution that logs its own start or end gets no automatic one, also from a called flow or an APIkit implementation flow, and a call inside `log-request` gets no automatic call event. To know this, the automatic start is held while the execution may still log its own.
 - No element of the connector is needed: the dependency and the properties are enough.
 
 Call operations: `http:request`; `wsc:consume`; `db` `select`, `insert`, `update`, `delete`, `stored-procedure`, `bulk-insert`, `bulk-update`, `bulk-delete`, `execute-ddl`, `execute-script`; `jms` and `vm` `publish-consume`, `consume`; `anypoint-mq:consume`; `sftp` and `file` `read`, `write`, `list`, `copy`, `move`, `delete`, `rename`, `create-directory`. Publishes (`producer.send`): `jms`, `vm` and `anypoint-mq` `publish`.
@@ -48,8 +48,8 @@ New classes for the registration, the pipeline listener and the call interceptor
 ## Known limits (stated in the README)
 
 - The registration is not documented by MuleSoft: a runtime upgrade may stop loading it with no error; the sign is the missing deployment line. This repository's tests run it on Mule CE 4.9.0 only.
-- APIkit: a start logged in an implementation flow does not count for the listener flow, so the request has two starts, and that key is not on the automatic end. Log the start in the flow of the listener, as the contract already asks for the key.
-- A start logged only in a flow or sub-flow reached by `flow-ref` is duplicated. A `log` start in a rarely taken branch of the flow leaves the other executions with no start.
+- A held start is lost if the process dies before it is written, and a hung execution shows none until then. A held start keeps the time of the beginning, so the order of the lines is not the order of time.
+- Holding applies only to flows with an APIkit router or that can reach a hand-written start; every other flow writes its start at once.
 - An end logged in an `async` block after the flow ended duplicates the automatic one.
 - An `on-error-continue` that sets no status reads as `success`.
 - A failure of the listener's response expression and a client that disconnects are not seen. On a failed flow that started `async`, the duration includes that work.
@@ -65,8 +65,8 @@ In 1.0.0, off by default; CloudHub 2.0 on 4.9 LTS and 4.13 Edge is enough, 4.11 
 
 ## Open questions for G1
 
-1. Duplicates. "A flow with a hand-written start or end gets no automatic event" would let one shared error handler that logs `server.end` switch off almost every flow, successful requests included. Instead: the start is left out for a flow that logs its own start (read at deployment through a runtime annotation that is not public API), and the end only for an execution that logged one. Recommended: yes.
-2. APIkit keeps the limit above instead of the connector following the router's dispatch (not tested, and one resource's hand-written start would silence the start of every resource). Recommended: yes.
+1. Duplicate ends: left out only for an execution that logged one. Recommended: yes.
+2. Duplicate starts: hold the automatic start and drop it when the execution logs its own (tested with APIkit on Mule CE 4.9.0 and 4.11.0: one start and one end in 3,600 requests, key kept). Its cost is the lost start of a process that dies while holding it. The alternative writes every start at once and turns the developer's start into `internal`: nothing is lost, but the start line has no business key and the developer's trace point is changed. Recommended: hold.
 3. Levels: INFO, ERROR for a failed call or a flow its error left; no level property, the logger categories turn them off. Recommended: yes.
 4. `server.*` only for `http:listener`; an `on-error-continue` with no status is a `success`. Recommended: yes.
 

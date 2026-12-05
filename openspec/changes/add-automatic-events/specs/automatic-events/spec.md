@@ -90,24 +90,35 @@ An automatic start SHALL record the start and take or adopt the business key as 
 - **WHEN** more executions than the bounded maps hold run one after another, each taking a business key
 - **THEN** no warning says a map is full and the last execution's events carry its key
 
-### Requirement: A hand-written start
-A flow whose own processors hold a `log` or `log-to-target` with `server.start` or `consumer.start`, or with an expression as `tracePoint`, SHALL get no automatic start; it keeps the automatic end. One in a flow or sub-flow it calls SHALL NOT count. When this cannot be read, the flow SHALL get no automatic start, with a warning.
+### Requirement: One start
+An execution that logs `server.start` or `consumer.start` with `log` or `log-to-target`, in its flow, a flow it calls or the APIkit implementation flow it is routed to, SHALL get no automatic start; that start's key and duration SHALL be the execution's. Every other execution SHALL get exactly one automatic start, with the time and request fields of its beginning.
 
 #### Scenario: Start by hand
 - **WHEN** a flow logs `server.start` with `businessKey` `ORD-1` and no end
-- **THEN** only that start is written, and the automatic end carries `ORD-1` and a duration from it
+- **THEN** only that start is written, and the automatic end carries `ORD-1` and a duration
+
+#### Scenario: APIkit
+- **WHEN** one resource's implementation flow logs `server.start` with a key and another's logs nothing
+- **THEN** a request to each has exactly one start, and the first one's `server.end` carries the key
 
 #### Scenario: Start in a called flow
 - **WHEN** only a private flow or a sub-flow it calls logs `server.start`
-- **THEN** the automatic start is written as well
+- **THEN** only that start is written
+
+### Requirement: When a held start is written
+The automatic start SHALL be written at once where the execution cannot log its own, and otherwise held and written as soon as it cannot, at the latest at the end of the execution. An expression as `tracePoint`, a dynamic `flow-ref` and parameters that cannot be read count as able to log one.
+
+#### Scenario: Router rejects
+- **WHEN** the APIkit router answers 405
+- **THEN** the request has one `server.start` and one `server.end`
+
+#### Scenario: Branch not taken
+- **WHEN** the flow's only hand-written start is in a `choice` branch that does not run
+- **THEN** the automatic start is written at the end, with the time of the beginning
 
 #### Scenario: Expression
-- **WHEN** a flow's own `log` has `tracePoint="#[vars.point]"`
-- **THEN** it gets no automatic start
-
-#### Scenario: Unreadable
-- **WHEN** the parameters of a flow's `log` cannot be read
-- **THEN** the flow gets no automatic start and a warning names it
+- **WHEN** `tracePoint="#[vars.point]"` gives `internal`
+- **THEN** the execution still gets one automatic start
 
 ### Requirement: A hand-written end
 An execution that logged `server.end` or `consumer.end` with `log` or `log-to-target` before it ended, in its flow, a flow it called or an error handler, at any level, SHALL get no automatic end. Every other execution of the flow SHALL get one.
