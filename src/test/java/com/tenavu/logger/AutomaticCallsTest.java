@@ -49,7 +49,7 @@ class AutomaticCallsTest {
   private final AutomaticCalls calls = new AutomaticCalls(
       new Shared.Loaded(POLICY, Settings.of(name -> Optional.empty()), "orders", null, "test", false),
       Set.of("http", "vm"), name -> Optional.ofNullable(Map.of("tenavu.trace.peers.Pay", "payments-api").get(name)),
-      List::of, location -> sent, new BusinessKeys(), new Categories(name -> logger));
+      List::of, location -> sent, new BusinessKeys(), new Categories(name -> logger), new FlowStarts(System::nanoTime));
   private final ComponentLocation request = Fakes.operation("f/processors/0", "http", "request");
 
   @BeforeEach
@@ -177,7 +177,7 @@ class AutomaticCallsTest {
       AutomaticCalls all = new AutomaticCalls(
           new Shared.Loaded(POLICY, Settings.of(name -> Optional.empty()), "orders", null, "test", false),
           Set.of("http", "db", "file", "vm"), name -> Optional.empty(), List::of, location -> sent,
-          new BusinessKeys(), new Categories(name -> logger));
+          new BusinessKeys(), new Categories(name -> logger), new FlowStarts(System::nanoTime));
       InterceptionEvent before = event("s", proxy(Message.class, Map.of(
           "getPayload", new TypedValue<>("sent", DataType.TEXT_STRING), "getAttributes", TypedValue.of(null))));
       all.around(Fakes.operation("f/processors/" + path++, one.connector(), one.operation()), Map.of(), before,

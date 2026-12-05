@@ -2,7 +2,9 @@
  * One execution of the log-request scope: the event before the call, the event after it and
  * the time between them. Why a class of its own: it is plain Java over the SDK's Chain, so
  * what a flow cannot set up (overlapping executions, an error without a Mule type, a map that
- * cannot be read) is tested without a runtime. What can go wrong: a failure while logging is
+ * cannot be read) is tested without a runtime. A call that finishes is also recorded for the
+ * summary of its execution, whether or not its event is written. What can go wrong: a failure while
+ * logging or recording is
  * warned about and never reaches the call. The result goes on unchanged, and so does the error,
  * except a typed one that holds a connection failure, which goes on with the same type (passedOn).
  */
@@ -14,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import org.mule.runtime.api.connection.ConnectionException;
@@ -32,6 +35,56 @@ final class OutboundCall {
     boolean isEnabled(Severity severity);
 
     void write(Severity severity, LogEvent.Built event);
+  }
+
+  /** The summary of the execution that makes the call (contract section 1, "Summary"). */
+  interface Calls {
+    /** No summary: nothing is read for it. */
+    Calls NONE = new Calls() {
+      @Override
+      public boolean recording() {
+        return false;
+      }
+
+      @Override
+      public void record(Map<String, Object> entry) {
+        // Nothing records.
+      }
+
+      @Override
+      public void failed(Throwable failure) {
+        // Nothing records.
+      }
+    };
+
+    boolean recording();
+
+    void record(Map<String, Object> entry);
+
+    /** The call could not be recorded: the execution has no summary. */
+    void failed(Throwable failure);
+
+    /** The summary of the execution at this event, held beside its start. */
+    static Calls of(FlowStarts starts, String eventId, Warnings warnings) {
+      return new Calls() {
+        @Override
+        public boolean recording() {
+          return starts.recording(eventId);
+        }
+
+        @Override
+        public void record(Map<String, Object> entry) {
+          starts.call(eventId, entry, warnings);
+        }
+
+        @Override
+        public void failed(Throwable failure) {
+          starts.lose(eventId);
+          warnings.warn("summary", "failed", "tenavu.summary is left out: a call could not be recorded ("
+              + failure.getClass().getName() + ")");
+        }
+      };
+    }
   }
 
   /**
@@ -70,6 +123,7 @@ final class OutboundCall {
   private final Severity level;
   private final Parameters parameters;
   private final CallFields callFields;
+  private final Calls calls;
 
   OutboundCall(LogEvent events, LogEvent.Context context, Warnings warnings, Sink sink, Severity level,
       Parameters parameters) {
@@ -78,6 +132,12 @@ final class OutboundCall {
 
   OutboundCall(LogEvent events, LogEvent.Context context, Warnings warnings, Sink sink, Severity level,
       Parameters parameters, CallFields fields) {
+    this(events, context, warnings, sink, level, parameters, fields, Calls.NONE);
+  }
+
+  OutboundCall(LogEvent events, LogEvent.Context context, Warnings warnings, Sink sink, Severity level,
+      Parameters parameters, CallFields fields, Calls calls) {
+    this.calls = calls;
     this.callFields = fields;
     this.events = events;
     this.context = context;
@@ -121,12 +181,13 @@ final class OutboundCall {
    */
   void succeeded(Result<?, ?> result, Object payloadBefore, Integer status, long start) {
     CallFields.Target target = parameters.target();
+    Long duration = since(start);
     if (target.publish()) {
-      write(level, TracePoints.PRODUCER_SEND, "Message sent", since(start), null,
-          () -> callFields.end(target, parameters.peer(), null, level, parameters.headers(), warnings, null), null);
+      finished(level, TracePoints.PRODUCER_SEND, "Message sent", duration, null,
+          read -> callFields.end(target, parameters.peer(), null, read, parameters.headers(), warnings, null), null);
     } else {
-      write(level, TracePoints.CLIENT_END, "Request finished", since(start), null,
-          () -> CallFields.notified(callFields.end(target, parameters.peer(), result, level, parameters.headers(),
+      finished(level, TracePoints.CLIENT_END, "Request finished", duration, null,
+          read -> CallFields.notified(callFields.end(target, parameters.peer(), result, read, parameters.headers(),
               warnings, parameters.messageAttributes(), payloadBefore), status),
           () -> body(result));
     }
@@ -137,9 +198,42 @@ final class OutboundCall {
     CallFields.Target target = parameters.target();
     boolean publish = target.publish();
     // ERROR whatever the level: a failed call is not hidden by a quiet level.
-    write(Severity.ERROR, publish ? TracePoints.PRODUCER_SEND : TracePoints.CLIENT_END,
+    finished(Severity.ERROR, publish ? TracePoints.PRODUCER_SEND : TracePoints.CLIENT_END,
         publish ? "Message not sent" : "Request failed", since(start), errorType(error),
-        () -> callFields.failed(target, parameters.peer(), publish ? null : error, warnings), null);
+        read -> callFields.failed(target, parameters.peer(), publish ? null : error, warnings), null);
+  }
+
+  /**
+   * Records the call that finished in the summary, then writes its event. {@code derived} reads the
+   * call's fields at the severity given: that of the event when it is written, INFO when only the
+   * summary reads them, which then reads no DEBUG extra. Read once for both.
+   */
+  private void finished(Severity severity, String tracePoint, String defaultMessage, Long durationMs,
+      String errorType, Function<Severity, TracePointFields.Derived> derived,
+      Supplier<ContentReader.Source> payload) {
+    TracePointFields.Derived[] once = new TracePointFields.Derived[1];
+    Supplier<TracePointFields.Derived> fields = () -> {
+      if (once[0] == null) {
+        once[0] = derived.apply(isWritten(severity) ? level : Severity.INFO);
+      }
+      return once[0];
+    };
+    try {
+      if (calls.recording()) {
+        calls.record(Summary.entry(fields.get().fields(), durationMs, errorType));
+      }
+    } catch (RuntimeException | StackOverflowError | LinkageError e) {
+      calls.failed(e);
+    }
+    write(severity, tracePoint, defaultMessage, durationMs, errorType, fields, payload);
+  }
+
+  private boolean isWritten(Severity severity) {
+    try {
+      return sink.isEnabled(severity);
+    } catch (RuntimeException | StackOverflowError | LinkageError e) {
+      return false;
+    }
   }
 
   /** How deep the causes of an error are looked at; a chain longer than this is passed on as it is. */
