@@ -266,6 +266,32 @@ class LogEventTest {
   }
 
   @Test
+  @DisplayName("Keys a call never writes")
+  void keysACallNeverWrites() {
+    Call debug = new Call();
+    debug.severity = Severity.DEBUG;
+    debug.attributes = map("db.query.text", "SELECT * FROM customers", "file.name", "customer-jane.txt");
+    JsonNode atDebug = log(debug);
+    assertFalse(atDebug.has("db.query.text"));
+    assertEquals("customer-jane.txt", atDebug.get("file.name").asText());
+
+    Call info = new Call();
+    info.attributes = map("file.name", "customer-jane.txt", "file.path", "/in/customer-jane.txt",
+        "file.directory", "/in");
+    JsonNode atInfo = log(info);
+    for (String key : List.of("file.name", "file.path", "file.directory")) {
+      assertFalse(atInfo.has(key), key);
+    }
+    assertFalse(line.contains("customer-jane"), line);
+    // One warning per rule and element: the statement, then the file keys at INFO.
+    assertEquals(List.of("attributes|never"), warnings.stream()
+        .map(warning -> warning.split("\\|")[0] + "|" + warning.split("\\|")[1]).distinct().toList());
+    assertTrue(warnings.stream().anyMatch(warning -> warning.contains("db.query.text")
+        || warning.contains("statement")), warnings.toString());
+    assertTrue(warnings.stream().anyMatch(warning -> warning.contains("file")), warnings.toString());
+  }
+
+  @Test
   @DisplayName("Rejected entries: what the schema rejects as a value")
   void rejectedAttributeValues() {
     for (Object value : new Object[] {List.of(), List.of("a", 1), 99.5, 600}) {

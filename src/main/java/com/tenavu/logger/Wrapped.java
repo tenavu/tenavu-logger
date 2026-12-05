@@ -1,6 +1,6 @@
 /*
  * Finds the operation a log-request scope wraps (design.md, "Finding the connector of the
- * scope"). Why: plain Java over the public ComponentLocation interface, so the order and the
+ * scope"), and whether it wraps more than one operation of the contract's connectors. Why: plain Java over the public ComponentLocation interface, so the order and the
  * namespaces are tested without a runtime. What can go wrong: nothing is thrown for a scope that
  * wraps no connector; the caller catches anything the runtime's locations throw.
  */
@@ -26,7 +26,8 @@ final class Wrapped {
   /**
    * The first operation under {@code scopePath}, depth first by the numeric indexes of its path,
    * whose namespace is a connector's; {@link CallFields.Target#NONE} when there is none. What an
-   * error handler inside the scope runs is not part of the call.
+   * error handler inside the scope runs is not part of the call, and does not count as another
+   * operation.
    */
   static CallFields.Target find(String scopePath, List<ComponentLocation> all) {
     String prefix = scopePath + "/";
@@ -46,20 +47,23 @@ final class Wrapped {
         candidates.add(new Candidate(order, location, component));
       }
     }
+    boolean several = candidates.stream()
+        .filter(candidate -> CallFields.CONTRACT.contains(candidate.component().getIdentifier().getNamespace()))
+        .count() > 1;
     return candidates.stream().min(Comparator.comparing(Candidate::order, Wrapped::compare))
-        .map(Wrapped::target).orElse(CallFields.Target.NONE);
+        .map(candidate -> target(candidate, several)).orElse(CallFields.Target.NONE);
   }
 
   private record Candidate(List<Integer> order, ComponentLocation location, TypedComponentIdentifier component) {
   }
 
-  private static CallFields.Target target(Candidate candidate) {
+  private static CallFields.Target target(Candidate candidate, boolean several) {
     String namespace = candidate.component().getIdentifier().getNamespace();
-    boolean publish = CallFields.isMessaging(namespace)
-        && "publish".equals(candidate.component().getIdentifier().getName());
+    String name = candidate.component().getIdentifier().getName();
+    boolean publish = CallFields.isMessaging(namespace) && "publish".equals(name);
     ComponentLocation location = candidate.location();
-    return new CallFields.Target(namespace, new TracePointFields.Place(location.getFileName().orElse(null),
-        location.getLineInFile().orElse(null), location.getLocation()), publish);
+    return new CallFields.Target(namespace, name, new TracePointFields.Place(location.getFileName().orElse(null),
+        location.getLineInFile().orElse(null), location.getLocation()), publish, AttributesRule.HTTP_ONLY, several);
   }
 
   /** The numbers of a path under the scope; null for something an error handler runs. */

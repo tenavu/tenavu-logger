@@ -52,6 +52,11 @@ final class LogEvent {
   private static final List<String> DROPPABLE = List.of("tenavu.payload", "tenavu.content", STACK_TRACE);
   private static final int MAX_MASKED_FIELDS = 50;
 
+  /** What a call's fields never carry (contract section 1): a statement at any level. */
+  private static final String QUERY_TEXT = "db.query.text";
+  /** ...and a file's path, name or directory at INFO or above. */
+  private static final Set<String> FILE_NAMES = Set.of("file.path", "file.name", "file.directory");
+
   /** The envelope fields an attribute cannot take (tenavu.* and otel.* are rejected by prefix). */
   private static final Set<String> FILLED = Set.of("timestamp", "severity_text", "severity_number",
       BODY, "service.name", "service.version", "deployment.environment.name");
@@ -263,6 +268,10 @@ final class LogEvent {
           leftOut(key, "key", "the event schema rejects its key");
         } else if (key.equals(STACK_TRACE) && !severity.isDiagnostic()) {
           leftOut(key, "stacktrace", "a stack trace is only written at TRACE or DEBUG");
+        } else if (key.equals(QUERY_TEXT)) {
+          leftOut(key, "never", "the event schema rejects a statement's text at any level");
+        } else if (FILE_NAMES.contains(key) && !severity.isDiagnostic()) {
+          leftOut(key, "never", "the event schema rejects a file's path, name or directory at INFO or above");
         } else {
           top.put(key, value);
         }
@@ -323,6 +332,13 @@ final class LogEvent {
       case TRACE_POINT -> value instanceof String point && TracePoints.ALL.contains(point);
       case OUTCOME -> value instanceof String outcome && OUTCOME_VALUE.matcher(outcome).matches();
       case "http.response.status_code" -> isStatus(value);
+      case "rpc.system.name", "rpc.status_code", "tenavu.soap.fault.subcode", "db.operation.name",
+          "db.response.status_code", "messaging.destination.name", "messaging.message.id" ->
+          value instanceof String text && !text.isEmpty();
+      case "tenavu.db.affected_rows", "file.size" -> isWhole(value);
+      case "tenavu.messaging.delivery_count" -> isWhole(value) && ((BigDecimal) value).signum() > 0;
+      case "tenavu.db.vendor_code" -> isInteger(value) && ((BigDecimal) value).signum() != 0;
+      case "tenavu.messaging.redelivered" -> value instanceof Boolean;
       case ERROR_TYPE_KEY -> value instanceof String type && ERROR_TYPE.matcher(type).matches();
       case DURATION -> isWhole(value);
       default -> isScalar(value) || isUniformArray(value);
@@ -342,6 +358,10 @@ final class LogEvent {
 
   private static boolean isWhole(Object value) {
     return value instanceof BigDecimal number && number.signum() >= 0 && number.stripTrailingZeros().scale() <= 0;
+  }
+
+  private static boolean isInteger(Object value) {
+    return value instanceof BigDecimal number && number.stripTrailingZeros().scale() <= 0;
   }
 
   private static boolean isStatus(Object value) {

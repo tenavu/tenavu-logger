@@ -37,11 +37,12 @@ final class OutboundCall {
   /**
    * The scope's parameters, as evaluated before the call; any of them may be null. {@code payload}
    * and {@code held} are what the message holds before the call, {@code headers} the DEBUG
-   * allow-list and {@code target} the operation the scope wraps.
+   * allow-list, {@code target} the operation the scope wraps and {@code messageAttributes} the
+   * message's attributes before the call.
    */
   record Parameters(String message, String eventName, String processStage, Map<String, Object> attributes,
       String peer, ContentReader.Source payload, TracePointFields.Held held, CallFields.Target target,
-      List<String> headers) {
+      List<String> headers, Object messageAttributes) {
 
     Parameters {
       held = held == null ? TracePointFields.Held.NONE : held;
@@ -51,7 +52,14 @@ final class OutboundCall {
 
     /** A scope with nothing around it but the four parameters of the first version. */
     Parameters(String message, String eventName, String processStage, Map<String, Object> attributes) {
-      this(message, eventName, processStage, attributes, null, null, null, null, null);
+      this(message, eventName, processStage, attributes, null, null, null, null, null, null);
+    }
+
+    /** A scope without the attributes before the call. */
+    Parameters(String message, String eventName, String processStage, Map<String, Object> attributes,
+        String peer, ContentReader.Source payload, TracePointFields.Held held, CallFields.Target target,
+        List<String> headers) {
+      this(message, eventName, processStage, attributes, peer, payload, held, target, headers, null);
     }
   }
 
@@ -78,7 +86,7 @@ final class OutboundCall {
     this.level = level;
     this.parameters = new Parameters(parameters.message(), parameters.eventName(), parameters.processStage(),
         copy(parameters.attributes(), warnings), parameters.peer(), parameters.payload(), parameters.held(),
-        parameters.target(), parameters.headers());
+        parameters.target(), parameters.headers(), parameters.messageAttributes());
   }
 
   /** Runs the processors of the call between the two events, or around one producer.send. */
@@ -97,10 +105,12 @@ final class OutboundCall {
           Result<?, ?> output = result;
           if (publish) {
             write(level, TracePoints.PRODUCER_SEND, "Message sent", since(start), null,
-                () -> callFields.end(target, parameters.peer(), null, level, parameters.headers(), warnings), null);
+                () -> callFields.end(target, parameters.peer(), null, level, parameters.headers(), warnings, null),
+                null);
           } else {
             write(level, TracePoints.CLIENT_END, "Request finished", since(start), null,
-                () -> callFields.end(target, parameters.peer(), output, level, parameters.headers(), warnings),
+                () -> callFields.end(target, parameters.peer(), output, level, parameters.headers(), warnings,
+                    parameters.messageAttributes()),
                 () -> body(output));
           }
           callback.success(result);
@@ -109,13 +119,13 @@ final class OutboundCall {
           // ERROR whatever the level: a failed call is not hidden by a quiet level.
           write(Severity.ERROR, publish ? TracePoints.PRODUCER_SEND : TracePoints.CLIENT_END,
               publish ? "Message not sent" : "Request failed", since(start), errorType(error),
-              () -> callFields.failed(target, parameters.peer()), null);
+              () -> callFields.failed(target, parameters.peer(), publish ? null : error, warnings), null);
           callback.error(passedOn(error));
         });
   }
 
   /** How deep the causes of an error are looked at; a chain longer than this is passed on as it is. */
-  private static final int CAUSE_LIMIT = 64;
+  static final int CAUSE_LIMIT = 64;
 
   /**
    * The error the flow gets, with the type the call raised (SW-336). Mule (CE 4.9.0) looks for a

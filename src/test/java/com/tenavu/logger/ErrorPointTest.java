@@ -103,6 +103,57 @@ class ErrorPointTest {
     assertTrue(trace.warnings.isEmpty(), trace.warnings.toString());
   }
 
+  private Trace typed(String namespace, String identifier, Severity severity) {
+    Trace trace = new Trace("error").at(severity);
+    trace.error = Errors.of(namespace, identifier, "row 42 of customers: ana@example.com",
+        "payments-flow/processors/1 @ app:payments.xml:25", Errors.cause());
+    trace.places = path -> new TracePointFields.Place("payments.xml", 25, path);
+    return trace;
+  }
+
+  @Test
+  @DisplayName("Database error")
+  void databaseError() {
+    for (String identifier : List.of("QUERY_EXECUTION", "CONNECTIVITY", "BAD_SQL_SYNTAX")) {
+      Trace trace = typed("DB", identifier, Severity.ERROR);
+      JsonNode event = trace.run();
+      assertEquals("DB:" + identifier, event.get("error.type").asText());
+      assertEquals(25, event.get("code.line.number").asInt());
+      assertFalse(event.has("exception.message"), identifier);
+      assertFalse(trace.line.contains("ana@example.com"), trace.line);
+    }
+  }
+
+  @Test
+  @DisplayName("SOAP fault")
+  void soapFault() {
+    Trace trace = typed("WSC", "SOAP_FAULT", Severity.ERROR);
+    JsonNode event = trace.run();
+    assertEquals("WSC:SOAP_FAULT", event.get("error.type").asText());
+    assertFalse(event.has("exception.message"));
+    // Another WSC error keeps its description: only the fault repeats data.
+    assertTrue(typed("WSC", "TIMEOUT", Severity.ERROR).run().has("exception.message"));
+  }
+
+  @Test
+  @DisplayName("Stack trace of a database error")
+  void stackTraceOfDatabaseError() {
+    Trace trace = typed("DB", "QUERY_EXECUTION", Severity.DEBUG);
+    JsonNode event = trace.run();
+    assertFalse(event.has("exception.stacktrace"));
+    assertFalse(event.has("exception.message"));
+    assertFalse(trace.line.contains("ana@example.com"), trace.line);
+  }
+
+  @Test
+  @DisplayName("Stack trace of a SOAP fault")
+  void stackTraceOfSoapFault() {
+    Trace trace = typed("WSC", "SOAP_FAULT", Severity.DEBUG);
+    JsonNode event = trace.run();
+    assertFalse(event.has("exception.stacktrace"));
+    assertTrue(typed("WSC", "TIMEOUT", Severity.DEBUG).run().has("exception.stacktrace"));
+  }
+
   @Test
   @DisplayName("Unknown failing component")
   void unknownFailingComponent() {
