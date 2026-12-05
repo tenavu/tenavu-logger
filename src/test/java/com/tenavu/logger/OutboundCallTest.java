@@ -164,6 +164,19 @@ class OutboundCallTest {
   }
 
   @Test
+  @DisplayName("Scope")
+  void scope() {
+    Lines lines = new Lines();
+    LogEvent.Context context = new LogEvent.Context("orders-api", null, "test", "c-1", "orders-flow", false);
+    new OutboundCall(new LogEvent(POLICY, sink), context, sink, lines, Severity.INFO,
+        new OutboundCall.Parameters(null, null, "Card Authorisation", null)).run(chain(() -> { }, null), new Ending());
+    assertEquals("client.start", lines.event(0).get("tenavu.trace_point").asText());
+    assertEquals("client.end", lines.event(1).get("tenavu.trace_point").asText());
+    assertEquals("card_authorisation", lines.event(0).get("tenavu.process.stage").asText());
+    assertEquals("card_authorisation", lines.event(1).get("tenavu.process.stage").asText());
+  }
+
+  @Test
   @DisplayName("Caller's fields: a map the call changes does not change the end event")
   void theCallChangesTheMap() {
     Map<String, Object> attributes = new LinkedHashMap<>(Map.of("com.acme.value", "before"));

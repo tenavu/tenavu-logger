@@ -1,6 +1,6 @@
 /*
  * A logger that drops every message. Why: the benchmark measures what the connector does for an
- * event (read the context, mask, render, set the MDC) and not what an appender does with the
+ * event (read the context, mask, write the JSON line) and not what an appender does with the
  * line, which depends on the application's log4j2.xml.
  */
 package com.tenavu.logger;

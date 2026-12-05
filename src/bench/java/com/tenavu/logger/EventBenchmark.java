@@ -1,8 +1,8 @@
 /*
- * The cost of one event, per rendering (design.md, "Light by rule"). Why: the contract asks for a
+ * The cost of one event (design.md, "Light by rule"). Why: the contract asks for a
  * connector that is light at INFO, and this states the figure. Each benchmark does what the
  * operation does after its parameters are evaluated: derive the trace point's fields, build and
- * mask the event, render it and write it to a logger that drops it. It runs only under the
+ * mask the event, turn it into its JSON line and write it to a logger that drops it. It runs only under the
  * Maven profile bench (docs/performance.md says how); it is not part of the build or of CI.
  *
  * What it does not measure: the appender (the application's log4j2.xml), the evaluation of the
@@ -96,41 +96,20 @@ public class EventBenchmark {
 
   @Benchmark
   public long infoNoContextJson() {
-    EventWriter.write(info, Severity.INFO, event(Severity.INFO, "internal", false), Settings.Format.JSON, WARNINGS);
+    EventWriter.write(info, Severity.INFO, event(Severity.INFO, "internal", false), WARNINGS);
     return info.sink;
   }
 
   @Benchmark
   public long infoContextJson() {
-    EventWriter.write(info, Severity.INFO, event(Severity.INFO, "server.start", false), Settings.Format.JSON, WARNINGS);
-    return info.sink;
-  }
-
-  /** The text line, no MDC: build, render, write. */
-  @Benchmark
-  public long infoContextTextLineOnly() {
-    LogEvent.Built built = event(Severity.INFO, "server.start", false);
-    Severity.INFO.write(info, TextRenderer.render(built.fields(), false));
-    return info.sink;
-  }
-
-  /** What the text rendering does: the line and the MDC, set and restored. */
-  @Benchmark
-  public long infoContextTextMdc() {
-    EventWriter.write(info, Severity.INFO, event(Severity.INFO, "server.start", false), Settings.Format.TEXT, WARNINGS);
+    EventWriter.write(info, Severity.INFO, event(Severity.INFO, "server.start", false), WARNINGS);
     return info.sink;
   }
 
   /** server.start at DEBUG: the listed headers, the query and a masked 4 KB payload. */
   @Benchmark
   public long debugHeadersPayloadJson() {
-    EventWriter.write(debug, Severity.DEBUG, event(Severity.DEBUG, "server.start", true), Settings.Format.JSON, WARNINGS);
-    return debug.sink;
-  }
-
-  @Benchmark
-  public long debugHeadersPayloadTextMdc() {
-    EventWriter.write(debug, Severity.DEBUG, event(Severity.DEBUG, "server.start", true), Settings.Format.TEXT, WARNINGS);
+    EventWriter.write(debug, Severity.DEBUG, event(Severity.DEBUG, "server.start", true), WARNINGS);
     return debug.sink;
   }
 }

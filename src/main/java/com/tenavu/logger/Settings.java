@@ -1,8 +1,8 @@
 /*
- * The two properties that shape how events are written: tenavu.log.format and tenavu.log.headers
- * (contract section 1, "Renderings" and "DEBUG"). Why: plain Java, so a wrong value is tested
- * without a runtime. What can go wrong: a wrong value throws IllegalArgumentException naming the
- * property, which fails the deployment; the message never repeats the value.
+ * The property tenavu.log.headers, the headers an event at DEBUG carries (contract section 1,
+ * "DEBUG"). Why: plain Java, so a wrong value is tested without a runtime. What can go wrong: a
+ * wrong value throws IllegalArgumentException naming the property, which fails the deployment;
+ * the message never repeats the value.
  */
 package com.tenavu.logger;
 
@@ -14,26 +14,14 @@ import java.util.Set;
 import java.util.function.Function;
 
 /** The parsed properties. */
-record Settings(Format format, List<String> headers) {
+record Settings(List<String> headers) {
 
-  /** The rendering of the line. */
-  enum Format { JSON, TEXT }
-
-  static final String FORMAT = "tenavu.log.format";
   static final String HEADERS = "tenavu.log.headers";
   static final String DEFAULT_HEADERS = "content-type,accept,user-agent,x-correlation-id";
 
-  /** Reads both; an absent or empty property takes its default. */
+  /** Reads the property; absent or empty, it takes its default. */
   static Settings of(Function<String, Optional<String>> property) {
-    return new Settings(format(property.apply(FORMAT).orElse("")), headers(property.apply(HEADERS).orElse("")));
-  }
-
-  private static Format format(String value) {
-    return switch (value) {
-      case "", "json" -> Format.JSON;
-      case "text" -> Format.TEXT;
-      default -> throw new IllegalArgumentException(FORMAT + " must be json or text");
-    };
+    return new Settings(headers(property.apply(HEADERS).orElse("")));
   }
 
   private static List<String> headers(String value) {

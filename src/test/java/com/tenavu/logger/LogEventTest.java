@@ -194,6 +194,41 @@ class LogEventTest {
   }
 
   @Test
+  @DisplayName("Upper case")
+  void upperCase() {
+    Call call = new Call();
+    call.processStage = "CARD_AUTHORISATION";
+    assertEquals("card_authorisation", log(call).get("tenavu.process.stage").asText());
+    assertEquals(List.of(), warnings);
+  }
+
+  @Test
+  @DisplayName("Masked stage")
+  void maskedStage() {
+    Call call = new Call();
+    call.processStage = EMAIL;
+    JsonNode event = log(call);
+    assertEquals("redacted", event.get("tenavu.process.stage").asText());
+    assertTrue(texts(event.get("tenavu.masked_fields")).contains("tenavu.process.stage"));
+    assertFalse(everythingLogged().contains(EMAIL));
+  }
+
+  @Test
+  @DisplayName("Nothing left")
+  void nothingLeft() {
+    Call call = new Call();
+    call.processStage = "--";
+    assertFalse(log(call).has("tenavu.process.stage"));
+    assertEquals(1, warnings.size());
+    assertTrue(warnings.get(0).startsWith("processStage|"), warnings.get(0));
+    // An empty stage adds no field and no warning, as any optional parameter.
+    warnings.clear();
+    call.processStage = "";
+    assertFalse(log(call).has("tenavu.process.stage"));
+    assertEquals(List.of(), warnings);
+  }
+
+  @Test
   @DisplayName("Semantic convention attributes")
   void semanticConventionAttributes() {
     Call call = new Call();

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   What the scope adds at DEBUG, as an application that routes tenavu.logger at DEBUG and enables the
-  payload gets it (json rendering).
+  payload gets it in the JSON line.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"

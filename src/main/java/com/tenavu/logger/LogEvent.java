@@ -1,8 +1,8 @@
 /*
  * Builds one log event of the tenavu contract (section 1) as one line of JSON. Why: it is
  * plain Java, so every rule of the event is tested without a runtime. The order matters:
- * attribute keys are checked before masking, values against the schema after it, and the size
- * is measured last, on the line. What can go wrong: nothing is thrown; what fails becomes
+ * attribute keys are checked before masking; after it the process stage is normalised and the
+ * values are checked against the schema; the size is measured last, on the line. What can go wrong: nothing is thrown; what fails becomes
  * "[REDACTED]".
  */
 package com.tenavu.logger;
@@ -112,7 +112,7 @@ final class LogEvent {
     }
   }
 
-  /** The finished event: its fields, for a rendering, and its JSON, which the limit was measured on. */
+  /** The finished event: its fields and its JSON, which the limit was measured on. */
   record Built(Map<String, Object> fields, String json) {
   }
 
@@ -273,8 +273,41 @@ final class LogEvent {
     }
   }
 
+  /**
+   * The process stage in lowercase snake_case (contract section 1, "Process stage"): only A-Z are
+   * folded, whatever the locale, every run of other characters than a-z and 0-9 becomes one _, and
+   * a _ at either end goes. Null when nothing is left: the field is then left out.
+   */
+  static String processStage(String value) {
+    StringBuilder out = new StringBuilder(value.length());
+    boolean gap = false;
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      if (c >= 'A' && c <= 'Z') {
+        c = (char) (c + ('a' - 'A'));
+      }
+      if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+        if (gap && out.length() > 0) {
+          out.append('_');
+        }
+        out.append(c);
+        gap = false;
+      } else {
+        gap = true;
+      }
+    }
+    return out.length() == 0 ? null : out.toString();
+  }
+
   /** Puts a masked top-level value into the event, unless the schema rejects it. */
   private void accept(Map<String, Object> event, String key, Object value) {
+    if (key.equals(PROCESS_STAGE) && value instanceof String stage) {
+      value = processStage(stage);
+      if (value == null) {
+        warnings.warn("processStage", "value", "processStage is left out: nothing is left after normalising");
+        return;
+      }
+    }
     boolean accepted = switch (key) {
       case BODY, FLOW_NAME, PROCESS_STAGE, "http.request.method", "http.route", "url.path",
           STACK_TRACE, "user.id" -> value instanceof String;

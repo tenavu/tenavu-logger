@@ -36,7 +36,7 @@ class EmittedLineIT {
   }
 
   @Test
-  @DisplayName("Text and target: the JSON behind log-to-target is a valid event")
+  @DisplayName("Target: the JSON behind log-to-target is a valid event")
   void everyTargetIsAValidEvent() throws IOException {
     Path file = Path.of(System.getProperty("tenavu.logger.targets"));
     assertTrue(Files.isRegularFile(file), "the MUnit suites kept no target event: " + file);

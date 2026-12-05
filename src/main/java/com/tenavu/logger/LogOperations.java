@@ -130,7 +130,8 @@ public class LogOperations implements Initialisable {
    * @param message the event's body
    * @param eventName a fixed, lowercase, dotted name of the event
    * @param tracePoint server.start, server.end, consumer.start, consumer.end, internal or error
-   * @param processStage the business process stage
+   * @param processStage the business process stage, written in lowercase snake_case (contract §1
+   *     "Process stage"); left out, with a warning, when nothing is left
    * @param outcome the outcome, in lowercase snake_case; server.end and consumer.end compute it
    * @param content what the application chooses to log, masked
    * @param payload the message payload: its size and media type, and at DEBUG on server.* and
@@ -161,21 +162,20 @@ public class LogOperations implements Initialisable {
     if (severity.isEnabled(EVENTS)) {
       LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
           processStage, outcome, content, payload, attributes, messageAttributes, error, status, duration);
-      EventWriter.write(EVENTS, severity, build(correlation, location, severity, fields, warnings),
-          settings.format(), warnings);
+      EventWriter.write(EVENTS, severity, build(correlation, location, severity, fields, warnings), warnings);
     }
   }
 
   /**
-   * Writes the same event as log and returns its JSON, also when the level is not enabled and
-   * whatever tenavu.log.format says. Use it with a target: without one the event replaces the
-   * payload.
+   * Writes the same event as log and returns its JSON, also when the level is not enabled. Use it
+   * with a target: without one the event replaces the payload.
    *
    * @param level TRACE, DEBUG, INFO, WARN or ERROR
    * @param message the event's body
    * @param eventName a fixed, lowercase, dotted name of the event
    * @param tracePoint server.start, server.end, consumer.start, consumer.end, internal or error
-   * @param processStage the business process stage
+   * @param processStage the business process stage, written in lowercase snake_case (contract §1
+   *     "Process stage"); left out, with a warning, when nothing is left
    * @param outcome the outcome, in lowercase snake_case; server.end and consumer.end compute it
    * @param content what the application chooses to log, masked
    * @param payload the message payload, as in log
@@ -207,7 +207,7 @@ public class LogOperations implements Initialisable {
         processStage, outcome, content, payload, attributes, messageAttributes, error, status, duration);
     LogEvent.Built event = build(correlation, location, severity, fields, warnings);
     if (severity.isEnabled(EVENTS)) {
-      EventWriter.write(EVENTS, severity, event, settings.format(), warnings);
+      EventWriter.write(EVENTS, severity, event, warnings);
     }
     return event.json();
   }
@@ -220,7 +220,8 @@ public class LogOperations implements Initialisable {
    * @param level the level of the events of a call that succeeds: TRACE, DEBUG, INFO, WARN or ERROR
    * @param message the body of the events; without it they say how the call went
    * @param eventName a fixed, lowercase, dotted name of the events
-   * @param processStage the business process stage
+   * @param processStage the business process stage, written in lowercase snake_case (contract §1
+   *     "Process stage"); left out, with a warning, when nothing is left
    * @param peer the logical name of what is called, written as server.service.name
    * @param payload what the call sends, for its size and media type and, at DEBUG, its masked value
    * @param attributes further top-level fields, with dotted keys, read before the call
@@ -251,7 +252,7 @@ public class LogOperations implements Initialisable {
 
           @Override
           public void write(Severity severity, LogEvent.Built event) {
-            EventWriter.write(EVENTS, severity, event, settings.format(), warnings);
+            EventWriter.write(EVENTS, severity, event, warnings);
           }
         },
         severity,

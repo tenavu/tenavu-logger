@@ -39,6 +39,7 @@ class TracePointVectorsTest {
           case "query" -> query(vector);
           case "message" -> message(vector);
           case "media_type" -> mediaType(vector);
+          case "process_stage" -> processStage(vector);
           default -> throw new AssertionError("unknown rule " + rule);
         }
       } catch (AssertionError e) {
@@ -47,8 +48,8 @@ class TracePointVectorsTest {
       executed.merge(rule, 1, Integer::sum);
     }
     assertEquals(List.of(), failures);
-    // The four rules of the file ran; a rule added to the contract fails here until it is run.
-    assertEquals(List.of("outcome", "query", "message", "media_type"), List.copyOf(executed.keySet()));
+    // The five rules of the file ran; a rule added to the contract fails here until it is run.
+    assertEquals(List.of("outcome", "query", "message", "media_type", "process_stage"), List.copyOf(executed.keySet()));
     assertTrue(executed.values().stream().allMatch(count -> count > 0));
   }
 
@@ -92,5 +93,12 @@ class TracePointVectorsTest {
     JsonNode event = trace.run();
     assertEquals(expected.isNull(), !event.has("tenavu.media_type"));
     assertFalse(expected.isNull() && actual != null);
+  }
+
+  /** The inputs are already after the data policy: the normaliser is called directly; null is "left out". */
+  private static void processStage(JsonNode vector) {
+    JsonNode expected = vector.get("expected").get("process_stage");
+    assertEquals(expected.isNull() ? null : expected.asText(),
+        LogEvent.processStage(vector.get("input").get("process_stage").asText()));
   }
 }
