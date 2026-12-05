@@ -5,7 +5,7 @@ Which log4j2 logger under `tenavu.logger` each event is written to, so that an a
 ## ADDED Requirements
 
 ### Requirement: Logger of a trace point
-Without `category`, the extension SHALL write an event to `tenavu.logger.server`, `.consumer`, `.internal` or `.error` by its trace point, to `tenavu.logger.client.<connector>` or `.producer.<connector>` for the scope's events, and to `tenavu.logger` without a trace point or with one the event does not keep. An unknown connector SHALL give `.client` or `.producer`.
+Without `loggerCategory`, the extension SHALL write an event to `tenavu.logger.server`, `.consumer`, `.internal` or `.error` by its trace point, to `tenavu.logger.client.<connector>` or `.producer.<connector>` for the scope's events, and to `tenavu.logger` without a trace point or with one the event does not keep. An unknown connector SHALL give `.client` or `.producer`.
 
 #### Scenario: By trace point
 - **WHEN** a flow logs `server.start`, `internal`, an event with no trace point, and makes an `http:request` inside the scope
