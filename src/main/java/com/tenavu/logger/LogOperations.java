@@ -6,7 +6,8 @@
  *
  * How to use: <tenavu-logger:log message="#['Order received']"/>. The application sets
  * tenavu.environment.name, and may set tenavu.service.version, tenavu.payload.enabled and the
- * data policy (tenavu/policy.yaml), tenavu.api.layer and tenavu.business_key.adopt. What can
+ * data policy (tenavu/policy.yaml), tenavu.api.layer, tenavu.business_key.adopt and
+ * tenavu.summary.enabled: the stages and calls recorded here are what an end summarises. What can
  * go wrong: a missing or wrong property or a policy that cannot load fails the deployment; after
  * the parameters are evaluated, logging does not fail the flow.
  *
@@ -22,6 +23,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 import javax.inject.Inject;
 
@@ -75,7 +77,8 @@ public class LogOperations implements Initialisable {
   private static final Set<String> PAYLOAD_SIZE_POINTS =
       Set.of(TracePoints.SERVER_START, TracePoints.SERVER_END, TracePoints.CONSUMER_START);
   private final Map<String, Triggers.Source> sources = new ConcurrentHashMap<>();
-  private final Map<String, java.util.Optional<TracePointFields.Place>> places = new ConcurrentHashMap<>();
+  /** For the location of a failing component, on an error event and in a summary. */
+  private final Function<String, TracePointFields.Place> places = TracePointFields.places(() -> locator);
   /** The operation each scope wraps and how its attributes are read, found at its first execution. */
   private final Targets targets = new Targets(() -> locator.findAllLocations(), this::extensions);
   private final CallFields callFields = new CallFields(reader);
@@ -140,7 +143,8 @@ public class LogOperations implements Initialisable {
     // Before the level check: a disabled end still forgets its start, a disabled start still takes
     // the business key, and either replaces the automatic one.
     String execution = byHand(tracePoint, correlation.getEventId());
-    Long duration = flowDuration(tracePoint, execution, warnings);
+    FlowStarts.Ended ended = flowStart(tracePoint, execution, warnings);
+    stage(tracePoint, processStage, correlation.getEventId(), warnings);
     boolean boundary = TracePoints.startsFlow(tracePoint) || TracePoints.endsFlow(tracePoint);
     TracePointFields.Trail taken = boundary
         ? trail(tracePoint, businessKey, messageAttributes, execution, warnings)
@@ -154,7 +158,7 @@ public class LogOperations implements Initialisable {
           : trail(tracePoint, businessKey, messageAttributes, execution, warnings);
       LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
           processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
-          duration);
+          ended.durationMs()).with(summary(ended, error, warnings));
       EventWriter.write(events, severity, build(correlation, location, severity, trail, fields, warnings), warnings);
     }
   }
@@ -205,11 +209,12 @@ public class LogOperations implements Initialisable {
     Warnings warnings = warnings(location);
     Severity severity = Severity.of(level, warnings);
     String execution = byHand(tracePoint, correlation.getEventId());
-    Long duration = flowDuration(tracePoint, execution, warnings);
+    FlowStarts.Ended ended = flowStart(tracePoint, execution, warnings);
+    stage(tracePoint, processStage, correlation.getEventId(), warnings);
     TracePointFields.Trail trail = trail(tracePoint, businessKey, messageAttributes, execution, warnings);
     LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
         processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
-        duration);
+        ended.durationMs()).with(summary(ended, error, warnings));
     LogEvent.Built event = build(correlation, location, severity, trail, fields, warnings);
     Logger events = CATEGORIES.operation(tracePoint, loggerCategory, warnings);
     if (severity.isEnabled(events)) {
@@ -256,6 +261,8 @@ public class LogOperations implements Initialisable {
       CompletionCallback<Object, Object> callback) {
     Warnings warnings = warnings(location);
     Severity severity = Severity.of(level, warnings);
+    // Once for the scope, whatever its events.
+    stage(null, processStage, correlation.getEventId(), warnings);
     CallFields.Target target = targets.of(location.getLocation(), warnings);
     // One logger for both events of this execution, known once the wrapped connector is.
     Logger events = CATEGORIES.call(target.publish(), target.connector(), loggerCategory, warnings);
@@ -278,7 +285,10 @@ public class LogOperations implements Initialisable {
         new OutboundCall.Parameters(message, eventName, processStage, attributes, peer, source(payload),
             severity.isEnabled(events) ? held(payload) : TracePointFields.Held.NONE,
             target, loaded.settings().headers(), messageAttributes),
-        callFields)
+        callFields,
+        loaded.settings().summary()
+            ? OutboundCall.Calls.of(STARTS, correlation.getEventId(), warnings)
+            : OutboundCall.Calls.NONE)
         .run(operations, callback);
   }
 
@@ -330,16 +340,44 @@ public class LogOperations implements Initialisable {
   }
 
   /**
-   * Records the start of a flow, or takes it for the end; the duration is null for every other
-   * trace point and for an end whose start is not held.
+   * Records the start of a flow, or takes it for the end; nothing is taken by any other trace
+   * point or by an end whose start is not held.
    */
-  private Long flowDuration(String tracePoint, String eventId, Warnings warnings) {
+  private FlowStarts.Ended flowStart(String tracePoint, String eventId, Warnings warnings) {
     if (TracePoints.startsFlow(tracePoint)) {
       STARTS.start(eventId, warnings);
     } else if (TracePoints.endsFlow(tracePoint)) {
-      return STARTS.end(eventId);
+      return STARTS.take(eventId);
     }
-    return null;
+    return FlowStarts.Ended.NONE;
+  }
+
+  /** Records the stage for the summary, whatever the level; an end's own stage is not one. */
+  private void stage(String tracePoint, String processStage, String eventId, Warnings warnings) {
+    if (!loaded.settings().summary() || TracePoints.endsFlow(tracePoint)) {
+      return;
+    }
+    try {
+      STARTS.stage(eventId, processStage, warnings);
+    } catch (RuntimeException | StackOverflowError e) {
+      STARTS.lose(eventId);
+      warnings.warn("summary", "failed", "tenavu.summary is left out: a stage could not be recorded ("
+          + e.getClass().getName() + ")");
+    }
+  }
+
+  /** The summary an end carries, with the error it is given; null when it carries none. */
+  private Map<String, Object> summary(FlowStarts.Ended ended, Object error, Warnings warnings) {
+    if (!ended.carries() || !loaded.settings().summary()) {
+      return null;
+    }
+    try {
+      return Summary.of(ended.summary(), error, places);
+    } catch (RuntimeException | StackOverflowError | LinkageError e) {
+      warnings.warn("summary", "failed", "tenavu.summary is left out: it could not be built ("
+          + e.getClass().getName() + ")");
+      return null;
+    }
   }
 
   private LogEvent.Fields fields(ComponentLocation location, Severity severity, Warnings warnings,
@@ -349,7 +387,7 @@ public class LogOperations implements Initialisable {
     TracePointFields.Derived derived = context.derive(new TracePointFields.Inputs(tracePoint, severity,
         messageAttributes, tracePoint != null && PAYLOAD_SIZE_POINTS.contains(tracePoint) ? held(payload) : TracePointFields.Held.NONE,
         error, status, duration, sourceOf(tracePoint, location),
-        loaded.settings().headers(), this::placeOf, outcomeCategory), warnings);
+        loaded.settings().headers(), places, outcomeCategory), warnings);
     return new LogEvent.Fields(message.getValue(), eventName, tracePoint, processStage, outcome,
         source(content), source(payload), attributes, null, derived);
   }
@@ -377,23 +415,6 @@ public class LogOperations implements Initialisable {
         return Triggers.OTHER;
       }
     });
-  }
-
-  /** The place of the component a failing-component text names; null when unknown. */
-  private TracePointFields.Place placeOf(String path) {
-    if (locator == null) {
-      return null;
-    }
-    return places.computeIfAbsent(path, key -> {
-      try {
-        return locator.find(Location.builderFromStringRepresentation(key).build())
-            .map(Component::getLocation)
-            .map(place -> new TracePointFields.Place(place.getFileName().orElse(null),
-                place.getLineInFile().orElse(null), place.getLocation()));
-      } catch (RuntimeException e) {
-        return java.util.Optional.empty();
-      }
-    }).orElse(null);
   }
 
   private static ContentReader.Source source(TypedValue<Object> typed) {

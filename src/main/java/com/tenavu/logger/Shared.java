@@ -68,6 +68,8 @@ final class Shared {
     } catch (IllegalArgumentException e) {
       throw new IllegalStateException("tenavu-logger: " + e.getMessage(), e);
     }
+    // The map of starts keeps nothing for the summaries when they are off.
+    STARTS.summaries(settings.summary());
     try {
       DataPolicy policy = Policies.of(application.get(), Policies.lookup(property));
       return new Loaded(policy, settings, serviceName, serviceVersion, environment, enabled.equals("true"));

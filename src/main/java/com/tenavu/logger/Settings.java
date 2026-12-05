@@ -1,7 +1,8 @@
 /*
  * The properties tenavu.log.headers, the headers an event at DEBUG carries (contract section 1,
- * "DEBUG"), tenavu.api.layer and tenavu.business_key.adopt ("API layer", "Business key"). Why: plain Java, so a wrong value is tested without a runtime. What can go wrong: a
- * wrong value throws IllegalArgumentException naming the property, which fails the deployment;
+ * "DEBUG"), tenavu.api.layer and tenavu.business_key.adopt ("API layer", "Business key") and
+ * tenavu.summary.enabled ("Summary"). Why: plain Java, so a wrong value is tested without a
+ * runtime. What can go wrong: a wrong value throws IllegalArgumentException naming the property, which fails the deployment;
  * the message never repeats the value.
  */
 package com.tenavu.logger;
@@ -14,12 +15,13 @@ import java.util.Set;
 import java.util.function.Function;
 
 /** The parsed properties. */
-record Settings(List<String> headers, String apiLayer, boolean adopt) {
+record Settings(List<String> headers, String apiLayer, boolean adopt, boolean summary) {
 
   static final String HEADERS = "tenavu.log.headers";
   static final String DEFAULT_HEADERS = "content-type,accept,user-agent,x-correlation-id";
   static final String LAYER = "tenavu.api.layer";
   static final String ADOPT = "tenavu.business_key.adopt";
+  static final String SUMMARY = "tenavu.summary.enabled";
   private static final String EXPERIENCE = "experience";
   private static final Set<String> LAYERS = Set.of(EXPERIENCE, "process", "system");
 
@@ -27,7 +29,7 @@ record Settings(List<String> headers, String apiLayer, boolean adopt) {
   static Settings of(Function<String, Optional<String>> property) {
     String layer = layer(property.apply(LAYER).orElse(""));
     return new Settings(headers(property.apply(HEADERS).orElse("")), layer,
-        adopt(property.apply(ADOPT).orElse(""), layer));
+        adopt(property.apply(ADOPT).orElse(""), layer), summary(property.apply(SUMMARY).orElse("")));
   }
 
   /** Compared exactly; null when the application names none. */
@@ -50,6 +52,14 @@ record Settings(List<String> headers, String apiLayer, boolean adopt) {
       throw new IllegalArgumentException(ADOPT + " must be true or false");
     }
     return value.equals("true");
+  }
+
+  /** Compared exactly; absent or empty is true. */
+  private static boolean summary(String value) {
+    if (!value.isEmpty() && !value.equals("true") && !value.equals("false")) {
+      throw new IllegalArgumentException(SUMMARY + " must be true or false");
+    }
+    return !value.equals("false");
   }
 
   private static List<String> headers(String value) {

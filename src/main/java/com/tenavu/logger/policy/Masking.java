@@ -27,7 +27,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Contract section 2: "Which rule wins", "Modes", "Strict mode", "Floor detectors on keys",
- * "Values outside content and payload" and "When masking fails". Never changes its input.
+ * "Values outside content and payload", "The summary" and "When masking fails". Never changes its
+ * input.
  */
 final class Masking {
 
@@ -47,6 +48,11 @@ final class Masking {
 
   private static final String USER_ID = "user.id";
   private static final String MASKED_FIELDS = "tenavu.masked_fields";
+  private static final String SUMMARY = "tenavu.summary";
+  /** The patterns the event schema gives a summary's connector and error type, at most 64 long. */
+  private static final Pattern CONNECTOR = Pattern.compile("[a-z][a-z0-9-]{0,63}");
+  private static final Pattern ERROR_TYPE = Pattern.compile("[A-Z][A-Z0-9_-]*:[A-Z][A-Z0-9_]*");
+  private static final int ERROR_TYPE_LIMIT = 64;
   /** Exact keys: any other key, "service." and "severity_" ones too, is masked. */
   private static final Set<String> ENVELOPE = Set.of(
       "timestamp", "severity_text", "severity_number", "trace_id", "span_id", "service.name",
@@ -300,6 +306,13 @@ final class Masking {
         out.put(key, REDACTED);
         continue;
       }
+      if (key.equals(SUMMARY) && value instanceof Map<?, ?> summary) {
+        Map<String, Object> masked = summary(summary);
+        if (masked != null) {
+          out.put(key, masked);
+        }
+        continue;
+      }
       out.put(key, guarded(key, () -> attribute(value, key)));
     }
     return out;
@@ -346,6 +359,79 @@ final class Masking {
     }
     // An attribute array has one type, so a masked number redacts the whole of it.
     return numberMasked ? REDACTED : out;
+  }
+
+  // ---- the summary ----
+
+  /**
+   * The floor and the detectors on each string and number, as outside content and payload; no
+   * allow, strict mode, fields or names. One path for the whole of it. A summary that cannot be
+   * masked is left out whole (null), and so is one left empty.
+   */
+  private Map<String, Object> summary(Map<?, ?> summary) {
+    try {
+      Map<String, Object> masked = summaryObject(summary);
+      return masked.isEmpty() ? null : masked;
+    } catch (RuntimeException | StackOverflowError error) {
+      paths.remove(SUMMARY);
+      Warn.safely(LOG, "Masking failed on the summary with {}: it is left out", error.getClass().getName());
+      return null;
+    }
+  }
+
+  /** The summary, an entry of calls or causes, or the error: what the event schema accepts of it. */
+  private Map<String, Object> summaryObject(Map<?, ?> object) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    for (Map.Entry<?, ?> entry : object.entrySet()) {
+      String key = (String) entry.getKey();
+      Object value = entry.getValue();
+      if (value instanceof Map<?, ?> inner) {
+        Map<String, Object> masked = summaryObject(inner);
+        if (!masked.isEmpty()) {
+          out.put(key, masked);
+        }
+      } else if (value instanceof List<?> list) {
+        List<Object> items = new ArrayList<>(list.size());
+        for (Object item : list) {
+          if (item instanceof Map<?, ?> inner) {
+            Map<String, Object> masked = summaryObject(inner);
+            if (!masked.isEmpty()) {
+              items.add(masked);
+            }
+          } else if (scalar(item, SUMMARY, false, false) instanceof String stage) {
+            // The only list of strings: the stages, normalised after masking.
+            String normalised = DataPolicy.processStage(stage);
+            if (normalised != null) {
+              items.add(normalised);
+            }
+          }
+        }
+        if (!items.isEmpty()) {
+          out.put(key, items);
+        }
+      } else {
+        Object masked = scalar(value, SUMMARY, false, false);
+        if (accepted(key, masked)) {
+          out.put(key, masked);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Whether the event schema takes the masked value: a masked number became a string. */
+  private static boolean accepted(String key, Object value) {
+    return switch (key) {
+      case "tenavu.duration_ms" -> value instanceof BigDecimal number && number.signum() >= 0;
+      case "code.line.number", "stages_omitted", "calls_omitted", "causes_omitted" ->
+          value instanceof BigDecimal number && number.signum() > 0;
+      case "http.response.status_code" -> value instanceof BigDecimal number
+          && number.compareTo(BigDecimal.valueOf(100)) >= 0 && number.compareTo(BigDecimal.valueOf(599)) <= 0;
+      case "tenavu.connector" -> value instanceof String name && CONNECTOR.matcher(name).matches();
+      case "error.type" -> value instanceof String type && type.length() <= ERROR_TYPE_LIMIT
+          && ERROR_TYPE.matcher(type).matches();
+      default -> value instanceof String text && !text.isEmpty();
+    };
   }
 
   // ---- failing closed ----

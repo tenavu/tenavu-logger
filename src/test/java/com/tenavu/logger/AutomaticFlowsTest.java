@@ -72,7 +72,7 @@ class AutomaticFlowsTest {
 
   private AutomaticFlows flows(Executions traced, FlowModel model) {
     return new AutomaticFlows(LOADED, Set.of("excluded"), () -> model, traced, starts, keys,
-        new Categories(name -> logger));
+        new Categories(name -> logger), path -> null);
   }
 
   private static FlowModel nothingByHand() {

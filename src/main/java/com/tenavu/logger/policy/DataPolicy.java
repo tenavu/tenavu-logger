@@ -58,6 +58,32 @@ public final class DataPolicy {
     return Names.isFloor(name);
   }
 
+  /**
+   * A process stage in lowercase snake_case (contract section 1, "Process stage"): only A-Z are
+   * folded, whatever the locale, every run of other characters than a-z and 0-9 becomes one _, and
+   * a _ at either end goes. Null when nothing is left.
+   */
+  public static String processStage(String value) {
+    StringBuilder out = new StringBuilder(value.length());
+    boolean gap = false;
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      if (c >= 'A' && c <= 'Z') {
+        c = (char) (c + ('a' - 'A'));
+      }
+      if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+        if (gap && out.length() > 0) {
+          out.append('_');
+        }
+        out.append(c);
+        gap = false;
+      } else {
+        gap = true;
+      }
+    }
+    return out.length() == 0 ? null : out.toString();
+  }
+
   /** Masks a value made of maps, lists, strings, numbers, booleans and nulls. */
   public Masked mask(Section section, Object value) {
     return new Masking(rules, text).section(section, value);
@@ -77,7 +103,9 @@ public final class DataPolicy {
 
   /**
    * Masks the top-level values of an event (everything but {@code content} and {@code payload}),
-   * by key. Envelope fields pass; {@code user.id} is always redacted. The value is a map, or
+   * by key. Envelope fields pass; {@code user.id} is always redacted; {@code tenavu.summary} is
+   * masked value by value, its stages then normalised, and is left out when nothing of it can be
+   * returned (section 2, the summary). The value is a map, or
    * {@code "[REDACTED]"} when the given map cannot be read.
    */
   public Masked maskAttributes(Map<String, ?> attributes) {

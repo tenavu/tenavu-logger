@@ -607,6 +607,23 @@
                   </arguments>
                 </configuration>
               </execution>
+              <!-- The heap the summaries hold at their bound (docs/performance.md). -->
+              <execution>
+                <id>memory</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>exec</goal>
+                </goals>
+                <configuration>
+                  <executable>${java.home}/bin/java</executable>
+                  <classpathScope>test</classpathScope>
+                  <arguments>
+                    <argument>-classpath</argument>
+                    <classpath/>
+                    <argument>com.tenavu.logger.SummaryMemory</argument>
+                  </arguments>
+                </configuration>
+              </execution>
             </executions>
           </plugin>
         </plugins>

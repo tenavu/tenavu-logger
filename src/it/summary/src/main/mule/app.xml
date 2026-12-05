@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  One flow for each scenario of the execution-summary spec. A flow with no source logs its own
+  start and end and is called by flow-ref; a flow with a listener has automatic events and no
+  element of the connector, unless its scenario needs one.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+        http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <http:listener-config name="listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+
+  <!-- Named by tenavu.trace.peers.Payments_HTTP. -->
+  <http:request-config name="Payments_HTTP" doc:name="Payments">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <http:request-config name="self" doc:name="Request">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <!-- Nothing listens on port 1. -->
+  <http:request-config name="closed" doc:name="Closed port">
+    <http:request-connection host="127.0.0.1" port="1"/>
+  </http:request-config>
+
+  <vm:config name="queues" doc:name="VM">
+    <vm:queues>
+      <vm:queue queueName="sent"/>
+      <vm:queue queueName="done"/>
+    </vm:queues>
+  </vm:config>
+
+  <db:config name="h2" doc:name="H2 in memory">
+    <db:generic-connection url="jdbc:h2:mem:tenavu-summary;DB_CLOSE_DELAY=-1" driverClassName="org.h2.Driver" user="sa"/>
+  </db:config>
+
+  <!-- The called system: excluded from the automatic flows, as broken is. -->
+  <flow name="service">
+    <http:listener config-ref="listener" path="/service" doc:name="Service">
+      <http:response statusCode="201"/>
+    </http:listener>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="broken">
+    <http:listener config-ref="listener" path="/broken" doc:name="Broken">
+      <http:error-response statusCode="500"/>
+    </http:listener>
+    <raise-error type="APP:BROKEN" doc:name="Fail"/>
+  </flow>
+
+  <flow name="hand">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <tenavu-logger:log processStage="Received" message="step" doc:name="Stage"/>
+    <tenavu-logger:log-request doc:name="Wrap">
+      <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+    </tenavu-logger:log-request>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.hand" message="end" processStage="finished" doc:name="End"/>
+  </flow>
+
+  <flow name="quiet">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+    <tenavu-logger:log-request doc:name="Wrap">
+      <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+    </tenavu-logger:log-request>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.quiet" message="end" doc:name="End"/>
+  </flow>
+
+  <flow name="nothing">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <tenavu-logger:log message="step" doc:name="No stage"/>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.nothing" message="end" doc:name="End"/>
+  </flow>
+
+  <flow name="no-start">
+    <tenavu-logger:log processStage="lost" message="step" doc:name="Stage"/>
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.no_start" message="end" doc:name="End"/>
+  </flow>
+
+  <flow name="two-ends">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <tenavu-logger:log processStage="once" message="step" doc:name="Stage"/>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.first" message="end" doc:name="End"/>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.second" message="end" doc:name="End"/>
+  </flow>
+
+  <flow name="in-private">
+    <tenavu-logger:log processStage="in_private" message="step" doc:name="Stage"/>
+  </flow>
+
+  <flow name="private-and-routes">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <flow-ref name="in-private" doc:name="Private flow"/>
+    <scatter-gather doc:name="Two routes">
+      <route>
+        <tenavu-logger:log-request doc:name="Wrap">
+          <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+        </tenavu-logger:log-request>
+      </route>
+      <route>
+        <vm:publish config-ref="queues" queueName="sent" doc:name="Publish">
+          <vm:content>#["one"]</vm:content>
+        </vm:publish>
+      </route>
+    </scatter-gather>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.private" message="end" doc:name="End"/>
+  </flow>
+
+  <!-- Its own start and end, run once the caller's end has carried the summary. -->
+  <flow name="later">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <tenavu-logger:log processStage="later" message="step" doc:name="Stage"/>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.later" message="end" doc:name="End"/>
+  </flow>
+
+  <flow name="after-the-end">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <tenavu-logger:log processStage="before" message="step" doc:name="Stage"/>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.after" message="end" doc:name="End"/>
+    <async doc:name="After the end">
+      <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+      <flow-ref name="later" doc:name="A start and an end of its own"/>
+      <vm:publish config-ref="queues" queueName="done" doc:name="Done">
+        <vm:content>#["done"]</vm:content>
+      </vm:publish>
+    </async>
+    <vm:consume config-ref="queues" queueName="done" timeout="10" timeoutUnit="SECONDS" doc:name="Wait for it"/>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.after_again" message="end" doc:name="End"/>
+  </flow>
+
+  <flow name="second-start">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <tenavu-logger:log processStage="kept" message="step" doc:name="Stage"/>
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.second_start" message="end" doc:name="End"/>
+  </flow>
+
+  <flow name="table">
+    <db:execute-script config-ref="h2" doc:name="Table">
+      <db:sql>CREATE TABLE IF NOT EXISTS clients (name VARCHAR(100) PRIMARY KEY); MERGE INTO clients VALUES ('synthetic-row-value')</db:sql>
+    </db:execute-script>
+  </flow>
+
+  <flow name="http-and-db">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+    <try doc:name="Keep going">
+      <db:insert config-ref="h2" doc:name="The same row again">
+        <db:sql>INSERT INTO clients VALUES (:name)</db:sql>
+        <db:input-parameters>#[{name: "synthetic-row-value"}]</db:input-parameters>
+      </db:insert>
+      <error-handler>
+        <on-error-continue doc:name="Caught"/>
+      </error-handler>
+    </try>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.http_db" message="end" doc:name="End"/>
+  </flow>
+
+  <flow name="same-system">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <http:request config-ref="Payments_HTTP" method="GET" path="/service" doc:name="Request /service"/>
+    <http:request config-ref="Payments_HTTP" method="GET" path="/service" doc:name="Request /service"/>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.same" message="end" doc:name="End"/>
+  </flow>
+
+  <flow name="expression">
+    <http:listener config-ref="listener" path="/expression" doc:name="Source"><http:error-response statusCode="500"/></http:listener>
+    <set-variable variableName="number" value="#[('abc') as Number]" doc:name="Fails"/>
+  </flow>
+
+  <flow name="failed-call">
+    <http:listener config-ref="listener" path="/failed-call" doc:name="Source"><http:error-response statusCode="500"/></http:listener>
+    <http:request config-ref="self" method="GET" path="/broken" doc:name="Request /broken"/>
+  </flow>
+
+  <flow name="no-message">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <try doc:name="Keep the error">
+      <http:request config-ref="closed" method="GET" path="/synthetic-token-value" doc:name="Request"/>
+      <error-handler>
+        <on-error-continue doc:name="Caught">
+          <set-variable variableName="description" value="#[error.description]" doc:name="Its description"/>
+          <tenavu-logger:log tracePoint="server.end" eventName="sum.no_message" message="end" doc:name="End"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <flow name="in-a-handler">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <try doc:name="Keep the error">
+      <raise-error type="APP:HANDLED" description="raised" doc:name="Fail"/>
+      <error-handler>
+        <on-error-continue doc:name="Caught">
+          <tenavu-logger:log tracePoint="server.end" eventName="sum.handler" message="end" doc:name="End"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <flow name="scatter">
+    <http:listener config-ref="listener" path="/scatter" doc:name="Source"><http:error-response statusCode="500"/></http:listener>
+    <scatter-gather doc:name="One route fails">
+      <route>
+        <set-payload value="fine" doc:name="Works"/>
+      </route>
+      <route>
+        <raise-error type="APP:ROUTE" doc:name="Fails"/>
+      </route>
+    </scatter-gather>
+  </flow>
+
+  <flow name="seven">
+    <http:listener config-ref="listener" path="/seven" doc:name="Source"><http:error-response statusCode="500"/></http:listener>
+    <scatter-gather doc:name="Seven fail">
+      <route>
+        <raise-error type="APP:ROUTE" doc:name="Fails"/>
+      </route>
+      <route>
+        <raise-error type="APP:ROUTE" doc:name="Fails"/>
+      </route>
+      <route>
+        <raise-error type="APP:ROUTE" doc:name="Fails"/>
+      </route>
+      <route>
+        <raise-error type="APP:ROUTE" doc:name="Fails"/>
+      </route>
+      <route>
+        <raise-error type="APP:ROUTE" doc:name="Fails"/>
+      </route>
+      <route>
+        <raise-error type="APP:ROUTE" doc:name="Fails"/>
+      </route>
+      <route>
+        <raise-error type="APP:ROUTE" doc:name="Fails"/>
+      </route>
+    </scatter-gather>
+  </flow>
+
+  <flow name="below-the-level">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <tenavu-logger:log processStage="below" message="step" level="DEBUG" doc:name="Stage"/>
+    <tenavu-logger:log tracePoint="server.end" eventName="sum.below" message="end" doc:name="End"/>
+  </flow>
+</mule>

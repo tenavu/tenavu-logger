@@ -21,11 +21,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
+import org.mule.runtime.api.component.Component;
+import org.mule.runtime.api.component.location.ConfigurationComponentLocator;
+import org.mule.runtime.api.component.location.Location;
 import org.mule.runtime.api.message.Error;
 import org.mule.runtime.api.message.ErrorType;
 
@@ -359,7 +365,7 @@ final class TracePointFields {
   }
 
   /** The failing component names a location before its first " @ "; unknown ones leave no field. */
-  private static void place(Error error, Function<String, Place> places, Map<String, Object> fields) {
+  static void place(Error error, Function<String, Place> places, Map<String, Object> fields) {
     String failing = error.getFailingComponent();
     if (failing == null || places == null) {
       return;
@@ -376,6 +382,30 @@ final class TracePointFields {
     put(fields, "tenavu.component.path", place.path());
     put(fields, "code.file.path", place.file());
     put(fields, "code.line.number", place.line());
+  }
+
+  /**
+   * The place of the component a failing-component text names, from the configuration, each path
+   * looked up once; null when unknown.
+   */
+  static Function<String, Place> places(Supplier<ConfigurationComponentLocator> locator) {
+    Map<String, Optional<Place>> found = new ConcurrentHashMap<>();
+    return path -> {
+      ConfigurationComponentLocator configuration = locator.get();
+      if (configuration == null) {
+        return null;
+      }
+      return found.computeIfAbsent(path, key -> {
+        try {
+          return configuration.find(Location.builderFromStringRepresentation(key).build())
+              .map(Component::getLocation)
+              .map(place -> new Place(place.getFileName().orElse(null), place.getLineInFile().orElse(null),
+                  place.getLocation()));
+        } catch (RuntimeException e) {
+          return Optional.empty();
+        }
+      }).orElse(null);
+    };
   }
 
   // Pure rules, pinned by the contract's trace point vectors.

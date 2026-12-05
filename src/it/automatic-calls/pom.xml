@@ -155,6 +155,9 @@
                 <tenavu.environment.name>test</tenavu.environment.name>
                 <tenavu.trace.peers.Payments_HTTP>payments-api</tenavu.trace.peers.Payments_HTTP>
                 <tenavu.test.output>${project.build.directory}</tenavu.test.output>
+                <!-- For the summary-* flows: flow events too, with the other sources left out. -->
+                <tenavu.trace.flows.enabled>true</tenavu.trace.flows.enabled>
+                <tenavu.trace.flows.exclude>service,broken,static-files</tenavu.trace.flows.exclude>
               </systemPropertyVariables>
             </configuration>
           </plugin>

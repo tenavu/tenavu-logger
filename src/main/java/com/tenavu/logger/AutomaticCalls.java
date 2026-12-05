@@ -46,6 +46,8 @@ final class AutomaticCalls {
   private final Supplier<? extends Iterable<ExtensionModel>> extensions;
   private final BusinessKeys keys;
   private final Categories categories;
+  /** Where the calls of an execution are recorded for its summary. */
+  private final FlowStarts starts;
   private final CallFields callFields = new CallFields(new ContextReader());
   private final Set<String> warned = ConcurrentHashMap.newKeySet();
   /** A component's parameters as the configuration has them, defaults included; empty when unreadable. */
@@ -69,7 +71,8 @@ final class AutomaticCalls {
 
   AutomaticCalls(Shared.Loaded loaded, Set<String> connectors, Function<String, java.util.Optional<String>> property,
       Supplier<? extends Iterable<ExtensionModel>> extensions, Function<ComponentLocation, Map<?, ?>> configured,
-      BusinessKeys keys, Categories categories) {
+      BusinessKeys keys, Categories categories, FlowStarts starts) {
+    this.starts = starts;
     this.loaded = loaded;
     this.connectors = connectors;
     this.property = property;
@@ -243,7 +246,10 @@ final class AutomaticCalls {
           Severity.INFO,
           new OutboundCall.Parameters(null, null, null, null, peer(parameters), null, held, called,
               loaded.settings().headers(), attributesBefore),
-          callFields);
+          callFields,
+          loaded.settings().summary()
+              ? OutboundCall.Calls.of(starts, event.getContext().getId(), warnings)
+              : OutboundCall.Calls.NONE);
       events.started();
       // Started after the first event, so its logging is not counted.
       this.start = System.nanoTime();

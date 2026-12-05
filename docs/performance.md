@@ -116,6 +116,63 @@ when its level is not enabled); until the application takes a first key, the loo
 data policy runs once on a key, when a start takes it. The cost of the business trail was not
 measured: the figures above are from before it.
 
+## Execution summary
+
+Measured on 2026-12-05, same machine, forks and iterations as the JMH table above. The end
+(`EventBenchmark`):
+
+| Case | What | us |
+|---|---|---|
+| `endJson` | `server.end` with duration, status and outcome, no summary: built, masked, written to the logger | 4.09 ± 0.11 |
+| `endSummaryJson` | the same with the summary of 3 stages and 3 HTTP calls, made from the record | 9.53 ± 0.13 |
+| `endFullSummaryJson` | the same with 20 stages and 20 calls (about 5 KB, under the size limit) | 39.7 ± 0.7 |
+
+So the summary of a small execution adds about 5 us to its end, mostly the masking of its strings,
+and a full one about 35 us.
+
+Recording (`FlowStartsBenchmark`). One map, with one lock, serves the application, so each case runs
+on one thread and on 8 that do nothing else; the figures are the time of one pass of one thread:
+
+| Case | What a pass does | 1 thread, us | 8 threads, us |
+|---|---|---|---|
+| `stageNoStartHeld` | a stage with no start held: returns before the lock | 0.003 ± 0.001 | 0.004 ± 0.001 |
+| `stageNoStartOfItsOwn` | a stage of an execution with no start while another's is held: the lock and the look-up | 0.009 ± 0.001 | 0.321 ± 0.011 |
+| `recordNothing` | a start and the end's take, nothing recorded | 0.083 ± 0.002 | 1.77 ± 0.33 |
+| `recordSummary` | a start, 3 stages, 3 call entries (made in the pass) and the take: 8 turns of the lock | 0.534 ± 0.003 | 13.4 ± 2.0 |
+
+So on one thread the summary of 3 stages and 3 calls costs about half a microsecond to record. With
+8 threads that only record, they wait for the lock: about 13 us for each such execution, or some
+600,000 executions a second between them. A flow does other work between its turns of the lock, so
+it contends far less than this; that was not measured. With no start held (no `server.start` or
+`consumer.start` and automatic flows off) a stage or a call does not touch the lock.
+
+Not measured: the size drops of an end over 7168 bytes (each step serialises the event again), the
+reading of an error and its location, the reading of a call's fields when its events are below the
+level (see [fields per connector](#fields-per-connector-sw-335-spike) for those reads), and the
+whole of it inside a running Mule application: no MUnit loop was run with the summary on and off,
+under load or not.
+
+## Execution summaries held
+
+At most 20,000 stages and calls are held across executions, beside at most 10,000 starts.
+`SummaryMemory` (`src/bench/java`) fills `FlowStarts` to that bound and reads the used heap after
+`System.gc()`, less the same executions with their starts alone (Temurin 17.0.21, default heap
+settings; measured on 2026-12-05). Every string is its own object, so these are upper figures: in
+an application the paths, names and connectors mostly come from the configuration and are shared.
+ASCII only: other text can take twice as much.
+
+| Content | Executions | Heap of the summaries at 20,000 entries |
+|---|---|---|
+| 10 stages and 10 calls each, short names and paths | 1,000 | 8 MB (about 400 bytes an entry) |
+| the same, every string at its limit | 1,000 | 15 MB |
+| 2 calls each, short names and paths | 10,000 | 16 MB (the lists of each execution weigh more) |
+| 2 calls each, every string at its limit | 10,000 | 29 MB |
+
+So the bound is about 8 to 30 MB of heap. It is reached only with that much in progress, or with
+ends that never come. The starts themselves, with what their execution shares, took 2 MB at 10,000.
+Not measured: the heap of a running application, and the 1,000 ids of the closed executions,
+remembered apart (an id each).
+
 ## Fields per connector (SW-335 spike)
 
 What `log-request` adds to a call to fill the fields per connector, measured on CE 4.9.0 on
@@ -138,11 +195,14 @@ was below the noise (about 30%).
 ## Rerun
 
 Neither is part of `mvn clean verify` or of CI. The loops alone take about a minute (a Mule runtime
-starts for each application), and the JMH run about two minutes.
+starts for each application), and the JMH run about five minutes.
 
 ```bash
 # both, after the whole build (Java 17 form of the build)
 (JAVA_HOME=$(mise where java@temurin-17) && export JAVA_HOME && mvn -Pbench verify)
+
+# only the heap of the summaries
+(JAVA_HOME=$(mise where java@temurin-17) && export JAVA_HOME && mvn -Pbench test-compile exec:exec@memory)
 
 # only JMH
 (JAVA_HOME=$(mise where java@temurin-17) && export JAVA_HOME && mvn -Pbench test-compile exec:exec@jmh)

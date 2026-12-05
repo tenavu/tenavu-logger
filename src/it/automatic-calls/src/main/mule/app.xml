@@ -240,4 +240,38 @@
       </error-handler>
     </try>
   </flow>
+  <!-- execution-summary: flows with a listener, so that their ends are automatic. -->
+  <flow name="summary-automatic">
+    <http:listener config-ref="listener" path="/summary-automatic" doc:name="Source"><http:error-response statusCode="500"/></http:listener>
+    <set-payload value="mine" doc:name="No element of the connector"/>
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+  </flow>
+
+  <flow name="summary-wrapped">
+    <http:listener config-ref="listener" path="/summary-wrapped" doc:name="Source"><http:error-response statusCode="500"/></http:listener>
+    <tenavu-logger:log-request processStage="charge" doc:name="Wrap">
+      <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+    </tenavu-logger:log-request>
+  </flow>
+
+  <flow name="summary-handled">
+    <http:listener config-ref="listener" path="/summary-handled" doc:name="Source"><http:error-response statusCode="500"/></http:listener>
+    <try doc:name="Handle it">
+      <http:request config-ref="self" method="GET" path="/broken" doc:name="Request /broken"/>
+      <error-handler>
+        <on-error-continue doc:name="Caught"/>
+      </error-handler>
+    </try>
+  </flow>
+
+  <flow name="summary-referenced">
+    <tenavu-logger:log tracePoint="server.start" message="own start" doc:name="Start"/>
+    <tenavu-logger:log processStage="referenced" message="step" doc:name="Stage"/>
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+  </flow>
+
+  <flow name="summary-own-start">
+    <http:listener config-ref="listener" path="/summary-own-start" doc:name="Source"><http:error-response statusCode="500"/></http:listener>
+    <flow-ref name="summary-referenced" doc:name="The referenced flow"/>
+  </flow>
 </mule>
