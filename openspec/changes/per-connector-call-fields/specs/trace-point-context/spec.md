@@ -49,3 +49,7 @@ On an event written at DEBUG or TRACE the operation SHALL also add, as contract 
 #### Scenario: Stack trace of a database error
 - **WHEN** an error handler of `DB:QUERY_EXECUTION` logs `error` with `level` `DEBUG` and the logger at DEBUG
 - **THEN** the event has no `exception.stacktrace`
+
+#### Scenario: Stack trace of a SOAP fault
+- **WHEN** an error handler of `WSC:SOAP_FAULT` logs `error` with `level` `DEBUG` and the logger at DEBUG
+- **THEN** the event has no `exception.stacktrace` and no line of `tenavu.logger` or `com.tenavu.logger` holds the fault's reason or detail

@@ -47,6 +47,18 @@ At its first execution the scope SHALL read once, from the extension model, the 
 - **WHEN** a scope wraps `jms:consume` after an HTTP call in the same flow
 - **THEN** its `client.end` holds the consumed message's `messaging.message.id` and no `http.*` field
 
+#### Scenario: Attributes of another class
+- **WHEN** a scope whose operation declares a class finds, after the call, attributes of an unrelated class
+- **THEN** `client.end` has none of the fields read from attributes
+
+#### Scenario: Declared class is a superclass
+- **WHEN** the declared class is `FileAttributes` and the attributes after the call are a `LocalFileAttributes`
+- **THEN** `client.end` holds `file.size`
+
+#### Scenario: Model read once
+- **WHEN** a scope runs three times
+- **THEN** the extension model is read once
+
 #### Scenario: Same attributes after the call
 - **WHEN** the attributes after a `jms:consume` are the same object as `messageAttributes`
 - **THEN** `client.end` has no `messaging.destination.name`, `messaging.message.id` or `tenavu.messaging.*` field
@@ -118,11 +130,15 @@ The scope SHALL NOT read into any event, at any level, what contract §1 "What a
 - **THEN** no line of `tenavu.logger` or `com.tenavu.logger` holds `customer-jane`
 
 ### Requirement: Several operations in one scope
-When the scope wraps more than one operation of the contract's connectors (`http`, `wsc`, `db`, `jms`, `file`, `sftp`), it SHALL write only the fields per connector known before the call, of the first operation, read nothing from the result or the error for them, and warn once, at its first execution, naming `log-request`.
+When the scope wraps more than one operation of the contract's connectors (`http`, `wsc`, `db`, `jms`, `file`, `sftp`), it SHALL write only the fields per connector known before the call, of the first operation, read nothing from the result's attributes or the error (no response size or headers either), and warn once, at its first execution, naming `log-request`.
 
 #### Scenario: Two HTTP calls
 - **WHEN** a scope wraps two `http:request`, the second answering `404`
 - **THEN** its `client.end` has no `http.response.status_code`, and one warning names `log-request`
+
+#### Scenario: Two HTTP answers
+- **WHEN** a scope at DEBUG wraps two `http:request` that answer `200` with bodies of different sizes
+- **THEN** its `client.end` has no `http.response.status_code`, `http.response.body.size` or `http.response.header.*`
 
 #### Scenario: Call and validation
 - **WHEN** a scope wraps `http:request` and then `validation:is-true`
