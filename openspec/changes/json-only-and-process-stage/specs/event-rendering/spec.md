@@ -1,19 +1,11 @@
 ## ADDED Requirements
 
 ### Requirement: One JSON line
-The extension SHALL write every event to `tenavu.logger` as one line of its JSON, as contract §1 "One line of JSON" states, and SHALL NOT put, change or remove any entry of the log4j2 thread context. A property `tenavu.log.format` SHALL have no effect. A failure of the appender SHALL be warned about and SHALL NOT reach the flow.
+The extension SHALL write every event to `tenavu.logger` as one line of its JSON, as contract §1 "One line of JSON" states, and SHALL NOT put, change or remove any entry of the log4j2 thread context. A failure of the appender SHALL be warned about and SHALL NOT reach the flow.
 
 #### Scenario: Runtime's entries
 - **WHEN** the thread context holds `correlationId` before an event is written and another line is logged after it
 - **THEN** the appender of the event and of the later line both see `correlationId` and no field of the event in the thread context
-
-#### Scenario: Pattern with the thread context
-- **WHEN** an appender with `%X{tenavu.trace_point}` writes a `server.start`
-- **THEN** that placeholder is empty and the message is the event's JSON
-
-#### Scenario: Leftover property
-- **WHEN** the properties hold `tenavu.log.format=text`
-- **THEN** reading the properties does not fail and the application deploys
 
 #### Scenario: Appender fails
 - **WHEN** the appender throws while the line is written
@@ -27,7 +19,7 @@ The extension SHALL write every event to `tenavu.logger` as one line of its JSON
 
 ### Requirement: Rendering property
 **Reason**: The contract has one rendering (tenavu-contract#15, SW-329).
-**Migration**: Remove `tenavu.log.format` from the application's properties; it has no effect.
+**Migration**: None: nothing is published.
 
 ### Requirement: Text line
 **Reason**: The `text` rendering is removed from the contract.

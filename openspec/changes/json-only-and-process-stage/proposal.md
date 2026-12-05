@@ -8,7 +8,7 @@ On CloudHub 2.0 (2026-12-04, `payments-app` of `tenavu-examples`, Mule 4.9.17) t
 
 ## What Changes
 
-- **BREAKING** The `text` rendering and the property `tenavu.log.format` are removed: every event is written to `tenavu.logger` as one line of JSON. A `tenavu.log.format` left in an application's properties is an unknown property and is ignored. Nothing is published, so no migration path.
+- **BREAKING** The `text` rendering and the property `tenavu.log.format` are removed: every event is written to `tenavu.logger` as one line of JSON. Nothing is published, so no migration path.
 - **BREAKING** The extension no longer writes to the log4j2 thread context (MDC). Entries the runtime puts there (Mule's `correlationId`) are left as they are.
 - `processStage` (of `log`, `log-to-target` and `log-request`) is normalised to lowercase snake_case as contract §1 "Process stage" states, after masking: `CARD_AUTHORISATION` becomes `card_authorisation`; a value empty after normalising is left out with a warning.
 - The contract pin moves to the merged commit of tenavu-contract#15; the copied `vectors/rendering` is dropped and the new `process_stage` vectors run.
@@ -38,7 +38,7 @@ None.
 
 ## Implicit requirements
 
-- Errors and invalid input: a stage that is not a string or is empty after normalising is left out with a warning naming `processStage`, never failing the flow (requirement "Process stage"); an appender that throws is warned about and never reaches the flow, as before ("One JSON line").
+- Errors and invalid input: a non-empty stage that is empty after normalising is left out with a warning naming `processStage`, never failing the flow (requirement "Process stage"); an appender that throws is warned about and never reaches the flow, as before ("One JSON line").
 - Limits: unchanged; the size limit is measured on the JSON, which is now the only line.
 - Repetition and idempotency: normalising is idempotent (a normalised value stays the same), pinned by the contract vector `process-stage-already-snake`.
 - Concurrency: removing the MDC writes removes the only per-thread state the writer touched; nothing new.
