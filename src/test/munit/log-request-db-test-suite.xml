@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The scope around the DB connector, on an in-memory H2 database. Why: the operation's name is
+  known before the call, the rows it changed are in the result object, and a failure's SQLSTATE
+  and vendor code are in its causes, while the exception's message repeats the row it failed on.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xmlns:file="http://www.mulesoft.org/schema/mule/file"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+        http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="log-request-db-test-suite.xml"/>
+
+  <db:config name="db-h2" doc:name="H2 in memory">
+    <db:generic-connection url="jdbc:h2:mem:tenavu-db;DB_CLOSE_DELAY=-1" driverClassName="org.h2.Driver" user="sa"/>
+  </db:config>
+
+  <file:config name="db-files" doc:name="Test files"/>
+
+  <munit:before-suite name="db-customers" doc:name="The table and three customers">
+    <db:execute-script config-ref="db-h2" doc:name="Create">
+      <db:sql><![CDATA[CREATE TABLE customers (id INT PRIMARY KEY, name VARCHAR(100), email VARCHAR(100));
+INSERT INTO customers VALUES (1, 'Ana', 'ana@example.com');
+INSERT INTO customers VALUES (2, 'Bia', 'bia@example.com');
+INSERT INTO customers VALUES (3, 'Caio', 'caio@example.com');]]></db:sql>
+    </db:execute-script>
+  </munit:before-suite>
+
+  <munit:after-test name="db-level-back" doc:name="tenavu.logger back to INFO">
+    <set-variable variableName="levelBack" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "INFO")]' doc:name="INFO"/>
+  </munit:after-test>
+
+  <sub-flow name="find-db-events">
+    <set-variable variableName="events" doc:name="Read the events of this test"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter ((line) -> line contains ("\"otel.event.name\":\"" ++ vars.marker ++ "\"")) map ((line) -> read(line, "application/json"))]'/>
+  </sub-flow>
+
+  <sub-flow name="db-everything">
+    <set-variable variableName="everything" doc:name="Every event and every line of com.tenavu.logger"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") as String) ++ "\n" ++ (((readUrl("file://" ++ p("tenavu.warnings"), "text/plain") as String) splitBy "\n") filter ((line) -> line contains " com.tenavu.logger: ") joinBy "\n")]'/>
+  </sub-flow>
+
+  <!-- outbound-request-logging: Fields per connector -->
+
+  <munit:test name="database-update" description="Database update">
+    <munit:execution>
+      <tenavu-logger:log-request eventName="db.update" doc:name="Wrap the update">
+        <db:update config-ref="db-h2" doc:name="Two rows">
+          <db:sql>UPDATE customers SET name = :name WHERE id IN (1, 2)</db:sql>
+          <db:input-parameters>#[{name: "Renamed"}]</db:input-parameters>
+        </db:update>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="db.update" doc:name="Marker"/>
+      <flow-ref name="find-db-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The operation on both" expression="#[vars.events map ((e) -> e.'db.operation.name' as String)]" is="#[MunitTools::equalTo(['update', 'update'])]"/>
+      <munit-tools:assert-that doc:name="The rows it changed" expression="#[vars.events[1].'tenavu.db.affected_rows']" is="#[MunitTools::equalTo(2)]"/>
+      <munit-tools:assert-that doc:name="Nothing of the result on the start" expression="#[vars.events[0].'tenavu.db.affected_rows' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Attributes of the call -->
+
+  <munit:test name="database-call-with-a-target" description="Call with a target: the database">
+    <munit:execution>
+      <db:update config-ref="db-h2" doc:name="An earlier update, whose result stays the payload">
+        <db:sql>UPDATE customers SET name = 'Earlier' WHERE id IN (1, 2)</db:sql>
+      </db:update>
+      <tenavu-logger:log-request eventName="db.target" doc:name="Wrap an update with a target">
+        <db:update config-ref="db-h2" target="changed" doc:name="One row, into a variable">
+          <db:sql>UPDATE customers SET name = 'Later' WHERE id = 3</db:sql>
+        </db:update>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="db.target" doc:name="Marker"/>
+      <flow-ref name="find-db-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="No count of the earlier update" expression="#[vars.events[1].'tenavu.db.affected_rows' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="database-select" description="Database select">
+    <munit:execution>
+      <tenavu-logger:log-request eventName="db.select" doc:name="Wrap the select">
+        <db:select config-ref="db-h2" doc:name="Every customer">
+          <db:sql>SELECT id FROM customers</db:sql>
+        </db:select>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="db.select" doc:name="Marker"/>
+      <flow-ref name="find-db-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The operation" expression="#[vars.events[1].'db.operation.name']" is="#[MunitTools::equalTo('select')]"/>
+      <munit-tools:assert-that doc:name="No row count" expression="#[vars.events[1].'tenavu.db.affected_rows' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <flow name="db-insert-a-duplicate">
+    <try doc:name="Handle">
+      <tenavu-logger:log-request level="#[vars.level default 'INFO']" eventName="#[vars.marker]" doc:name="Wrap the insert">
+        <db:insert config-ref="db-h2" doc:name="A customer whose id exists">
+          <db:sql>INSERT INTO customers (id, name, email) VALUES (:id, :name, :email)</db:sql>
+          <db:input-parameters>#[{id: 1, name: "Jane Doe", email: "jane@example.com"}]</db:input-parameters>
+        </db:insert>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue type="DB:QUERY_EXECUTION" logException="false" doc:name="Handle by type">
+          <set-variable variableName="handled" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Remember"/>
+          <tenavu-logger:log-to-target level="DEBUG" tracePoint="error" message="#['The call failed']" eventName="#[vars.marker ++ '.error']" target="errorEvent" doc:name="Log the error at DEBUG"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <munit:test name="database-failure" description="Database failure">
+    <munit:execution>
+      <set-variable variableName="marker" value="db.failure" doc:name="Marker"/>
+      <flow-ref name="db-insert-a-duplicate" doc:name="Run the failing insert"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Handled by type" expression="#[vars.handled]" is="#[MunitTools::equalTo('DB:QUERY_EXECUTION')]"/>
+      <flow-ref name="find-db-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="At ERROR" expression="#[vars.events[1].severity_text]" is="#[MunitTools::equalTo('ERROR')]"/>
+      <munit-tools:assert-that doc:name="The operation" expression="#[vars.events[1].'db.operation.name']" is="#[MunitTools::equalTo('insert')]"/>
+      <munit-tools:assert-that doc:name="SQLSTATE" expression="#[vars.events[1].'db.response.status_code']" is="#[MunitTools::equalTo('23505')]"/>
+      <munit-tools:assert-that doc:name="Vendor code" expression="#[vars.events[1].'tenavu.db.vendor_code']" is="#[MunitTools::equalTo(23505)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Never in the fields; trace-point-context: Error point, DEBUG details -->
+
+  <munit:test name="values-in-a-database-error" description="Values in a database error">
+    <munit:execution>
+      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "DEBUG")]' doc:name="tenavu.logger at DEBUG"/>
+      <set-variable variableName="marker" value="db.never" doc:name="Marker"/>
+      <set-variable variableName="level" value="DEBUG" doc:name="The scope at DEBUG"/>
+      <flow-ref name="db-insert-a-duplicate" doc:name="Run the failing insert"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="DEBUG was set" expression="#[vars.debug]" is="#[MunitTools::equalTo('set')]"/>
+      <flow-ref name="find-db-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Both scope events, at DEBUG and ERROR" expression="#[vars.events map ((e) -> e.severity_text as String)]" is="#[MunitTools::equalTo(['DEBUG', 'ERROR'])]"/>
+      <set-variable variableName="error" value='#[vars.errorEvent]' doc:name="The error event"/>
+      <munit-tools:assert-that doc:name="The error's type" expression="#[vars.error.'error.type']" is="#[MunitTools::equalTo('DB:QUERY_EXECUTION')]"/>
+      <munit-tools:assert-that doc:name="Database error: no message" expression="#[vars.error.'exception.message' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Stack trace of a database error: none" expression="#[vars.error.'exception.stacktrace' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <flow-ref name="db-everything" doc:name="Every line"/>
+      <munit-tools:assert-that doc:name="No value, no statement" expression='#[output application/java --- ["jane@example.com", "Jane Doe", "INSERT INTO customers"] filter ((secret) -> (vars.everything contains secret) or ((write(vars.errorEvent, "application/json") as String) contains secret))]' is="#[MunitTools::equalTo([])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Several operations in one scope -->
+
+  <flow name="run-database-then-file">
+    <tenavu-logger:log-request eventName="db.then.file" doc:name="Wrap two operations">
+      <db:update config-ref="db-h2" doc:name="One row">
+        <db:sql>UPDATE customers SET name = 'Again' WHERE id = 3</db:sql>
+      </db:update>
+      <file:write config-ref="db-files" path='#[p("tenavu.test.output") ++ "/db-then-file.txt"]' doc:name="Write"><file:content>written</file:content></file:write>
+    </tenavu-logger:log-request>
+  </flow>
+
+  <munit:test name="database-then-file" description="Database then file">
+    <munit:execution>
+      <flow-ref name="run-database-then-file" doc:name="Run the scope"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="db.then.file" doc:name="Marker"/>
+      <flow-ref name="find-db-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The first operation's name" expression="#[vars.events map ((e) -> e.'db.operation.name' as String)]" is="#[MunitTools::equalTo(['update', 'update'])]"/>
+      <munit-tools:assert-that doc:name="No row count" expression="#[vars.events[1].'tenavu.db.affected_rows' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <flow-ref name="db-everything" doc:name="Every line"/>
+      <munit-tools:assert-that doc:name="One warning names log-request" expression='#[sizeOf((vars.everything splitBy "\n") filter ((line) -> line contains "log-request at run-database-then-file/processors/0"))]' is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

@@ -68,8 +68,8 @@ class SchemaIT {
 
     String scope = topLevel.remove("log-request");
     Map<String, Boolean> scopeParameters = parameters(complexType(root, scope));
-    assertEquals(Set.of("level", "message", "eventName", "processStage", "peer", "payload", "attributes", "target",
-        "targetValue"), scopeParameters.keySet());
+    assertEquals(Set.of("level", "message", "eventName", "processStage", "peer", "payload", "messageAttributes",
+        "attributes", "target", "targetValue"), scopeParameters.keySet());
     assertEquals(List.of(), scopeParameters.entrySet().stream().filter(Map.Entry::getValue).toList());
 
     for (Map.Entry<String, String> operation : topLevel.entrySet()) {
@@ -96,7 +96,7 @@ class SchemaIT {
     for (OperationModel operation : model().getOperationModels()) {
       for (ParameterModel parameter : operation.getAllParameterModels()) {
         if (defaults.containsKey(parameter.getName()) && !(operation.getName().equals("logRequest")
-            && !parameter.getName().equals("payload"))) {
+            && !Set.of("payload", "messageAttributes").contains(parameter.getName()))) {
           seen.add(operation.getName() + "." + parameter.getName());
           assertEquals(defaults.get(parameter.getName()), parameter.getDefaultValue(), operation.getName());
           assertEquals("Advanced", parameter.getLayoutModel().flatMap(LayoutModel::getTabName).orElse(null),
@@ -105,7 +105,7 @@ class SchemaIT {
         }
       }
     }
-    assertEquals(9, seen.size(), seen.toString());
+    assertEquals(10, seen.size(), seen.toString());
   }
 
   private static ExtensionModel model() throws IOException {

@@ -61,6 +61,16 @@
     <!-- The JSON that log-to-target returned in the suites, one event a line, for EmittedLineIT. -->
     <tenavu.logger.targets>${project.build.directory}/tenavu-logger-targets.log</tenavu.logger.targets>
     <mule-vm-connector.version>2.0.1</mule-vm-connector.version>
+    <!-- The connectors of the fields per connector, for the MUnit suites only. DB 1.16.3 and WSC
+         2.2.4, the newest public ones, do not deploy on CE 4.9.0 (measured, SW-335, 2026-12-05). -->
+    <mule-db-connector.version>1.16.0</mule-db-connector.version>
+    <mule-jms-connector.version>1.10.3</mule-jms-connector.version>
+    <mule-wsc-connector.version>2.1.4</mule-wsc-connector.version>
+    <mule-sftp-connector.version>2.7.3</mule-sftp-connector.version>
+    <!-- Their embedded backends: an in-memory database, a broker on vm:// and an SFTP server. -->
+    <h2.version>2.2.224</h2.version>
+    <activemq.version>5.16.8</activemq.version>
+    <sshd.version>2.12.1</sshd.version>
   </properties>
 
   <dependencies>
@@ -122,6 +132,19 @@
       <groupId>com.networknt</groupId>
       <artifactId>json-schema-validator</artifactId>
       <version>${json-schema-validator.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <!-- The SFTP server the MUnit suites start (SftpServer). -->
+    <dependency>
+      <groupId>org.apache.sshd</groupId>
+      <artifactId>sshd-core</artifactId>
+      <version>${sshd.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.sshd</groupId>
+      <artifactId>sshd-sftp</artifactId>
+      <version>${sshd.version}</version>
       <scope>test</scope>
     </dependency>
     <!-- For SchemaIT only: the schema the runtime derives from the built extension model. -->
@@ -284,7 +307,23 @@
           <!-- A free port for the HTTP suites. -->
           <dynamicPorts>
             <dynamicPort>tenavu.test.port</dynamicPort>
+            <dynamicPort>tenavu.test.sftp.port</dynamicPort>
           </dynamicPorts>
+          <!-- The database driver and the broker, seen by the DB and JMS connectors. -->
+          <sharedLibraries>
+            <sharedLibrary>
+              <groupId>com.h2database</groupId>
+              <artifactId>h2</artifactId>
+            </sharedLibrary>
+            <sharedLibrary>
+              <groupId>org.apache.activemq</groupId>
+              <artifactId>activemq-broker</artifactId>
+            </sharedLibrary>
+            <sharedLibrary>
+              <groupId>org.apache.activemq</groupId>
+              <artifactId>activemq-client</artifactId>
+            </sharedLibrary>
+          </sharedLibraries>
           <systemPropertyVariables>
             <tenavu.logger.lines>${tenavu.logger.lines}</tenavu.logger.lines>
             <tenavu.warnings>${tenavu.warnings}</tenavu.warnings>
@@ -294,6 +333,7 @@
             <tenavu.environment.name>test</tenavu.environment.name>
             <tenavu.service.version>9.8.7</tenavu.service.version>
             <tenavu.payload.enabled>true</tenavu.payload.enabled>
+            <tenavu.test.sftp.root>${project.build.directory}/sftp-root</tenavu.test.sftp.root>
           </systemPropertyVariables>
         </configuration>
         <dependencies>
@@ -329,6 +369,51 @@
             <artifactId>mule-http-connector</artifactId>
             <version>${mule-http-connector.version}</version>
             <classifier>mule-plugin</classifier>
+          </dependency>
+          <!-- The fields per connector (contract section 1), each on an embedded backend. -->
+          <dependency>
+            <groupId>org.mule.connectors</groupId>
+            <artifactId>mule-db-connector</artifactId>
+            <version>${mule-db-connector.version}</version>
+            <classifier>mule-plugin</classifier>
+          </dependency>
+          <dependency>
+            <groupId>org.mule.connectors</groupId>
+            <artifactId>mule-jms-connector</artifactId>
+            <version>${mule-jms-connector.version}</version>
+            <classifier>mule-plugin</classifier>
+          </dependency>
+          <dependency>
+            <groupId>org.mule.connectors</groupId>
+            <artifactId>mule-wsc-connector</artifactId>
+            <version>${mule-wsc-connector.version}</version>
+            <classifier>mule-plugin</classifier>
+          </dependency>
+          <dependency>
+            <groupId>org.mule.connectors</groupId>
+            <artifactId>mule-sftp-connector</artifactId>
+            <version>${mule-sftp-connector.version}</version>
+            <classifier>mule-plugin</classifier>
+          </dependency>
+          <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <version>${h2.version}</version>
+          </dependency>
+          <dependency>
+            <groupId>org.apache.activemq</groupId>
+            <artifactId>activemq-broker</artifactId>
+            <version>${activemq.version}</version>
+          </dependency>
+          <dependency>
+            <groupId>org.apache.activemq</groupId>
+            <artifactId>activemq-client</artifactId>
+            <version>${activemq.version}</version>
+          </dependency>
+          <dependency>
+            <groupId>org.apache.sshd</groupId>
+            <artifactId>sshd-sftp</artifactId>
+            <version>${sshd.version}</version>
           </dependency>
         </dependencies>
       </plugin>

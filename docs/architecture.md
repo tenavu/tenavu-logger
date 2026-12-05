@@ -83,17 +83,17 @@ sequenceDiagram
   participant Ch as Chain (the call)
   participant L as logger tenavu.logger
   F->>O: log-request(parameters, processors)
-  O->>O: the wrapped operation (once per scope)
+  O->>O: the wrapped operation and its declared attributes type (once per scope)
   O->>C: run(chain, callback)
   C->>L: client.start
   C->>Ch: process()
   alt success
     Ch-->>C: result
-    C->>L: client.end, duration, response fields of an http call
+    C->>L: client.end, duration, the fields per connector the declared type allows
     C-->>F: the result
   else error
     Ch-->>C: error
-    C->>L: client.end at ERROR, duration, error.type
+    C->>L: client.end at ERROR, duration, error.type, the fields in the error's causes
     C-->>F: the same error (a connection failure: a new one with the same type)
   end
 ```
@@ -103,6 +103,13 @@ the scope's own `TENAVU-LOGGER:CONNECTIVITY`, so `OutboundCall.passedOn` raises 
 exception with the type the call raised (SW-336).
 
 A scope that wraps a messaging `publish` writes one `producer.send` in place of the pair.
+
+The fields per connector come from the call's own result or error ([ADR 9](adr/0009-declared-attributes-type.md)):
+the attributes after the call are read only as the wrapped operation's declared output attributes
+type allows, read once per scope from the runtime's extension model; the result's
+`StatementResult` gives a database's row count; the error's cause chain is walked once, at most 64
+deep, for the failed HTTP response, the first `SQLException` and a SOAP fault. A scope that wraps
+more than one operation of the contract's connectors writes only what is known before the call.
 
 ## Module map
 
@@ -117,7 +124,8 @@ A scope that wraps a messaging `publish` writes one `producer.send` in place of 
 | `Triggers` | `tenavu.trigger` and `messaging.system.name` from the XML name of a flow's source |
 | `FlowStarts` | the bounded map of starts by Mule event id, for the duration of a flow |
 | `OutboundCall` | one execution of the scope: its events, the time and the error type |
-| `CallFields`, `Wrapped` | what the scope fills (connector, location, response fields) and the finding of the operation it wraps |
+| `CallFields`, `Wrapped`, `Targets` | what the scope fills (connector, location, the fields per connector, from the result or the error) and the finding of the operation it wraps, once per scope |
+| `AttributesRule` | whether the attributes after a call are the call's own, from the operation's declared type in the extension model (ADR 9) |
 | `LogEvent` | builds the event: key checks, one masking pass, schema rules, size; its fields and JSON |
 | `ContentReader` | reads `content` and `payload` by media type; leaves streams as they were |
 | `Settings` | the property `tenavu.log.headers` |
@@ -145,23 +153,24 @@ A scope that wraps a messaging `publish` writes one `producer.send` in place of 
 | Level | Where | Shows |
 |---|---|---|
 | unit (JUnit) | `src/test/java` | the engine, the contract's vectors (masking, packs, trace points), the event, the context reader, the start map, the writer |
-| MUnit | `src/test/munit` | the operations in a runtime: media types, streams, targets, the log, the trace points over a real HTTP listener, the scope with HTTP, File and VM |
+| MUnit | `src/test/munit` | the operations in a runtime: media types, streams, targets, the log, the trace points over a real HTTP listener, the scope with HTTP, File, VM, and the fields per connector with SOAP (a listener of the suite), DB on H2, JMS on ActiveMQ `vm://` and SFTP on Apache MINA SSHD |
 | integration (failsafe) | `*IT` | the names in the XML schema; every written line against the event schema |
 | applications (invoker) | `src/it` | a company jar, failed deployments, a keyed hash, an own header list, the bodies at DEBUG |
 | benchmark (profile `bench`) | `src/bench` | JMH per event and MUnit loops of 10,000 flows; not in the build or in CI ([performance](performance.md)) |
 
 ## Sources of truth and limits
 
-- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/1a4ea41/docs/contract.md)
-  sections 1 and 2 and `openspec/`. The `uk` pack, the schemas and the masking, pack and trace point
-  vectors are copied at a pinned commit (`1a4ea41`); the vectors run in the tests.
+- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/1135f79/docs/contract.md)
+  sections 1 and 2 and `openspec/`. The `uk` pack, the schemas and the masking, pack, trace point
+  and call vectors are copied at a pinned commit (`1135f79`); the vectors run in the tests.
 - One loaded policy is immutable and shared; per-call state lives in `Masking` and `LogEvent`. The
   start map of `FlowStarts` is the one shared mutable state: a static of the operations class, so
   one for each application (ADR 6).
 - At DEBUG a real stack trace often passes the 7168-byte limit of an event and is dropped, with
   `tenavu.truncated`, after `tenavu.payload` and `tenavu.content` (contract section 1, "Size"; the
   [README](../README.md#limits) says so for users). The size is measured on the JSON line.
-- Company files are read through an internal runtime API (ADR 1).
+- Company files are read through an internal runtime API (ADR 1), and so is the declared
+  attributes type of a wrapped operation (ADR 9).
 - Limits: [README](../README.md#limits) and
   [what the floor does not cover](../README.md#what-the-floor-does-not-cover).
 
@@ -173,5 +182,6 @@ A scope that wraps a messaging `publish` writes one `producer.send` in place of 
 - [ADR 4](adr/0004-two-operations.md): two operations, `log` and `log-to-target`.
 - [ADR 5](adr/0005-scope-around-outbound-calls.md): the scope around outbound calls.
 - [ADR 6](adr/0006-context-from-default-parameters.md): the trace point context comes from parameters with default expressions, and the start of a flow from a static map.
+- [ADR 9](adr/0009-declared-attributes-type.md): the attributes after a call are read as the operation's declared type allows, from the runtime's extension model.
 - [ADR 7](adr/0007-renderings-and-the-mdc.md): the renderings, and the fields in the MDC; superseded by ADR 8.
 - [ADR 8](adr/0008-json-only.md): one JSON line, and nothing in the thread context.

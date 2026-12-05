@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions name="StockService" targetNamespace="http://test.tenavu.com/stock"
+    xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap12/"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:tns="http://test.tenavu.com/stock">
+  <wsdl:types>
+    <xsd:schema targetNamespace="http://test.tenavu.com/stock" elementFormDefault="qualified">
+      <xsd:element name="GetStock"><xsd:complexType><xsd:sequence><xsd:element name="sku" type="xsd:string"/></xsd:sequence></xsd:complexType></xsd:element>
+      <xsd:element name="GetStockResponse"><xsd:complexType><xsd:sequence><xsd:element name="count" type="xsd:int"/></xsd:sequence></xsd:complexType></xsd:element>
+    </xsd:schema>
+  </wsdl:types>
+  <wsdl:message name="GetStockIn"><wsdl:part name="parameters" element="tns:GetStock"/></wsdl:message>
+  <wsdl:message name="GetStockOut"><wsdl:part name="parameters" element="tns:GetStockResponse"/></wsdl:message>
+  <wsdl:portType name="StockPortType">
+    <wsdl:operation name="GetStock"><wsdl:input message="tns:GetStockIn"/><wsdl:output message="tns:GetStockOut"/></wsdl:operation>
+  </wsdl:portType>
+  <wsdl:binding name="StockBinding" type="tns:StockPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="GetStock"><soap:operation soapAction="GetStock"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+  </wsdl:binding>
+  <wsdl:service name="StockService">
+    <wsdl:port name="StockPort" binding="tns:StockBinding"><soap:address location="http://127.0.0.1:1/soap"/></wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

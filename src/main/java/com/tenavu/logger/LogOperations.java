@@ -86,8 +86,8 @@ public class LogOperations implements Initialisable {
       Set.of(TracePoints.SERVER_START, TracePoints.SERVER_END, TracePoints.CONSUMER_START);
   private final Map<String, Triggers.Source> sources = new ConcurrentHashMap<>();
   private final Map<String, java.util.Optional<TracePointFields.Place>> places = new ConcurrentHashMap<>();
-  /** The operation each scope wraps, found at its first execution. */
-  private final Map<String, CallFields.Target> targets = new ConcurrentHashMap<>();
+  /** The operation each scope wraps and how its attributes are read, found at its first execution. */
+  private final Targets targets = new Targets(() -> locator.findAllLocations(), this::extensions);
   private final CallFields callFields = new CallFields(reader);
 
   private DataPolicy policy;
@@ -213,8 +213,8 @@ public class LogOperations implements Initialisable {
   }
 
   /**
-   * Logs the start and the end of the outbound call it wraps, with the time it took, or one
-   * producer.send when it wraps a publish. When the call fails, the end is written at ERROR and
+   * Logs the start and the end of the outbound call it wraps, with the time it took and the
+   * fields of its connector, or one producer.send when it wraps a publish. When the call fails, the end is written at ERROR and
    * the same error goes on to the flow.
    *
    * @param level the level of the events of a call that succeeds: TRACE, DEBUG, INFO, WARN or ERROR
@@ -225,6 +225,8 @@ public class LogOperations implements Initialisable {
    * @param peer the logical name of what is called, written as server.service.name
    * @param payload what the call sends, for its size and media type and, at DEBUG, its masked value
    * @param attributes further top-level fields, with dotted keys, read before the call
+   * @param messageAttributes the message attributes before the call, to tell whether those after it
+   *     are the call's own when its operation declares no class
    * @param operations the processors of the outbound call
    */
   // A strict media type: the result is the chain's, so no outputMimeType parameters.
@@ -239,6 +241,8 @@ public class LogOperations implements Initialisable {
       @Optional(defaultValue = "#[payload]") @ParameterDsl(allowInlineDefinition = false)
       @Placement(tab = Placement.ADVANCED_TAB) TypedValue<Object> payload,
       @Optional @ParameterDsl(allowInlineDefinition = false) Map<String, Object> attributes,
+      @Optional(defaultValue = "#[attributes]") @ParameterDsl(allowInlineDefinition = false)
+      @Placement(tab = Placement.ADVANCED_TAB) Object messageAttributes,
       Chain operations,
       CompletionCallback<Object, Object> callback) {
     Warnings warnings = warnings(location);
@@ -258,27 +262,19 @@ public class LogOperations implements Initialisable {
         severity,
         // The payload's size is read only for a client.start that will be written.
         new OutboundCall.Parameters(message, eventName, processStage, attributes, peer, source(payload),
-            severity.isEnabled(EVENTS) ? held(payload) : TracePointFields.Held.NONE, targetOf(location),
-            settings.headers()),
+            severity.isEnabled(EVENTS) ? held(payload) : TracePointFields.Held.NONE,
+            targets.of(location.getLocation(), warnings), settings.headers(), messageAttributes),
         callFields)
         .run(operations, callback);
   }
 
   /**
-   * The operation a scope wraps: the first one inside it, depth first by processor index, whose
-   * namespace is not mule, ee or tenavu-logger, found once per scope (design.md).
+   * The extensions the runtime holds, for the declared attributes type of the wrapped operation:
+   * internal API (ADR 9), read once per scope; a failure gives AttributesRule.HTTP_ONLY.
    */
-  private CallFields.Target targetOf(ComponentLocation scope) {
-    if (locator == null) {
-      return CallFields.Target.NONE;
-    }
-    return targets.computeIfAbsent(scope.getLocation(), path -> {
-      try {
-        return Wrapped.find(path, locator.findAllLocations());
-      } catch (RuntimeException e) {
-        return CallFields.Target.NONE;
-      }
-    });
+  @SuppressWarnings("deprecation")
+  private Iterable<org.mule.runtime.api.meta.model.ExtensionModel> extensions() {
+    return muleContext.getExtensionManager().getExtensions();
   }
 
   private LogEvent.Context context(CorrelationInfo correlation, ComponentLocation location) {

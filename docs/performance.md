@@ -60,6 +60,25 @@ cost. About 20 us of the
 connector's 40 us is the appender, which the core `logger` pays too; the JMH table says the connector's
 own work is a few microseconds of the rest.
 
+## Fields per connector (SW-335 spike)
+
+What `log-request` adds to a call to fill the fields per connector, measured on CE 4.9.0 on
+2026-12-05 in the SW-335 spike (brain vault
+`10-personal/projects/mulesoft/tenavu/evidence/spike-campos-por-conector-2026-12-05.md`). Not JMH:
+orders of magnitude.
+
+| Read | Cost |
+|---|---|
+| the declared attributes type, from the extension model | 8 to 238 us, once per scope |
+| identity check of the attributes | 2 to 4 ns per call |
+| declared class check (cached per class) | 4 to 5 ns per call |
+| a getter by name (`getStatusCode`) | 7 to 12 ns per call |
+| a status or SQLSTATE from a failure's causes | 3 to 14 ns per call |
+
+In a loop of 3,000 `db:update` per round, the scope cost about 50 us per call over the bare
+operation, spent in its two INFO events and the `Chain`; with these reads on or off the difference
+was below the noise (about 30%).
+
 ## Rerun
 
 Neither is part of `mvn clean verify` or of CI. The loops alone take about a minute (a Mule runtime

@@ -199,9 +199,14 @@ final class TracePointFields {
       if (type != null) {
         fields.put("error.type", type.getNamespace() + ":" + type.getIdentifier());
       }
-      put(fields, "exception.message", error.getDescription());
+      // A database's message repeats the row and the statement, a fault's is its reason, and a
+      // stack trace prints every message of its causes (contract section 1, "The fields").
+      boolean quiet = repeatsData(type);
+      if (!quiet) {
+        put(fields, "exception.message", error.getDescription());
+      }
       place(error, in.places(), fields);
-      if (in.severity().isDiagnostic() && error.getCause() != null) {
+      if (!quiet && in.severity().isDiagnostic() && error.getCause() != null) {
         StringWriter text = new StringWriter();
         error.getCause().printStackTrace(new PrintWriter(text));
         fields.put("exception.stacktrace", text.toString());
@@ -210,6 +215,12 @@ final class TracePointFields {
       warnings.warn("error", "context", "the error could not be read (" + e.getClass().getName()
           + "): its fields are left out");
     }
+  }
+
+  /** Whether the error's description and stack trace repeat data: a DB error or a SOAP fault. */
+  static boolean repeatsData(ErrorType type) {
+    return type != null && ("DB".equals(type.getNamespace())
+        || ("WSC".equals(type.getNamespace()) && "SOAP_FAULT".equals(type.getIdentifier())));
   }
 
   /** The failing component names a location before its first " @ "; unknown ones leave no field. */

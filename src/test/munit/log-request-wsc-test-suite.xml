@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The scope around the Web Service Consumer, against SOAP services the test application serves
+  on its own HTTP listener, from the WSDLs in src/test/resources/wsdl. Why: a SOAP call's system
+  is known before it, its transport status is in its attributes, and a fault's code and subcode
+  are in the error's causes, while the fault's reason and detail are the service's own text.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:wsc="http://www.mulesoft.org/schema/mule/wsc"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/wsc http://www.mulesoft.org/schema/mule/wsc/current/mule-wsc.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="log-request-wsc-test-suite.xml"/>
+
+  <http:listener-config name="wsc-listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+
+  <wsc:config name="wsc-stock" doc:name="SOAP 1.1, answers">
+    <wsc:connection wsdlLocation="wsdl/stock.wsdl" service="StockService" port="StockPort" address="http://127.0.0.1:${tenavu.test.port}/soap/stock"/>
+  </wsc:config>
+
+  <wsc:config name="wsc-fault-11" doc:name="SOAP 1.1, a fault">
+    <wsc:connection wsdlLocation="wsdl/stock.wsdl" service="StockService" port="StockPort" address="http://127.0.0.1:${tenavu.test.port}/soap/fault11"/>
+  </wsc:config>
+
+  <wsc:config name="wsc-fault-12" doc:name="SOAP 1.2, a fault with a subcode">
+    <wsc:connection soapVersion="SOAP12" wsdlLocation="wsdl/stock12.wsdl" service="StockService" port="StockPort" address="http://127.0.0.1:${tenavu.test.port}/soap/fault12"/>
+  </wsc:config>
+
+  <munit:after-test name="wsc-level-back" doc:name="tenavu.logger back to INFO">
+    <set-variable variableName="levelBack" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "INFO")]' doc:name="INFO"/>
+  </munit:after-test>
+
+  <flow name="wsc-stock-service">
+    <http:listener config-ref="wsc-listener" path="/soap/stock" doc:name="The SOAP service"/>
+    <set-payload mimeType="text/xml" doc:name="Its answer" value='&lt;?xml version="1.0"?&gt;&lt;soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"&gt;&lt;soap:Body&gt;&lt;ns:GetStockResponse xmlns:ns="http://test.tenavu.com/stock"&gt;&lt;ns:count&gt;7&lt;/ns:count&gt;&lt;/ns:GetStockResponse&gt;&lt;/soap:Body&gt;&lt;/soap:Envelope&gt;'/>
+  </flow>
+
+  <flow name="wsc-fault-11-service">
+    <http:listener config-ref="wsc-listener" path="/soap/fault11" doc:name="A SOAP 1.1 service that fails">
+      <http:response statusCode="500"/>
+    </http:listener>
+    <set-payload mimeType="text/xml" doc:name="Its fault" value='&lt;?xml version="1.0"?&gt;&lt;soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"&gt;&lt;soap:Body&gt;&lt;soap:Fault&gt;&lt;faultcode&gt;soap:Server&lt;/faultcode&gt;&lt;faultstring&gt;Stock lookup failed for SECRET-123&lt;/faultstring&gt;&lt;detail&gt;&lt;ns:why xmlns:ns="http://test.tenavu.com/stock"&gt;internal-detail&lt;/ns:why&gt;&lt;/detail&gt;&lt;/soap:Fault&gt;&lt;/soap:Body&gt;&lt;/soap:Envelope&gt;'/>
+  </flow>
+
+  <flow name="wsc-fault-12-service">
+    <http:listener config-ref="wsc-listener" path="/soap/fault12" doc:name="A SOAP 1.2 service that fails">
+      <http:response statusCode="500"/>
+    </http:listener>
+    <set-payload mimeType="application/soap+xml" doc:name="Its fault" value='&lt;?xml version="1.0"?&gt;&lt;env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope"&gt;&lt;env:Body&gt;&lt;env:Fault&gt;&lt;env:Code&gt;&lt;env:Value&gt;env:Sender&lt;/env:Value&gt;&lt;env:Subcode&gt;&lt;env:Value xmlns:ns="http://test.tenavu.com/stock"&gt;ns:InvalidSku&lt;/env:Value&gt;&lt;/env:Subcode&gt;&lt;/env:Code&gt;&lt;env:Reason&gt;&lt;env:Text xml:lang="en"&gt;Invalid sku SECRET-123&lt;/env:Text&gt;&lt;/env:Reason&gt;&lt;env:Detail&gt;&lt;ns:why xmlns:ns="http://test.tenavu.com/stock"&gt;internal-detail&lt;/ns:why&gt;&lt;/env:Detail&gt;&lt;/env:Fault&gt;&lt;/env:Body&gt;&lt;/env:Envelope&gt;'/>
+  </flow>
+
+  <sub-flow name="find-wsc-events">
+    <set-variable variableName="events" doc:name="Read the events of this test"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter ((line) -> line contains ("\"otel.event.name\":\"" ++ vars.marker ++ "\"")) map ((line) -> read(line, "application/json"))]'/>
+  </sub-flow>
+
+  <sub-flow name="wsc-everything">
+    <set-variable variableName="everything" doc:name="Every event and every line of com.tenavu.logger"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") as String) ++ "\n" ++ (((readUrl("file://" ++ p("tenavu.warnings"), "text/plain") as String) splitBy "\n") filter ((line) -> line contains " com.tenavu.logger: ") joinBy "\n")]'/>
+  </sub-flow>
+
+  <error-handler name="wsc-handle-the-fault">
+    <on-error-continue type="WSC:SOAP_FAULT" logException="false" doc:name="Handle the fault">
+      <set-variable variableName="handled" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Remember"/>
+      <tenavu-logger:log-to-target level="DEBUG" tracePoint="error" message="#['The call failed']" eventName="#[vars.marker ++ '.error']" target="errorEvent" doc:name="Log the error at DEBUG"/>
+    </on-error-continue>
+  </error-handler>
+
+  <flow name="wsc-call-stock">
+    <try doc:name="Handle">
+      <tenavu-logger:log-request level="#[vars.level default 'INFO']" eventName="#[vars.marker]" doc:name="Wrap the SOAP call">
+        <wsc:consume config-ref="wsc-stock" operation="GetStock" doc:name="Get the stock">
+          <wsc:message>
+            <wsc:body><![CDATA[<ns:GetStock xmlns:ns="http://test.tenavu.com/stock"><ns:sku>A-1</ns:sku></ns:GetStock>]]></wsc:body>
+          </wsc:message>
+        </wsc:consume>
+      </tenavu-logger:log-request>
+      <error-handler ref="wsc-handle-the-fault"/>
+    </try>
+  </flow>
+
+  <flow name="wsc-call-fault-11">
+    <try doc:name="Handle">
+      <tenavu-logger:log-request level="#[vars.level default 'INFO']" eventName="#[vars.marker]" doc:name="Wrap the SOAP call">
+        <wsc:consume config-ref="wsc-fault-11" operation="GetStock" doc:name="Get the stock">
+          <wsc:message>
+            <wsc:body><![CDATA[<ns:GetStock xmlns:ns="http://test.tenavu.com/stock"><ns:sku>A-1</ns:sku></ns:GetStock>]]></wsc:body>
+          </wsc:message>
+        </wsc:consume>
+      </tenavu-logger:log-request>
+      <error-handler ref="wsc-handle-the-fault"/>
+    </try>
+  </flow>
+
+  <flow name="wsc-call-fault-12">
+    <try doc:name="Handle">
+      <tenavu-logger:log-request level="#[vars.level default 'INFO']" eventName="#[vars.marker]" doc:name="Wrap the SOAP call">
+        <wsc:consume config-ref="wsc-fault-12" operation="GetStock" doc:name="Get the stock">
+          <wsc:message>
+            <wsc:body><![CDATA[<ns:GetStock xmlns:ns="http://test.tenavu.com/stock"><ns:sku>A-1</ns:sku></ns:GetStock>]]></wsc:body>
+          </wsc:message>
+        </wsc:consume>
+      </tenavu-logger:log-request>
+      <error-handler ref="wsc-handle-the-fault"/>
+    </try>
+  </flow>
+
+  <!-- outbound-request-logging: Fields per connector -->
+
+  <munit:test name="soap-call" description="SOAP call">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="wsc-stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="marker" value="wsc.call" doc:name="Marker"/>
+      <flow-ref name="wsc-call-stock" doc:name="Call The service that answers"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="find-wsc-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The system on both" expression="#[vars.events map ((e) -> e.'rpc.system.name' as String)]" is="#[MunitTools::equalTo(['soap', 'soap'])]"/>
+      <munit-tools:assert-that doc:name="The transport's status" expression="#[vars.events[1].'http.response.status_code']" is="#[MunitTools::equalTo(200)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="soap-11-fault" description="SOAP 1.1 fault">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="wsc-fault-11-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="marker" value="wsc.fault11" doc:name="Marker"/>
+      <flow-ref name="wsc-call-fault-11" doc:name="Call The service that fails"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Handled by type" expression="#[vars.handled]" is="#[MunitTools::equalTo('WSC:SOAP_FAULT')]"/>
+      <flow-ref name="find-wsc-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="At ERROR" expression="#[vars.events[1].severity_text]" is="#[MunitTools::equalTo('ERROR')]"/>
+      <munit-tools:assert-that doc:name="The fault code" expression="#[vars.events[1].'rpc.status_code']" is="#[MunitTools::equalTo('Server')]"/>
+      <munit-tools:assert-that doc:name="No subcode" expression="#[vars.events[1].'tenavu.soap.fault.subcode' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="soap-12-fault" description="SOAP 1.2 fault">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="wsc-fault-12-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="marker" value="wsc.fault12" doc:name="Marker"/>
+      <flow-ref name="wsc-call-fault-12" doc:name="Call The service that fails"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="find-wsc-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The fault code" expression="#[vars.events[1].'rpc.status_code']" is="#[MunitTools::equalTo('Sender')]"/>
+      <munit-tools:assert-that doc:name="The subcode" expression="#[vars.events[1].'tenavu.soap.fault.subcode']" is="#[MunitTools::equalTo('InvalidSku')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: Never in the fields; trace-point-context: Error point, DEBUG details -->
+
+  <munit:test name="fault-reason" description="Fault reason and user property: the fault's reason; Stack trace of a SOAP fault">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="wsc-fault-12-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "DEBUG")]' doc:name="tenavu.logger at DEBUG"/>
+      <set-variable variableName="marker" value="wsc.never" doc:name="Marker"/>
+      <set-variable variableName="level" value="DEBUG" doc:name="The scope at DEBUG"/>
+      <flow-ref name="wsc-call-fault-12" doc:name="Call The service that fails"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="DEBUG was set" expression="#[vars.debug]" is="#[MunitTools::equalTo('set')]"/>
+      <set-variable variableName="error" value='#[vars.errorEvent]' doc:name="The error event"/>
+      <munit-tools:assert-that doc:name="SOAP fault: no message" expression="#[vars.error.'exception.message' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Stack trace of a SOAP fault: none" expression="#[vars.error.'exception.stacktrace' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <flow-ref name="wsc-everything" doc:name="Every line"/>
+      <munit-tools:assert-that doc:name="Neither the reason nor the detail" expression='#[output application/java --- ["SECRET-123", "internal-detail"] filter ((secret) -> (vars.everything contains secret) or ((write(vars.errorEvent, "application/json") as String) contains secret))]' is="#[MunitTools::equalTo([])]"/>
+    </munit:validation>
+  </munit:test>
+</mule>
