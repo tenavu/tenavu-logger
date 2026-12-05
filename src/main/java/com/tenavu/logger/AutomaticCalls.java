@@ -8,6 +8,7 @@
  */
 package com.tenavu.logger;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +34,7 @@ import org.slf4j.Logger;
 /** Writes the call events. */
 final class AutomaticCalls {
 
-  /** The scopes remembered, and the targeted requests waited for. */
+  /** The scopes running, and the targeted requests waited for. */
   static final int LIMIT = 10_000;
   private static final String TARGET = "target";
   private static final String PAYLOAD = "#[payload]";
@@ -47,10 +48,17 @@ final class AutomaticCalls {
   private final Categories categories;
   private final CallFields callFields = new CallFields(new ContextReader());
   private final Set<String> warned = ConcurrentHashMap.newKeySet();
+  /** A component's parameters as the configuration has them, defaults included; empty when unreadable. */
+  private final Function<ComponentLocation, Map<?, ?>> configured;
+  /** Whether what the operation at a location sends is the payload. */
+  private final Map<String, Boolean> sendsPayload = new ConcurrentHashMap<>();
   /** One rule per operation the configuration uses. */
   private final Map<String, AttributesRule> rules = new ConcurrentHashMap<>();
-  /** The event ids the processors written inside a log-request run under. */
-  private final Map<String, Boolean> scopes = bounded();
+  /**
+   * For each log-request running, by the id of its event: the ids the processors written inside it
+   * run under, which are children of that id. Removed when the scope ends.
+   */
+  private final Map<String, Set<String>> scopes = bounded();
   /** The status of each targeted http:request in progress, by event id and location. */
   private final Map<String, Status> targeted = bounded();
 
@@ -60,11 +68,13 @@ final class AutomaticCalls {
   }
 
   AutomaticCalls(Shared.Loaded loaded, Set<String> connectors, Function<String, java.util.Optional<String>> property,
-      Supplier<? extends Iterable<ExtensionModel>> extensions, BusinessKeys keys, Categories categories) {
+      Supplier<? extends Iterable<ExtensionModel>> extensions, Function<ComponentLocation, Map<?, ?>> configured,
+      BusinessKeys keys, Categories categories) {
     this.loaded = loaded;
     this.connectors = connectors;
     this.property = property;
     this.extensions = extensions;
+    this.configured = configured;
     this.keys = keys;
     this.categories = categories;
   }
@@ -92,15 +102,40 @@ final class AutomaticCalls {
     List<LocationPart> parts = location.getParts();
     // ... , the scope, "processors", the processor.
     return parts.size() > 2 && parts.get(parts.size() - 3).getPartIdentifier()
-        .map(typed -> "tenavu-logger".equals(typed.getIdentifier().getNamespace())
-            && "log-request".equals(typed.getIdentifier().getName()))
+        .map(typed -> isScope(typed.getIdentifier()))
         .orElse(false);
+  }
+
+  /** Whether the component is a log-request. */
+  static boolean isScope(ComponentLocation location) {
+    return isScope(location.getComponentIdentifier().getIdentifier());
+  }
+
+  private static boolean isScope(ComponentIdentifier identifier) {
+    return "tenavu-logger".equals(identifier.getNamespace()) && "log-request".equals(identifier.getName());
   }
 
   /** A processor of a log-request runs under this event id: the scope's calls and what it references. */
   void scope(String eventId) {
+    String running = FlowStarts.parent(eventId);
+    if (running == null) {
+      return;
+    }
+    boolean full;
     synchronized (scopes) {
-      scopes.put(eventId, Boolean.TRUE);
+      full = !scopes.containsKey(running) && scopes.size() >= LIMIT;
+      scopes.computeIfAbsent(running, key -> new HashSet<>(2)).add(eventId);
+    }
+    if (full) {
+      Shared.warnings(warned, "log-request").warn("automatic", "scopes-full", "more than " + LIMIT
+          + " log-request are running: a call inside the eldest can have automatic events as well");
+    }
+  }
+
+  /** The log-request at this event ended, however it ended. */
+  void scopeEnded(String eventId) {
+    synchronized (scopes) {
+      scopes.remove(eventId);
     }
   }
 
@@ -110,7 +145,8 @@ final class AutomaticCalls {
         return false;
       }
       for (String id = eventId; id != null; id = FlowStarts.parent(id)) {
-        if (scopes.get(id) != null) {
+        String parent = FlowStarts.parent(id);
+        if (parent != null && scopes.getOrDefault(parent, Set.of()).contains(id)) {
           return true;
         }
       }
@@ -185,8 +221,7 @@ final class AutomaticCalls {
               location.getLocation()),
           publish, rule(connector, operation), false);
       // The size and media type of what is sent are the payload's only when it is what is sent.
-      String body = provided(parameters, "body");
-      TracePointFields.Held held = body == null || body.equals(PAYLOAD)
+      TracePointFields.Held held = sendsPayload(location, connector, operation)
           ? LogOperations.held(message.getPayload())
           : TracePointFields.Held.NONE;
       String key = keys.find(event.getContext().getId());
@@ -252,6 +287,18 @@ final class AutomaticCalls {
       }
       return result.build();
     }
+  }
+
+  private boolean sendsPayload(ComponentLocation location, String connector, String operation) {
+    String parameter = AutomaticEvents.sent(connector, operation);
+    return parameter != null && sendsPayload.computeIfAbsent(location.getLocation(), key -> {
+      try {
+        Object written = configured.apply(location).get(parameter);
+        return written != null && PAYLOAD.equals(written.toString());
+      } catch (RuntimeException | LinkageError e) {
+        return false;
+      }
+    });
   }
 
   private AttributesRule rule(String connector, String operation) {

@@ -172,4 +172,33 @@
       <munit-tools:assert-that doc:name="The first ran while the scope did" expression='#[do { var scope = (vars.events filter ((e) -> e."tenavu.flow.name" == "beside-the-scope")) filter ((e) -> e."otel.event.name"?) var beside = ((vars.events filter ((e) -> e."tenavu.flow.name" == "beside-the-scope")) filter ((e) -> not (e."otel.event.name"?)))[0].timestamp --- [sizeOf(scope), scope[0].timestamp &lt; beside and beside &lt; scope[1].timestamp] }]' is='#[MunitTools::equalTo([2, true])]'/>
     </munit:validation>
   </munit:test>
+
+  <munit:test name="proves-what-is-sent" description="What a traced call never carries: size and media type of what is sent only">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="sends" doc:name="Run sends"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="Only where the payload is sent" expression='#[((vars.events filter ((e) -> e."tenavu.flow.name" == "sends")) filter ((e) -> e."tenavu.trace_point" == "client.start")) map ((e) -> (e."tenavu.connector") ++ " " ++ (if (e."tenavu.media_type"?) "sent" else "none"))]' is='#[MunitTools::equalTo(["http sent", "http none", "file sent", "file none", "db none"])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-scope-errors" description="Inside the scope: the scope hands on the same error">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="broken"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="wraps-a-failure" doc:name="Run wraps-a-failure"/>
+      <set-variable variableName="first" value="#[vars.caught]" doc:name="Keep it"/>
+      <flow-ref name="wraps-no-connection" doc:name="Run wraps-no-connection"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="A failed response" expression='#[vars.first]' is='#[MunitTools::equalTo("HTTP:INTERNAL_SERVER_ERROR")]'/>
+      <munit-tools:assert-that doc:name="A refused connection" expression='#[vars.caught]' is='#[MunitTools::equalTo("HTTP:CONNECTIVITY")]'/>
+    </munit:validation>
+  </munit:test>
 </mule>

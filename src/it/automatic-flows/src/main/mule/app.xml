@@ -253,4 +253,21 @@
     <tenavu-logger:log eventName="only.step" message="by hand" tracePoint="internal" doc:name="By hand"/>
     <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
   </flow>
+
+  <flow name="echo">
+    <http:listener config-ref="listener" path="/echo" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <set-payload value="#[payload]" doc:name="The same"/>
+  </flow>
+
+  <flow name="streams">
+    <http:listener config-ref="listener" path="/streams" doc:name="Listener">
+      <non-repeatable-stream/>
+    </http:listener>
+    <http:request config-ref="self" method="POST" path="/echo" doc:name="Hand it on">
+      <non-repeatable-stream/>
+    </http:request>
+  </flow>
 </mule>

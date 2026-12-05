@@ -85,7 +85,7 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
     }
     if (automatic.calls()) {
       calls = new AutomaticCalls(loaded, automatic.connectors(), properties::resolveStringProperty,
-          this::extensions, Shared.KEYS, Shared.CATEGORIES);
+          this::extensions, location -> FlowModel.parameters(locator, location.getLocation()), Shared.KEYS, Shared.CATEGORIES);
       if (automatic.connectors().contains("http")) {
         responseListener = listener(calls);
         notifications.registerListener(responseListener);
@@ -131,7 +131,7 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
           }
         } catch (RuntimeException | LinkageError e) {
           // The call's end is then written without a status.
-          Shared.LOG.debug("tenavu-logger: a notification could not be read ({})", e.getClass().getName());
+          Shared.warn("tenavu-logger: a notification could not be read ({})", e.getClass().getName());
         }
       }
     };
@@ -146,12 +146,13 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
   public boolean intercept(ComponentLocation location) {
     try {
       AutomaticCalls tracing = calls;
-      if (tracing != null && (tracing.traces(location) || AutomaticCalls.inScope(location))) {
+      if (tracing != null && (tracing.traces(location) || AutomaticCalls.inScope(location)
+          || AutomaticCalls.isScope(location))) {
         return true;
       }
       return flows != null && isRouter(location);
     } catch (RuntimeException | LinkageError e) {
-      Shared.LOG.warn("tenavu-logger: a processor is not intercepted ({})", e.getClass().getName());
+      Shared.warn("tenavu-logger: a processor is not intercepted ({})", e.getClass().getName());
       return false;
     }
   }
@@ -200,8 +201,12 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
       AutomaticCalls tracing = calls;
       boolean call = false;
       String routed = null;
+      String scope = null;
       try {
         if (tracing != null) {
+          if (AutomaticCalls.isScope(location)) {
+            scope = event.getContext().getId();
+          }
           if (AutomaticCalls.inScope(location)) {
             tracing.scope(event.getContext().getId());
           }
@@ -212,20 +217,24 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
           routing.routing(routed);
         }
       } catch (RuntimeException | StackOverflowError | LinkageError e) {
-        Shared.LOG.warn("tenavu-logger: a processor could not be traced ({})", e.getClass().getName());
+        Shared.warn("tenavu-logger: a processor could not be traced ({})", e.getClass().getName());
       }
-      if (call) {
-        return tracing.around(location, parameters, event, action);
+      CompletableFuture<InterceptionEvent> proceeding =
+          call ? tracing.around(location, parameters, event, action) : action.proceed();
+      if (scope != null) {
+        String ended = scope;
+        // Only forgets ids: it cannot throw.
+        proceeding = proceeding.whenComplete((result, thrown) -> tracing.scopeEnded(ended));
       }
       if (routed == null) {
-        return action.proceed();
+        return proceeding;
       }
       String id = routed;
-      return action.proceed().whenComplete((result, thrown) -> {
+      return proceeding.whenComplete((result, thrown) -> {
         try {
           routing.routed(id);
         } catch (RuntimeException | StackOverflowError | LinkageError e) {
-          Shared.LOG.warn("tenavu-logger: a held start could not be written ({})", e.getClass().getName());
+          Shared.warn("tenavu-logger: a held start could not be written ({})", e.getClass().getName());
         }
       });
     }

@@ -76,11 +76,20 @@ final class Shared {
     }
   }
 
+  /** A warning of com.tenavu.logger that never throws: warnings are written where a flow is running. */
+  static void warn(String format, Object argument) {
+    try {
+      LOG.warn(format, argument);
+    } catch (RuntimeException | StackOverflowError | LinkageError e) {
+      // A logging system that fails has nowhere to say so, and the flow goes on.
+    }
+  }
+
   /** Warnings written once for each element, field and rule; none of the three comes from the data. */
   static Warnings warnings(Set<String> warned, String element) {
     return (field, rule, message) -> {
       if (warned.add(element + '|' + field + '|' + rule)) {
-        LOG.warn("tenavu-logger: {}", message);
+        warn("tenavu-logger: {}", message);
       }
     };
   }

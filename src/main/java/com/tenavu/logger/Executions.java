@@ -75,6 +75,8 @@ final class Executions {
   private final int limit;
   private final List<Execution> dropped = new ArrayList<>(1);
   private boolean warned;
+  /** Set by the first execution: with flows off, a hand-written point looks no further. */
+  private volatile boolean used;
   private final Map<String, Execution> open = new LinkedHashMap<>(16, 0.75f, true) {
     private static final long serialVersionUID = 1L;
 
@@ -96,6 +98,7 @@ final class Executions {
     Execution eldest = null;
     boolean first = false;
     synchronized (this) {
+      used = true;
       open.put(execution.id, execution);
       if (!dropped.isEmpty()) {
         eldest = dropped.remove(0);
@@ -119,7 +122,11 @@ final class Executions {
   }
 
   /** The execution of the event or of its nearest ancestor; null when none is traced. */
-  synchronized Execution find(String eventId) {
+  Execution find(String eventId) {
+    return used ? search(eventId) : null;
+  }
+
+  private synchronized Execution search(String eventId) {
     if (open.isEmpty()) {
       return null;
     }

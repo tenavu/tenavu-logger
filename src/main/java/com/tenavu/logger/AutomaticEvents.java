@@ -30,6 +30,17 @@ final class AutomaticEvents {
       "anypoint-mq", Set.of("consume"),
       "sftp", FILES,
       "file", FILES);
+  /** The operations that send something, with the parameter that holds it. */
+  private static final Map<String, String> SENT = Map.of(
+      "http:request", "body",
+      "wsc:consume", "body",
+      "jms:publish", "body",
+      "jms:publish-consume", "body",
+      "anypoint-mq:publish", "body",
+      "vm:publish", "content",
+      "vm:publish-consume", "content",
+      "file:write", "content",
+      "sftp:write", "content");
   /** The connectors whose publish is a producer.send. */
   private static final Set<String> PUBLISHERS = Set.of("jms", "vm", "anypoint-mq");
 
@@ -44,6 +55,11 @@ final class AutomaticEvents {
     return CALLS.getOrDefault(connector, Set.of()).contains(operation)
         ? List.of(TracePoints.CLIENT_START, TracePoints.CLIENT_END)
         : List.of();
+  }
+
+  /** The parameter that holds what the operation sends; null for one that sends no payload. */
+  static String sent(String connector, String operation) {
+    return SENT.get(connector + ':' + operation);
   }
 
   static boolean isPublish(String connector, String operation) {

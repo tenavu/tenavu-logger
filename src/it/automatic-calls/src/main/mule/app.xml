@@ -65,6 +65,11 @@
     <raise-error type="APP:BROKEN" doc:name="Fail"/>
   </flow>
 
+  <!-- Nothing listens on port 1. -->
+  <http:request-config name="closed" doc:name="Closed port">
+    <http:request-connection host="127.0.0.1" port="1"/>
+  </http:request-config>
+
   <flow name="static-files">
     <http:listener config-ref="listener" path="/static/*" doc:name="Static"/>
     <http:load-static-resource resourceBasePath="${app.home}/web" defaultFile="index.html" doc:name="Load"/>
@@ -193,5 +198,46 @@
       <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
     </tenavu-logger:log-request>
     <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+  </flow>
+
+  <flow name="sends">
+    <set-payload value="mine" mimeType="text/plain" doc:name="The payload"/>
+    <http:request config-ref="self" method="POST" path="/service" target="first" doc:name="The payload"/>
+    <http:request config-ref="self" method="POST" path="/service" target="second" doc:name="Something else">
+      <http:body>#["other"]</http:body>
+    </http:request>
+    <file:write config-ref="files" path="#[p('tenavu.test.output') ++ '/sent.txt']" doc:name="The payload"/>
+    <file:write config-ref="files" path="#[p('tenavu.test.output') ++ '/other.txt']" doc:name="Something else">
+      <file:content>#["other"]</file:content>
+    </file:write>
+    <db:select config-ref="h2" doc:name="Sends no payload">
+      <db:sql>SELECT 1</db:sql>
+    </db:select>
+  </flow>
+
+  <flow name="wraps-a-failure">
+    <try doc:name="Keep the error">
+      <tenavu-logger:log-request eventName="wraps.failure" doc:name="Wrap">
+        <http:request config-ref="self" method="GET" path="/broken" doc:name="Request /broken"/>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue doc:name="Caught">
+          <set-variable variableName="caught" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Its type"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <flow name="wraps-no-connection">
+    <try doc:name="Keep the error">
+      <tenavu-logger:log-request eventName="wraps.refused" doc:name="Wrap">
+        <http:request config-ref="closed" method="GET" path="/" doc:name="Request /"/>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue doc:name="Caught">
+          <set-variable variableName="caught" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Its type"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
   </flow>
 </mule>

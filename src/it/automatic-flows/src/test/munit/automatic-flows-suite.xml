@@ -181,6 +181,22 @@
     </munit:validation>
   </munit:test>
 
+  <munit:test name="proves-non-repeatable" description="Writing nothing into the flow: a non-repeatable stream arrives whole">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="streams"/>
+      <munit:enable-flow-source value="echo"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-payload value='#[((1 to 40000) map "0123456789") joinBy ""]' mimeType="text/plain" doc:name="400 000 characters"/>
+      <http:request config-ref="self" method="POST" path="/streams" target="answer" doc:name="Stream it"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="Whole" expression='#[output application/java --- (sizeOf(vars.answer as String) == 400000) and ((vars.answer as String) == (payload as String))]' is='#[MunitTools::equalTo(true)]'/>
+      <munit-tools:assert-that doc:name="Traced all the same" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "streams")) map ((e) -> e."tenavu.trace_point")]' is='#[MunitTools::equalTo(["server.start", "client.start", "client.end", "server.end"])]'/>
+    </munit:validation>
+  </munit:test>
+
   <munit:test name="proves-start-by-hand" description="Start by hand">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="starts-by-hand"/>

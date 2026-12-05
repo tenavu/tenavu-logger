@@ -19,6 +19,7 @@ import com.tenavu.logger.policy.DataPolicy;
 
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,6 +34,9 @@ import org.mule.runtime.api.event.EventContext;
 import org.mule.runtime.api.interception.InterceptionAction;
 import org.mule.runtime.api.interception.InterceptionEvent;
 import org.mule.runtime.api.interception.ProcessorParameterValue;
+import org.mule.runtime.api.message.Message;
+import org.mule.runtime.api.metadata.DataType;
+import org.mule.runtime.api.metadata.TypedValue;
 
 class AutomaticCallsTest {
 
@@ -40,10 +44,12 @@ class AutomaticCallsTest {
       DataPolicy.load(new URLClassLoader(new URL[0], null), name -> Optional.empty());
 
   private final RecordingLogger logger = new RecordingLogger(false);
+  /** The parameters the configuration has for the operation. */
+  private final Map<String, String> sent = new HashMap<>(Map.of("body", "#[payload]", "content", "#[payload]"));
   private final AutomaticCalls calls = new AutomaticCalls(
       new Shared.Loaded(POLICY, Settings.of(name -> Optional.empty()), "orders", null, "test", false),
       Set.of("http", "vm"), name -> Optional.ofNullable(Map.of("tenavu.trace.peers.Pay", "payments-api").get(name)),
-      List::of, new BusinessKeys(), new Categories(name -> logger));
+      List::of, location -> sent, new BusinessKeys(), new Categories(name -> logger));
   private final ComponentLocation request = Fakes.operation("f/processors/0", "http", "request");
 
   @BeforeEach
@@ -129,5 +135,71 @@ class AutomaticCallsTest {
     InterceptionEvent beside = event("flow_8", Fakes.message("p", null));
     calls.around(request, Map.of(), beside, action(CompletableFuture.completedFuture(beside)));
     assertEquals(2, logger.messages.size());
+    calls.scopeEnded("flow");
+    InterceptionEvent after = event("flow_7", Fakes.message("p", null));
+    calls.around(request, Map.of(), after, action(CompletableFuture.completedFuture(after)));
+    assertEquals(4, logger.messages.size(), "a scope that ended is forgotten");
+  }
+
+  @Test
+  @DisplayName("Inside the scope: a running log-request is not forgotten under load")
+  void aRunningScopeUnderLoad() {
+    calls.scope("slow_1");
+    for (int i = 0; i <= AutomaticCalls.LIMIT; i++) {
+      calls.scope("f" + i + "_1");
+      calls.scopeEnded("f" + i);
+    }
+    InterceptionEvent inside = event("slow_1", Fakes.message("p", null));
+    calls.around(request, Map.of(), inside, action(CompletableFuture.completedFuture(inside)));
+    assertEquals(List.of(), logger.messages);
+    assertEquals(List.of(), CapturingLogs.messages().stream().filter(message -> message.contains("running")).toList());
+    // More running at once than the bound: the eldest is dropped, and one warning says so.
+    for (int i = 0; i <= AutomaticCalls.LIMIT; i++) {
+      calls.scope("g" + i + "_1");
+    }
+    assertEquals(1, CapturingLogs.messages().stream().filter(message -> message.contains("are running")).count());
+  }
+
+  @Test
+  @DisplayName("What a traced call never carries: the size and media type are of what is sent only")
+  void sizeAndMediaTypeOfWhatIsSent() {
+    record Case(String connector, String operation, String body, boolean carried) {
+    }
+    int path = 0;
+    for (Case one : List.of(new Case("http", "request", "#[payload]", true),
+        new Case("http", "request", "#[vars.other]", false), new Case("db", "insert", "#[payload]", false),
+        new Case("db", "select", "#[payload]", false), new Case("file", "read", "#[payload]", false),
+        new Case("file", "list", "#[payload]", false), new Case("vm", "consume", "#[payload]", false),
+        new Case("file", "write", "#[payload]", true), new Case("file", "write", "#['x']", false))) {
+      logger.messages.clear();
+      sent.put("body", one.body());
+      sent.put("content", one.body());
+      AutomaticCalls all = new AutomaticCalls(
+          new Shared.Loaded(POLICY, Settings.of(name -> Optional.empty()), "orders", null, "test", false),
+          Set.of("http", "db", "file", "vm"), name -> Optional.empty(), List::of, location -> sent,
+          new BusinessKeys(), new Categories(name -> logger));
+      InterceptionEvent before = event("s", proxy(Message.class, Map.of(
+          "getPayload", new TypedValue<>("sent", DataType.TEXT_STRING), "getAttributes", TypedValue.of(null))));
+      all.around(Fakes.operation("f/processors/" + path++, one.connector(), one.operation()), Map.of(), before,
+          action(new CompletableFuture<>()));
+      assertEquals(one.carried(), line(0).has("tenavu.media_type"), one.toString());
+      if (!one.carried()) {
+        assertFalse(line(0).has("http.request.body.size"), one.toString());
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("Writing fails: also when the warning itself cannot be written")
+  void theWarningFails() {
+    InterceptionEvent unreadable = event("a", new IllegalStateException("synthetic secret"));
+    CompletableFuture<InterceptionEvent> result = CompletableFuture.completedFuture(unreadable);
+    CapturingLogs.failing(true);
+    try {
+      assertSame(result, calls.around(request, Map.of(), unreadable, action(result)));
+      Shared.warn("tenavu-logger: {}", "anything");
+    } finally {
+      CapturingLogs.failing(false);
+    }
   }
 }

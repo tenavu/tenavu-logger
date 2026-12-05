@@ -32,19 +32,19 @@ class FlowModelTest {
   @Test
   @DisplayName("Start in a called flow, Expression, Business step only: what can log a start")
   void whatCanLogAStart() {
-    Set<String> containers = Set.of("own", "internal", "ending", "expression", "dynamic", "viaRef", "private",
+    Set<String> containers = Set.of("own", "internal", "ending", "expression", "placeholder", "dynamic", "viaRef", "private",
         "unreadable", "missing", "loop", "other");
     FlowModel model = FlowModel.of(containers, List.of(
         log("own", "consumer.start"),
         log("internal", "internal"), log("internal", null),
         log("ending", "server.end"),
-        log("expression", "#[vars.point]"),
+        log("expression", "#[vars.point]"), log("placeholder", "${trace.point}"),
         ref("dynamic", "#[vars.flow]"),
         ref("viaRef", "private"), ref("private", "own"),
         new FlowModel.Node("unreadable", "tenavu-logger", "log-to-target", null, null),
         ref("missing", "not-in-the-configuration"),
         ref("loop", "other"), ref("other", "loop")), null);
-    for (String flow : List.of("own", "expression", "dynamic", "viaRef", "private", "unreadable", "missing")) {
+    for (String flow : List.of("own", "expression", "placeholder", "dynamic", "viaRef", "private", "unreadable", "missing")) {
       assertTrue(model.canLogStart(flow), flow);
     }
     for (String flow : List.of("internal", "ending", "loop", "other")) {

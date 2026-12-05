@@ -3,7 +3,8 @@
  * start"). Why: it only chooses how early the automatic start is written; the cancellation itself
  * happens at run time. It follows flow-ref and referenced error handlers. What cannot be read, an
  * expression as tracePoint and a dynamic flow-ref count as able to log a start. The parameters of
- * a component come from an internal annotation key, read here only. What can go wrong: nothing is
+ * a component come from an internal annotation key, read here only (the call events read what an
+ * operation sends through parameters()). What can go wrong: nothing is
  * thrown; a configuration that cannot be read holds every start to the end.
  */
 package com.tenavu.logger;
@@ -74,6 +75,13 @@ final class FlowModel {
     return new FlowModel(containers, nodes, defaultErrorHandler);
   }
 
+  /** The parameters of the component at this path, defaults included; empty when they cannot be read. */
+  static Map<?, ?> parameters(ConfigurationComponentLocator locator, String path) {
+    Object parameters = locator.find(Location.builderFromStringRepresentation(path).build())
+        .map(component -> component.getAnnotation(PARAMETERS)).orElse(null);
+    return parameters instanceof Map<?, ?> map ? map : Map.of();
+  }
+
   /** The model of the deployed configuration. */
   static FlowModel read(ConfigurationComponentLocator locator, String defaultErrorHandler) {
     Set<String> containers = new HashSet<>();
@@ -132,7 +140,7 @@ final class FlowModel {
         starting.add(node.container());
       } else if (parameters.get("tracePoint") != null) {
         String point = String.valueOf(parameters.get("tracePoint"));
-        if (TracePoints.startsFlow(point) || point.contains("#[")) {
+        if (TracePoints.startsFlow(point) || point.contains("#[") || point.contains("${")) {
           starting.add(node.container());
         }
       }
