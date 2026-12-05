@@ -17,4 +17,4 @@ The SW-335 spike (2026-12-05, CE 4.9.0, `mule-core` already `provided`; brain va
 
 - **Several operations: only what is known before the call.** "Several" counts only the contract's connectors, so a validation or a transformation after the call does not drop its fields.
 
-Open, for G1: a scope with several operations (proposal, question 1) and the parameter (question 2).
+Both open questions were decided at G1 (proposal, "Decisions at G1").

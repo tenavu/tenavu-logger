@@ -49,10 +49,12 @@ None.
 - Security: the never rules of the contract (requirement "Never in the fields"); no exception message, statement, fault reason or detail, user property or path is read into an event.
 - Logs and observability: this is the product; the warnings follow "Warnings" of `log-operation`.
 
-## Open questions
+## Decisions at G1
 
-1. A scope that wraps several operations: the scope resolves the first one only, so the result or error of a later call could be taken as the first one's (two `http:request`: the second's status passes the first's class check), against contract §1 "NEVER guessed or taken from another call". Recommended, and written as requirement "Several operations in one scope" for you to confirm: when the scope wraps more than one operation of the contract's connectors (`http`, `wsc`, `db`, `jms`, `file`, `sftp`), write only the fields known before the call and warn once, naming `log-request`; other processors (`validation`, `json`, `os`, `ee`) do not count. Alternatives: read by the first operation's rule anyway (with the risk above); or write no warning.
-2. The new parameter's name and place: `messageAttributes`, Advanced tab, default `#[attributes]`, as on `log`. Recommended: that. Alternative: no parameter, and JMS `consume`'s attributes read whenever its declared type is not void (it never leaves an earlier call's attributes in the spike), against the card's identity rule.
+Bruno approved the proposal on 2026-12-05 ("Ok, segue") with the recommended answers:
+
+1. A scope that wraps more than one operation of the contract's connectors writes only the fields known before the call, reads nothing from the result or the error, and warns once (requirement "Several operations in one scope").
+2. `log-request` takes `messageAttributes` (Advanced tab, default `#[attributes]`) for the identity check of a type with no class.
 
 ## Documentation
 
