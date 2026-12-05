@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
+import org.mule.runtime.api.connection.ConnectionException;
 import org.mule.runtime.api.exception.MuleException;
 import org.mule.runtime.api.message.ErrorType;
 import org.mule.runtime.api.metadata.MediaType;
@@ -108,8 +109,52 @@ final class OutboundCall {
           write(Severity.ERROR, publish ? TracePoints.PRODUCER_SEND : TracePoints.CLIENT_END,
               publish ? "Message not sent" : "Request failed", since(start), errorType(error),
               () -> callFields.failed(target, parameters.peer()), null);
-          callback.error(error);
+          callback.error(passedOn(error));
         });
+  }
+
+  /** How deep the causes of an error are looked at; a chain longer than this is passed on as it is. */
+  private static final int CAUSE_LIMIT = 64;
+
+  /**
+   * The error the flow gets, with the type the call raised (SW-336). Mule (CE 4.9.0) looks for a
+   * {@link ConnectionException} in the causes of what a scope raises and resolves the error type
+   * again, as raised by the scope: a connection exception with no type of its own then becomes
+   * TENAVU-LOGGER:CONNECTIVITY, and an on-error that matches FILE:CONNECTIVITY or JMS:CONNECTIVITY
+   * no longer handles it. When the error has a Mule type and its causes hold a connection
+   * exception, one connection exception with that type goes on instead: the message and cause of
+   * the deepest one, so no untyped one is left in the chain. Any other error goes on unchanged.
+   */
+  static Throwable passedOn(Throwable error) {
+    try {
+      if (!(error instanceof MuleException failure)) {
+        return error;
+      }
+      ErrorType type = failure.getExceptionInfo().getErrorType();
+      if (type == null) {
+        return error;
+      }
+      ConnectionException deepest = null;
+      Throwable current = error;
+      for (int depth = 0; current != null && depth < CAUSE_LIMIT; depth++) {
+        if (current instanceof ConnectionException connection) {
+          deepest = connection;
+        }
+        Throwable cause = current.getCause();
+        current = cause == current ? null : cause;
+      }
+      if (deepest == null || current != null) {
+        return error;
+      }
+      ConnectionException typed = new ConnectionException(deepest.getMessage(), deepest.getCause(), type,
+          deepest.getConnection().orElse(null));
+      typed.getInfo().putAll(deepest.getInfo());
+      typed.setStackTrace(deepest.getStackTrace());
+      return typed;
+    } catch (RuntimeException e) {
+      // The error is never lost to the logging: it goes on as the call raised it.
+      return error;
+    }
   }
 
   /** The result's payload as a source, with the media type the runtime holds; no reading. */

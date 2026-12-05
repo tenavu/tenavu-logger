@@ -8,6 +8,7 @@ package com.tenavu.logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,6 +16,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import com.tenavu.logger.policy.DataPolicy;
 
+import java.net.ConnectException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.ArrayList;
@@ -30,6 +32,9 @@ import java.util.function.Consumer;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mule.runtime.api.connection.ConnectionException;
+import org.mule.runtime.api.exception.DefaultMuleException;
+import org.mule.runtime.api.exception.MuleException;
 import org.mule.runtime.extension.api.runtime.operation.Result;
 import org.mule.runtime.extension.api.runtime.process.CompletionCallback;
 import org.mule.runtime.extension.api.runtime.route.Chain;
@@ -203,6 +208,56 @@ class OutboundCallTest {
     assertFalse(lines.lines.toString().contains("synthetic-secret"));
     assertSame(failure, ending.error);
     assertEquals(1, ending.calls);
+  }
+
+  /** The type the call raised, as the runtime gives it in the error the scope gets. */
+  private static MuleException typed(String namespace, String identifier, Throwable cause) {
+    DefaultMuleException failure = new DefaultMuleException("the call failed", cause);
+    failure.getExceptionInfo().setErrorType(Errors.of(namespace, identifier, null, null, null).getErrorType());
+    return failure;
+  }
+
+  @Test
+  @DisplayName("Connector error: a connection failure keeps the connector's type")
+  void connectionFailureKeepsItsType() {
+    // As the JMS connector raises it with the broker down: a typed connection exception over an
+    // untyped one, which the runtime would type as the scope's own CONNECTIVITY (SW-336).
+    ConnectException refused = new ConnectException("Connection refused");
+    ConnectionException untyped = new ConnectionException("Could not connect to broker URL: tcp://127.0.0.1:1", refused);
+    MuleException failure = typed("JMS", "CONNECTIVITY",
+        new ConnectionException("wrapped", new IllegalStateException(untyped),
+            Errors.of("JMS", "CONNECTIVITY", null, null, null).getErrorType()));
+    Lines lines = new Lines();
+    Ending ending = new Ending();
+    call("c-1", lines, null).run(chain(() -> { }, failure), ending);
+
+    assertEquals("JMS:CONNECTIVITY", lines.event(1).get("error.type").asText());
+    ConnectionException passed = assertInstanceOf(ConnectionException.class, ending.error);
+    assertSame(failure.getExceptionInfo().getErrorType(), passed.getErrorType().orElseThrow());
+    assertEquals(untyped.getMessage(), passed.getMessage());
+    assertSame(refused, passed.getCause());
+    for (Throwable cause = passed.getCause(); cause != null; cause = cause.getCause()) {
+      assertFalse(cause instanceof ConnectionException, "an untyped connection exception is left in the chain");
+    }
+    assertEquals(1, ending.calls);
+  }
+
+  @Test
+  @DisplayName("Connector error: an error with no connection failure goes on unchanged")
+  void otherErrorsGoOnUnchanged() {
+    MuleException failure = typed("FILE", "ILLEGAL_PATH", new IllegalArgumentException("no such file"));
+    Ending ending = new Ending();
+    call("c-1", new Lines(), null).run(chain(() -> { }, failure), ending);
+    assertSame(failure, ending.error);
+  }
+
+  @Test
+  @DisplayName("Error without a Mule type: a connection failure with no type goes on unchanged")
+  void untypedConnectionFailureGoesOnUnchanged() {
+    ConnectionException failure = new ConnectionException("refused", new ConnectException("Connection refused"));
+    Ending ending = new Ending();
+    call("c-1", new Lines(), null).run(chain(() -> { }, failure), ending);
+    assertSame(failure, ending.error);
   }
 
   @Test
