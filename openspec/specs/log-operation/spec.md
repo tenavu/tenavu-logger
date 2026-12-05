@@ -6,7 +6,7 @@ The Mule operations of tenavu-logger: building the contract's log event from a f
 ## Requirements
 
 ### Requirement: Public names
-The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`, operations `log` and `log-to-target`, and scope `log-request`. The operations SHALL require `message`; optional strings `level`, `eventName`, `tracePoint`, `processStage`, `outcome`, `outcomeCategory`; optional, of any type, `businessKey`, `content`, `payload`, `messageAttributes`, `error`, `status`; the optional map `attributes`. All accept expressions; the scope's `attributes` only an expression.
+The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`, operations `log` and `log-to-target`, and scope `log-request`. The operations SHALL require `message`; optional strings `level`, `eventName`, `tracePoint`, `processStage`, `outcome`, `outcomeCategory`; optional, of any type, `businessKey`, `content`, `payload`, `messageAttributes`, `error`, `status`; the optional map `attributes`.
 
 #### Scenario: Names in the schema
 - **WHEN** the extension is built
@@ -16,8 +16,8 @@ The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http:
 - **WHEN** a flow writes only `tracePoint` and `message`
 - **THEN** the XML is valid and `payload`, `messageAttributes`, `error` and `status` take their defaults
 
-### Requirement: Public function names
-The extension SHALL give the DataWeave functions `TenavuLogger::businessHeaders` and `TenavuLogger::businessProperties`.
+### Requirement: Expressions and public function names
+Every parameter SHALL accept an expression, and the scope's `attributes` only an expression. The extension SHALL give the DataWeave functions `TenavuLogger::businessHeaders` and `TenavuLogger::businessProperties`.
 
 #### Scenario: Called from a flow
 - **WHEN** an expression calls each function by that name
