@@ -231,7 +231,8 @@ final class CallFields {
     return switch (target.rule().kind()) {
       case NEVER -> false;
       case CLASS -> another && NAMES.get(attributes.getClass()).contains(target.rule().className());
-      case IDENTITY -> before != null && another;
+      // A message with no attributes before the call: whatever the call leaves is its own.
+      case IDENTITY -> another;
       case HTTP_ONLY -> another && HTTP.equals(target.connector());
     };
   }

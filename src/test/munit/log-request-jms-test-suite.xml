@@ -187,7 +187,8 @@
       <set-variable variableName="marker" value="jms.noattributes" doc:name="Marker"/>
       <flow-ref name="find-jms-events" doc:name="Find the events"/>
       <munit-tools:assert-that doc:name="The system" expression="#[vars.events[1].'messaging.system.name']" is="#[MunitTools::equalTo('jms')]"/>
-      <munit-tools:assert-that doc:name="Nothing read from the attributes" expression="#[keysOf(vars.events[1]) map ($ as String) filter (($ startsWith 'tenavu.messaging.') or $ == 'messaging.destination.name' or $ == 'messaging.message.id')]" is="#[MunitTools::equalTo([])]"/>
+      <munit-tools:assert-that doc:name="The destination" expression="#[vars.events[1].'messaging.destination.name']" is="#[MunitTools::equalTo('orders.in')]"/>
+      <munit-tools:assert-that doc:name="The message id" expression="#[vars.events[1].'messaging.message.id' startsWith 'ID:']" is="#[MunitTools::equalTo(true)]"/>
     </munit:validation>
   </munit:test>
 

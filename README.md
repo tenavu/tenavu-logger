@@ -222,7 +222,7 @@ configuration the call's location. A scope that wraps only `set-payload` has nei
 | `eventName`, `processStage` | as in the operations |
 | `peer` | `server.service.name`: the logical name of what is called, given by you |
 | `payload` | Advanced tab, default `#[payload]`: what the call sends, for `http.request.body.size` and `tenavu.media_type`, and at `DEBUG` its masked value; with another value, a `db` operation with a `target` can no longer tell an earlier call's row count from its own |
-| `messageAttributes` | Advanced tab, default `#[attributes]`: the attributes before the call, to tell whether those after it are the call's own (an operation with a `target` leaves them as they were); `#[null]` turns off the reading of a `jms:consume`, and with any other value than the default an operation with a `target` can no longer tell an earlier call's attributes from its own |
+| `messageAttributes` | Advanced tab, default `#[attributes]`: the attributes before the call, to tell whether those after it are the call's own (an operation with a `target` leaves them as they were); with any other value than the default, an operation with a `target` can no longer tell an earlier call's attributes from its own |
 | `attributes` | as in the operations, but only as an expression (a scope takes no child element); `error.type` and the fields the scope fills are left out too |
 | `target`, `targetValue` | as in any Mule scope: the result goes to the variable, the message stays as before, and variables set inside the scope are lost |
 
@@ -258,8 +258,8 @@ the call's own result or error, never from what the message held before it:
   has its message's attributes never read: they are still the previous call's, or null. A declared
   class (`HttpResponseAttributes`, `SoapAttributes`, `FileAttributes`) is read only when the
   attributes after the call are of that class, a subclass or a class that implements it.
-  `jms:consume` declares no class: its attributes are read only when they are another object than
-  `messageAttributes`, so a message with no attributes before the call gets none of its fields.
+  `jms:consume` declares no class: its attributes are read whenever they are another object than
+  `messageAttributes` (a message with none before the call included).
   Whatever the type, attributes that are the same object as `messageAttributes`, and a DB result
   that is the same object as `payload`, are never read: an operation with a `target` leaves the
   message as it was. When the model cannot be read, only `http`'s attributes are read, as before.

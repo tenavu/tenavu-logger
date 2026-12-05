@@ -28,12 +28,12 @@ The scope SHALL accept `level`, `message`, `eventName`, `processStage`, `peer`, 
 
 #### Scenario: No attributes before the call
 - **WHEN** `messageAttributes` is `#[null]` and the scope wraps a `jms:consume` that receives a message
-- **THEN** `client.end` holds `messaging.system.name` `jms` and no `messaging.destination.name`, `messaging.message.id` or `tenavu.messaging.*` field
+- **THEN** `client.end` holds `messaging.system.name` `jms`, and the consumed message's `messaging.destination.name` and `messaging.message.id`
 
 ## ADDED Requirements
 
 ### Requirement: Attributes of the call
-The scope SHALL read once, from the extension model, the wrapped operation's declared output attributes type. After a successful call it SHALL read the attributes only as that type allows and when they are another object than `messageAttributes`: never for a void type; for a class, when their class, a superclass or an interface has its name; with no class, only when `messageAttributes` is not null. With no model, only `http`'s. A DB result: only when it is another object than `payload`.
+The scope SHALL read once, from the extension model, the wrapped operation's declared attributes type. After a successful call it SHALL read the attributes only as that type allows and when they are another object than `messageAttributes`: never for a void type; for a class, when their class, a superclass or an interface has its name; with no class, whenever they are (a null `messageAttributes` included). With no model, only `http`'s. A DB result: only when it is another object than `payload`.
 
 #### Scenario: Call with a target
 - **WHEN** a scope wraps an `http:request`, `db:update` or `jms:consume` with a `target`, after a call of the same connector

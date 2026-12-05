@@ -56,6 +56,8 @@ Bruno approved the proposal on 2026-12-05 ("Ok, segue") with the recommended ans
 1. A scope that wraps more than one operation of the contract's connectors writes only the fields known before the call, reads nothing from the result or the error, and warns once (requirement "Several operations in one scope").
 2. `log-request` takes `messageAttributes` (Advanced tab, default `#[attributes]`) for the identity check of a type with no class.
 
+After the code review Bruno changed one answer on 2026-12-05 ("Sim, mude a regra"): a `jms:consume` whose message had no attributes before the call reads the consumed message's attributes, so a null `messageAttributes` no longer turns that reading off (scenario "No attributes before the call").
+
 ## Documentation
 
 `README.md` (the fields of `log-request` per connector, the new parameter, the never rules, the pinned contract commit and copied vectors, "Not verified"), `docs/architecture.md` (the model lookup and the per-connector reads), `docs/performance.md` (the per-call reads, from the spike's figures), and a new `docs/adr/0009-declared-attributes-type.md`: the extension model through `MuleContext.getExtensionManager()` is internal API (`mule-core`, provided, `MuleContext` deprecated), as ADR 1's class loader is; every new runtime version needs the lookup checked, and a failure falls back to reading `http` only. After merge, in the brain vault: `10-personal/projects/mulesoft/tenavu/_index.md`, `reference/contrato.md` and the SW-335 evidence note's "Decisão".

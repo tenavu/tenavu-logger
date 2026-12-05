@@ -472,8 +472,8 @@ class OutboundCallTest {
     JsonNode fresh = end(consume, before, returning(Fakes.result("x", received)));
     assertEquals("ID:2", fresh.get("messaging.message.id").asText());
     assertFalse(fresh.toString().contains("a@b.c"));
-    // No attributes before the call: no identity can be proven.
-    assertFalse(end(consume, null, returning(Fakes.result("x", received))).has("messaging.message.id"));
+    // No attributes before the call: the consumed message's are the call's own.
+    assertEquals("ID:2", end(consume, null, returning(Fakes.result("x", received))).get("messaging.message.id").asText());
   }
 
   @Test

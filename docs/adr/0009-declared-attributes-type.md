@@ -35,7 +35,7 @@ deprecated, as the class loader of [ADR 1](0001-policy-on-the-classpath.md) is.
     class kept in a `ClassValue`;
   - `IDENTITY` for `Object` or no class: read only when they are another object than the
     `messageAttributes` parameter (default `#[attributes]`), evaluated before the call; a null
-    `messageAttributes` proves nothing, so they are not read;
+    `messageAttributes` means the message had none, so whatever the call leaves is its own;
   - `HTTP_ONLY` when the model cannot be read (no extension manager, a model that throws, an
     operation it does not list): `http`'s attributes are read, as before this change, when they
     are another object than `messageAttributes`.
@@ -62,10 +62,8 @@ release, silently).
 - Attributes that are the same object as `messageAttributes` are never read, whatever the rule: an
   operation with a `target` leaves the message's attributes as they were. For the same reason a DB
   result is read only when it is another object than the scope's `payload`.
-- `jms:consume` depends on `messageAttributes`: an application that sets it to `#[null]`, or a
-  message with no attributes before the call (as an MUnit test starts), gets no field read from
-  the consumed message's attributes.
-
+- `jms:consume` depends on `messageAttributes`: an application that sets it to another value than
+  the message's attributes can have an earlier consume's attributes read as its own.
 ## Links
 
 [The spec](../../openspec/specs/outbound-request-logging/spec.md), the
