@@ -57,7 +57,7 @@ New classes for the registration, the pipeline listener and the call interceptor
 - Mule calls the listener on the flow's thread, the start on the HTTP I/O thread: the event is built and masked there. Use an asynchronous appender; the cost is measured in `docs/performance.md`.
 - Mule 4.11: verified locally only (CloudHub 2.0 rejects it). API Manager autodiscovery with automatic events: not verified.
 
-Not yet verified, and a build task stops for the owner if it fails: loading the data policy from the registered object, and its sharing the extension's in-memory state with the operations.
+Verified in the build, on Mule CE 4.9.0: the registered object loads the data policy (a company jar's included) and shares the extension's in-memory state with the operations.
 
 ## Decided with the owner (2026-12-05)
 

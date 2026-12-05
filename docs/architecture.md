@@ -160,8 +160,9 @@ sequenceDiagram
 - Which flows can log their own start is read once, at the first execution (`FlowModel`). It only
   decides how early the automatic start is written; the cancellation happens at run time.
 - The call interceptor keeps nothing per call in its instances: the state of a call lives in what
-  `around` returns. What it remembers across processors (the event ids inside a `log-request`, the
-  targeted requests waiting for a status) is in bounded maps.
+  `around` returns. What it remembers across processors (the event ids inside each running
+  `log-request`, dropped when it ends; the targeted requests waiting for a status) is in bounded
+  maps.
 
 The fields per connector come from the call's own result or error ([ADR 9](adr/0009-declared-attributes-type.md)):
 the attributes after the call are read only as the wrapped operation's declared output attributes
@@ -213,6 +214,7 @@ more than one operation of the contract's connectors writes only what is known b
 | `CoreDetectors`, `Detector`, `PanScanner`, `Checksums` | the contract's detectors |
 | `Names`, `PathPattern`, `JsonInput` | field names, policy paths, JSON reading |
 | `Repetitions` | rejects a shipped pattern that repeats a group without bound |
+| `Warn` | a warning that never throws |
 
 `src/main/resources/com/tenavu/logger/packs/uk.yaml` is the shipped pack.
 

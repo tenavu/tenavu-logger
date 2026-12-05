@@ -42,6 +42,8 @@ included, and shares the in-memory state of the operations.
 - `FlowModel` reads the parameters of components from an internal annotation. If that changes,
   what cannot be read counts as able to log a start: starts are written later, not twice.
 - A held start is lost if the process dies.
+- `log-request` is intercepted too when calls are on, only to forget its ids when it ends; the
+  application of `src/it` checks that it still hands on the same error.
 - A processor interceptor and a listener run on the flow's thread, so their cost is the flow's
   ([performance](../performance.md#automatic-events)). With both switches off there is none.
 

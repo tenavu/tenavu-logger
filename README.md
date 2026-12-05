@@ -487,8 +487,17 @@ What is written:
   response status; the fields that come from the result (response size, affected rows, a consumed
   message's identifiers) are left out. The status comes from the HTTP connector's own notification
   (verified with 1.11.3): where it is not sent, the status is left out.
-- The request's size and media type are written only when what is sent is the payload (the default
-  body).
+- A size and media type of what is sent are written only for the operations that send something
+  (`http:request`, `wsc:consume`, `jms`, `vm` and `anypoint-mq` publishes and publish-consumes,
+  `file:write`, `sftp:write`), and only when their `body` or `content` is `#[payload]`, the default.
+- A `log-request` is remembered while it runs, at most 10,000 at once; past that the eldest is
+  forgotten, with one warning, and a call inside it has automatic events as well. An `async` written
+  inside a `log-request` that calls after the scope ended is traced.
+- A flow called with DataWeave `lookup()` is not seen as a reference: a start or end logged there
+  may not replace the automatic one (not tried).
+- What the connector keeps in memory (flow starts, business keys, traced executions) assumes one
+  application. With the dependency declared in a Mule domain, its applications would share it:
+  not supported, not tried.
 - A `tenavu.trace.peers` name is not applied when `config-ref` is an expression.
 - Only APIkit's `apikit:router` is followed; the APIkit for SOAP router was not tried.
 - Mule calls the listener on the flow's thread (the start of a flow on the HTTP I/O thread): the
