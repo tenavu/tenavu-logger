@@ -5,7 +5,7 @@ The summary of an execution that its end carries, so that one line says what hap
 ## ADDED Requirements
 
 ### Requirement: Summary on the end
-`server.end` and `consumer.end`, hand-written or automatic, SHALL carry `tenavu.summary` of their execution when a start of it was seen and there is a stage, a call or an error to say, and no field otherwise. No other event SHALL carry it, and an attribute of that name from the application SHALL be left out.
+`server.end` and `consumer.end`, hand-written or automatic, SHALL carry `tenavu.summary` of their execution when it is the first end with a `tenavu.duration_ms` and there is a stage, a call or an error to say, one only counted included, and no field otherwise. No other event SHALL carry it, and an attribute of that name from the application SHALL be left out.
 
 #### Scenario: Hand-written end
 - **WHEN** a flow logs `server.start`, a stage, a call in `log-request` and `server.end`
@@ -22,6 +22,10 @@ The summary of an execution that its end carries, so that one line says what hap
 #### Scenario: No start
 - **WHEN** a flow logs only `server.end`
 - **THEN** it has no `tenavu.summary`
+
+#### Scenario: Two ends
+- **WHEN** a flow logs `server.end` twice
+- **THEN** only the first has `tenavu.summary`
 
 #### Scenario: Own attribute
 - **WHEN** the application passes the attribute `tenavu.summary`
@@ -126,7 +130,7 @@ The summary SHALL hold at most 20 stages and 20 calls and count the rest; a fail
 - **THEN** the entry has no `server.service.name` and keeps the rest
 
 ### Requirement: Memory
-What is held SHALL be released at its end, go when its start is dropped, and be at most 20,000 stages and calls across all executions; past that a further one is only counted as left out, with one warning.
+What is held SHALL be released at its end, go when its start is dropped, and be at most 20,000 stages and calls across all executions. At that bound the record of the eldest execution is dropped, with one warning, and that execution has no summary.
 
 #### Scenario: Released
 - **WHEN** more than 20,000 entries are recorded by executions that end one after another
@@ -134,10 +138,10 @@ What is held SHALL be released at its end, go when its start is dropped, and be 
 
 #### Scenario: Ends that never come
 - **WHEN** executions with no end record more than 20,000 entries
-- **THEN** one warning is logged and later ends say what was left out
+- **THEN** one warning is logged and a later execution still has its summary
 
 ### Requirement: Size
-An event over the size limit SHALL, after `tenavu.payload`, `tenavu.content` and `exception.stacktrace`, drop from the summary its stages, then its successful calls, then the other calls, then the summary, until it fits, counting what it dropped and setting `tenavu.truncated`.
+An event over the size limit SHALL, after `tenavu.payload`, `tenavu.content` and `exception.stacktrace`, drop from the summary its stages, its successful calls, the other calls, the error's causes and then the summary, in that order, until it fits, counting what it dropped and setting `tenavu.truncated`.
 
 #### Scenario: Large content
 - **WHEN** the end carries content that alone passes the limit

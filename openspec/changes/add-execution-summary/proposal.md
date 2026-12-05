@@ -11,7 +11,7 @@ Following one order means collecting many lines (SW-331). The "canonical log lin
 - `server.end` and `consumer.end` carry `tenavu.summary`: the stages the execution went through, each call it made (connector, called system, status, duration, error type, file and line) and the execution's error (type, component path, file and line, and for a `scatter-gather` the type and place of each failed route). No message and no stack trace.
 - On by default; `tenavu.summary.enabled=false` turns it off.
 - At most 20 stages and 20 calls; the rest are counted. A failed call is kept even past 20. A path over 256 characters or another string over 64 is left out, never cut.
-- It is the last thing dropped for size, after `tenavu.payload`, `tenavu.content` and `exception.stacktrace`: first its stages, then successful calls, then the other calls, so the error's location stays.
+- It is the last thing dropped for size, after `tenavu.payload`, `tenavu.content` and `exception.stacktrace`: first its stages, then successful calls, then the other calls, then the causes, so the error's location stays.
 
 An end line would add:
 
@@ -60,6 +60,10 @@ On by default, a property turns it off, at most 20 calls, inside the 7168 bytes 
 ## Checked on Mule CE 4.9.0 and 4.11.0 (spike, 2026-12-05)
 
 A failed flow's notification carries the error with its type, description and failing component, which resolves to file and line, in every case tried (expression, private flow, sub-flow, connector, `scatter-gather`, error inside a handler). For a `scatter-gather` the real types and places are only in the child errors. Not tried: standalone or CloudHub runtime, sources other than HTTP, `parallel-foreach`, `until-successful`, `async`, APIkit.
+
+## Settled by the contract (tenavu-contract#20, approved 2026-12-05)
+
+Contract section 1, "Summary", owns the shape and rules. Beyond this proposal: size drops go by group, causes before the whole summary; the first end with a duration carries and releases the summary; at the memory bound the eldest execution's record is dropped.
 
 ## Open questions for G1
 
