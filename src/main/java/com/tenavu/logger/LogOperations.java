@@ -161,15 +161,13 @@ public class LogOperations implements Initialisable {
     if (severity.isEnabled(EVENTS)) {
       LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
           processStage, outcome, content, payload, attributes, messageAttributes, error, status, duration);
-      EventWriter.write(EVENTS, severity, build(correlation, location, severity, fields, warnings),
-          settings.format(), warnings);
+      EventWriter.write(EVENTS, severity, build(correlation, location, severity, fields, warnings), warnings);
     }
   }
 
   /**
-   * Writes the same event as log and returns its JSON, also when the level is not enabled and
-   * whatever tenavu.log.format says. Use it with a target: without one the event replaces the
-   * payload.
+   * Writes the same event as log and returns its JSON, also when the level is not enabled. Use it
+   * with a target: without one the event replaces the payload.
    *
    * @param level TRACE, DEBUG, INFO, WARN or ERROR
    * @param message the event's body
@@ -207,7 +205,7 @@ public class LogOperations implements Initialisable {
         processStage, outcome, content, payload, attributes, messageAttributes, error, status, duration);
     LogEvent.Built event = build(correlation, location, severity, fields, warnings);
     if (severity.isEnabled(EVENTS)) {
-      EventWriter.write(EVENTS, severity, event, settings.format(), warnings);
+      EventWriter.write(EVENTS, severity, event, warnings);
     }
     return event.json();
   }
@@ -251,7 +249,7 @@ public class LogOperations implements Initialisable {
 
           @Override
           public void write(Severity severity, LogEvent.Built event) {
-            EventWriter.write(EVENTS, severity, event, settings.format(), warnings);
+            EventWriter.write(EVENTS, severity, event, warnings);
           }
         },
         severity,

@@ -1,6 +1,6 @@
 /*
- * The properties tenavu.log.format and tenavu.log.headers. Each test is named after a scenario of
- * the event-rendering or trace-point-context spec.
+ * The property tenavu.log.headers. Each test is named after a scenario of the trace-point-context
+ * spec.
  */
 package com.tenavu.logger;
 
@@ -24,23 +24,8 @@ class PropertiesTest {
   @Test
   @DisplayName("Default")
   void defaults() {
-    for (Map<String, String> properties : List.of(Map.<String, String>of(),
-        Map.of("tenavu.log.format", "", "tenavu.log.headers", ""))) {
-      Settings settings = of(properties);
-      assertEquals(Settings.Format.JSON, settings.format());
-      assertEquals(List.of("content-type", "accept", "user-agent", "x-correlation-id"), settings.headers());
-    }
-    assertEquals(Settings.Format.TEXT, of(Map.of("tenavu.log.format", "text")).format());
-    assertEquals(Settings.Format.JSON, of(Map.of("tenavu.log.format", "json")).format());
-  }
-
-  @Test
-  @DisplayName("Wrong value")
-  void wrongValue() {
-    for (String value : List.of("TEXT", "yaml", " text", "json,text")) {
-      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-          () -> of(Map.of("tenavu.log.format", value)));
-      assertTrue(e.getMessage().contains("tenavu.log.format"));
+    for (Map<String, String> properties : List.of(Map.<String, String>of(), Map.of("tenavu.log.headers", ""))) {
+      assertEquals(List.of("content-type", "accept", "user-agent", "x-correlation-id"), of(properties).headers());
     }
   }
 

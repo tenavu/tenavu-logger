@@ -52,7 +52,7 @@ of your runtime.
 | Operation | What it does |
 |---|---|
 | `tenavu-logger:log` | writes one event; the Mule message is not changed |
-| `tenavu-logger:log-to-target` | writes the same event and returns it as `application/json` (whatever `tenavu.log.format` says), also when the level is not enabled. Use `target`: without it the event replaces the payload |
+| `tenavu-logger:log-to-target` | writes the same event and returns its JSON as `application/json`, also when the level is not enabled. Use `target`: without it the event replaces the payload |
 | `tenavu-logger:log-request` | a scope around an outbound call: see [below](#the-scope-around-an-outbound-call) |
 
 A flow writes the trace point and the message; the rest comes from the Mule event:
@@ -78,7 +78,7 @@ A flow writes the trace point and the message; the rest comes from the Mule even
 | `message` | `body` | required; null or empty gives an empty body |
 | `eventName` | `otel.event.name` | lowercase and dotted; `tenavu.audit` is refused |
 | `tracePoint` | `tenavu.trace_point` | one of the nine [trace points](#trace-points). `log` leaves `client.start`, `client.end` and `producer.send` out, with a warning: the scope writes them. Any other value is left out, with a warning |
-| `processStage` | `tenavu.process.stage` | |
+| `processStage` | `tenavu.process.stage` | lowercase snake_case: `CARD_AUTHORISATION` and `Card Authorisation` become `card_authorisation` (contract section 1, "Process stage"); a value with nothing left is dropped, with a warning |
 | `outcome` | `tenavu.outcome` | lowercase snake_case. `server.end` and `consumer.end` compute it when you give none (contract section 1, "Outcome"); yours wins |
 | `content` | `tenavu.content` | read by its media type, see below. An expression |
 | `attributes` | top-level fields | a map with dotted keys; `tenavu.*`, `otel.*`, `trace_id`, `span_id`, the fields the operation fills (including the ones of the trace point) and what the event schema rejects are left out, with a warning |
@@ -150,22 +150,15 @@ are left out; the event stays valid:
 then `success` on `server.end` by its status alone) and `status="#[null]"` the status. Each is
 independent.
 
-### Renderings
+### One line of JSON
 
-The property `tenavu.log.format` chooses how every event is written to `tenavu.logger`:
-`json` (the default) or `text`; anything else fails the deployment. Both write the same event, after
-masking and the size limit (contract section 1, "Renderings"; the line's grammar is pinned by the
-contract's `vectors/rendering`).
+Every event goes to `tenavu.logger` as one line of JSON, after masking and the size limit (contract
+section 1, "One line of JSON"); there is no other rendering. To read a line, copy it and
+pretty-print it (`jq .`). The connector never writes to the log4j2 thread context (MDC): CloudHub
+2.0 appends the thread context to every line, so fields there would repeat the whole event. Mule's
+own `correlationId` stays there, as the runtime puts it.
 
-- `json`: one line of JSON.
-- `text`: a line for a person, with the full correlation id and the other fields as `key=value`; with
-  `tenavu.logger` at `DEBUG`, `content` and `payload` follow on lines of their own. While the line is
-  written, every field of the event is also in the log4j2 thread context (MDC), and the thread context
-  is restored afterwards, so an appender or an OpenTelemetry export reads the fields without parsing the
-  line: `<PatternLayout pattern="%d %p %X{tenavu.trace_point} %X{http.request.method} %m%n"/>`.
-
-`log-to-target` returns the JSON in both. A program reads the `json` rendering or the MDC and never
-parses the `text` line.
+### DEBUG headers
 
 `tenavu.log.headers` (default `content-type,accept,user-agent,x-correlation-id`) lists the headers
 that `DEBUG` adds, compared without regard to case; a floor name in it (`authorization`) never goes
@@ -244,8 +237,7 @@ configuration the call's location. A scope that wraps only `set-payload` has nei
 | `tenavu.environment.name` | yes | `deployment.environment.name`; absent or empty fails the deployment |
 | `tenavu.service.version` | no | `service.version` |
 | `tenavu.payload.enabled` | no | `true` or `false` (default); any other value fails the deployment |
-| `tenavu.log.format` | no | `json` (default) or `text`; anything else fails the deployment |
-| `tenavu.log.headers` | no | the headers `DEBUG` adds; default `content-type,accept,user-agent,x-correlation-id`; see [Renderings](#renderings) |
+| `tenavu.log.headers` | no | the headers `DEBUG` adds; default `content-type,accept,user-agent,x-correlation-id`; see [DEBUG headers](#debug-headers) |
 | `tenavu.policy.mode` | no | `default` or `strict`; anything else fails the deployment |
 | `tenavu.policy.hash_key` | no | the key of `hash`, read as `secure::tenavu.policy.hash_key` and, when that is absent, as the plain property (a platform's protected property); without it, values are redacted |
 
@@ -265,7 +257,7 @@ was loaded, or that none was found.
 
 - A JSON or text `content` or `payload` over 1 MiB is not parsed and becomes `[REDACTED]`. Java
   values are not bounded: a large one is masked whole on the flow's thread.
-- An event is at most 7168 bytes, measured on its JSON whatever the rendering; above that
+- An event is at most 7168 bytes, measured on its JSON; above that
   `tenavu.payload`, `tenavu.content` and `exception.stacktrace` are dropped, in that order, and
   `tenavu.truncated` is `true` (contract section 1, "Size"). At `DEBUG` a real stack trace often
   passes the limit by itself, and then the `error` event is written without
@@ -297,9 +289,9 @@ was loaded, or that none was found.
 | Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit and the applications of `src/it` |
 | CloudHub 2.0, Mule 4.9.17 LTS, Java 17 | The two operations, with a throwaway application on 2026-12-03: the event as one line, a company policy from a jar, the hash key as a protected property, and a deployment stopped by an invalid policy. The scope on 2026-12-04, with the [payments example](https://github.com/tenavu/tenavu-examples) and the trace point names of that day (`BEFORE_REQUEST` and `AFTER_REQUEST` are today's `client.start` and `client.end`): 21 events of its requests, all valid against the contract's event schema |
 
-Not verified: the trace points and the `text` rendering on CloudHub 2.0 (they run on Mule CE 4.9.0 only),
-the OpenTelemetry export of the MDC (Mule 4.11 and later, which this build does not run; the
-contract records a measurement), reading the hash key from the Secure Configuration Properties module (the lookup order
+Not verified: the trace points on CloudHub 2.0 (they run on Mule CE 4.9.0 only), the OpenTelemetry
+export of the JSON line (Mule 4.11 and later, which this build does not run; the contract records a
+measurement), reading the hash key from the Secure Configuration Properties module (the lookup order
 is covered by a unit test only), any later runtime, more than one replica, and redeploying in place. After a
 failed deployment CloudHub 2.0 kept restarting the replica and did not report it as failed
 for the ten minutes watched: read the application's log for the reason. The company-jar
@@ -383,7 +375,7 @@ It runs, in order: the JUnit tests, the MUnit suites of `src/test/munit` on Mule
 the generated schema and of every line the suites wrote (`SchemaIT`, `EmittedLineIT`), and the
 applications of `src/it` against the installed connector (it installs the snapshot, and the
 applications of `src/it`, into the local repository). The ones that need a property of their own
-(`tenavu.log.format=text`, the logger at `DEBUG`, a wrong property that must fail the deployment) are
+(an own header list, the logger at `DEBUG`, a wrong property that must fail the deployment) are
 applications there, because all the suites of the connector's own build are one application.
 
 The cost of an event is measured by `mvn -Pbench verify`, which is not part of the build or of CI:
@@ -399,8 +391,8 @@ versions; CI sets its own in the reusable workflow.
 CI runs `mvn clean verify`, the contract copies check below, `openspec validate` and `actionlint` on
 every pull request. CI accepts only a pinned commit that is on `tenavu-contract`'s `main`. It holds no credential.
 
-The files copied from `tenavu-contract` (the `uk` pack, the schemas, and the masking, pack, rendering
-and trace point vectors) are pinned to the commit in `src/test/resources/contract/commit`, `a2b4c14`
+The files copied from `tenavu-contract` (the `uk` pack, the schemas, and the masking, pack and trace
+point vectors) are pinned to the commit in `src/test/resources/contract/commit`, `a2b4c14`
 (the merge of [tenavu-contract#14](https://github.com/tenavu/tenavu-contract/pull/14)). To check the
 copies, with a checkout of that repository:
 

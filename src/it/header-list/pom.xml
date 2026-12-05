@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  The cost of a log call inside a runtime (docs/performance.md): 10,000 executions of a flow with
-  no logger, with the core logger, and with tenavu-logger:log, in the rendering this application's
-  app.properties sets. Run by the profile bench only (mvn -Pbench verify); not part of the build.
+  An own header list, as an application sets it: tenavu.log.headers=X-Request-Id. A property is the
+  application's, so no suite of the connector's own build can set it.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -10,7 +9,7 @@
   <modelVersion>4.0.0</modelVersion>
 
   <groupId>com.tenavu.it</groupId>
-  <artifactId>loop-text</artifactId>
+  <artifactId>header-list</artifactId>
   <version>1.0.0</version>
   <packaging>mule-application</packaging>
 
@@ -26,6 +25,12 @@
       <groupId>@project.groupId@</groupId>
       <artifactId>@project.artifactId@</artifactId>
       <version>@project.version@</version>
+      <classifier>mule-plugin</classifier>
+    </dependency>
+    <dependency>
+      <groupId>org.mule.connectors</groupId>
+      <artifactId>mule-http-connector</artifactId>
+      <version>@mule-http-connector.version@</version>
       <classifier>mule-plugin</classifier>
     </dependency>
     <dependency>
@@ -68,9 +73,10 @@
         <configuration>
           <runtimeVersion>${app.runtime}</runtimeVersion>
           <runtimeProduct>MULE</runtimeProduct>
-          <systemPropertyVariables>
-            <tenavu.logger.lines>${project.build.directory}/lines.log</tenavu.logger.lines>
-          </systemPropertyVariables>
+          <!-- A free port for the application's own listener. -->
+          <dynamicPorts>
+            <dynamicPort>tenavu.test.port</dynamicPort>
+          </dynamicPorts>
         </configuration>
       </plugin>
     </plugins>

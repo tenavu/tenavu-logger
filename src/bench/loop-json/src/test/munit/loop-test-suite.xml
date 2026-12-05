@@ -46,7 +46,7 @@
         <set-variable variableName="times" value='#[vars.times ++ [((now() as Number {unit: "milliseconds"}) - vars.start)]]' doc:name="Keep the time"/>
       </foreach>
       <set-variable variableName="sorted" value="#[vars.times orderBy $]" doc:name="Sorted"/>
-      <logger level="INFO" category="loop.result" message="#['LOOP ' ++ p('tenavu.log.format') ++ ' no-logger: 10000 flows, fastest of 5 ' ++ vars.sorted[0] as String ++ ' ms, median ' ++ vars.sorted[2] as String ++ ' ms, rounds (ms) ' ++ ((vars.times map $ as String) joinBy ' ')]" doc:name="Print"/>
+      <logger level="INFO" category="loop.result" message="#['LOOP no-logger: 10000 flows, fastest of 5 ' ++ vars.sorted[0] as String ++ ' ms, median ' ++ vars.sorted[2] as String ++ ' ms, rounds (ms) ' ++ ((vars.times map $ as String) joinBy ' ')]" doc:name="Print"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that doc:name="Five rounds ran" expression="#[sizeOf(vars.times)]" is="#[MunitTools::equalTo(5)]"/>
@@ -67,7 +67,7 @@
         <set-variable variableName="times" value='#[vars.times ++ [((now() as Number {unit: "milliseconds"}) - vars.start)]]' doc:name="Keep the time"/>
       </foreach>
       <set-variable variableName="sorted" value="#[vars.times orderBy $]" doc:name="Sorted"/>
-      <logger level="INFO" category="loop.result" message="#['LOOP ' ++ p('tenavu.log.format') ++ ' core-logger: 10000 flows, fastest of 5 ' ++ vars.sorted[0] as String ++ ' ms, median ' ++ vars.sorted[2] as String ++ ' ms, rounds (ms) ' ++ ((vars.times map $ as String) joinBy ' ')]" doc:name="Print"/>
+      <logger level="INFO" category="loop.result" message="#['LOOP core-logger: 10000 flows, fastest of 5 ' ++ vars.sorted[0] as String ++ ' ms, median ' ++ vars.sorted[2] as String ++ ' ms, rounds (ms) ' ++ ((vars.times map $ as String) joinBy ' ')]" doc:name="Print"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that doc:name="Five rounds ran" expression="#[sizeOf(vars.times)]" is="#[MunitTools::equalTo(5)]"/>
@@ -88,7 +88,7 @@
         <set-variable variableName="times" value='#[vars.times ++ [((now() as Number {unit: "milliseconds"}) - vars.start)]]' doc:name="Keep the time"/>
       </foreach>
       <set-variable variableName="sorted" value="#[vars.times orderBy $]" doc:name="Sorted"/>
-      <logger level="INFO" category="loop.result" message="#['LOOP ' ++ p('tenavu.log.format') ++ ' tenavu-log: 10000 flows, fastest of 5 ' ++ vars.sorted[0] as String ++ ' ms, median ' ++ vars.sorted[2] as String ++ ' ms, rounds (ms) ' ++ ((vars.times map $ as String) joinBy ' ')]" doc:name="Print"/>
+      <logger level="INFO" category="loop.result" message="#['LOOP tenavu-log: 10000 flows, fastest of 5 ' ++ vars.sorted[0] as String ++ ' ms, median ' ++ vars.sorted[2] as String ++ ' ms, rounds (ms) ' ++ ((vars.times map $ as String) joinBy ' ')]" doc:name="Print"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that doc:name="Five rounds ran" expression="#[sizeOf(vars.times)]" is="#[MunitTools::equalTo(5)]"/>

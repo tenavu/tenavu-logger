@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted (2026-12-04), with the change `trace-points-and-renderings`.
+Superseded (2026-12-05) by [ADR 8](0008-json-only.md). Accepted (2026-12-04), with the change
+`trace-points-and-renderings`.
 
 ## Context
 
