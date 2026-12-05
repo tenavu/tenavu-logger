@@ -108,6 +108,7 @@
       <flow-ref name="read-events" doc:name="Read the events"/>
       <munit-tools:assert-that doc:name="The stage and no call" expression='#[[(vars.events filter ((e) -> e."otel.event.name" == "sum.after"))[0]."tenavu.summary".stages, (vars.events filter ((e) -> e."otel.event.name" == "sum.after"))[0]."tenavu.summary".calls?]]' is='#[MunitTools::equalTo([["before"], false])]'/>
       <munit-tools:assert-that doc:name="Nor in a later end" expression='#[[(vars.events filter ((e) -> e."otel.event.name" == "sum.after_again"))[0].body, (vars.events filter ((e) -> e."otel.event.name" == "sum.after_again"))[0]."tenavu.summary"?]]' is='#[MunitTools::equalTo(["end", false])]'/>
+      <munit-tools:assert-that doc:name="Nor in the end of a start made afterwards" expression='#[[(vars.events filter ((e) -> e."otel.event.name" == "sum.later"))[0].body, (vars.events filter ((e) -> e."otel.event.name" == "sum.later"))[0]."tenavu.duration_ms"?, (vars.events filter ((e) -> e."otel.event.name" == "sum.later"))[0]."tenavu.summary"?]]' is='#[MunitTools::equalTo(["end", true, false])]'/>
     </munit:validation>
   </munit:test>
 
