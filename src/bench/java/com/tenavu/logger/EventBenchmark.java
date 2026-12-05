@@ -46,9 +46,8 @@ public class EventBenchmark {
       new LogEvent.Context("orders-api", "1.2.3", "test", "3f6c2a1e-9b7d-4c1a-8e2f-0d5b6a7c8e9f", "post:\\orders", true);
   private static final Instant NOW = Instant.parse("2026-12-03T10:15:30Z");
 
-  private static final String EXECUTION = "3f6c2a1e-9b7d-4c1a-8e2f-0d5b6a7c8e9f";
   /** The fields of an HTTP call, as client.end has them. */
-  private static final Map<String, Object> CALL = call();
+  static final Map<String, Object> CALL = call();
 
   private static Map<String, Object> call() {
     Map<String, Object> call = new LinkedHashMap<>();
@@ -61,7 +60,6 @@ public class EventBenchmark {
     return call;
   }
 
-  private final FlowStarts starts = new FlowStarts(System::nanoTime);
   private final ContextReader reader = new ContextReader();
   private final TracePointFields trace = new TracePointFields(reader);
   private final LogEvent events = new LogEvent(Trace.POLICY, WARNINGS);
@@ -164,24 +162,6 @@ public class EventBenchmark {
   @Benchmark
   public long endFullSummaryJson() {
     return end(recorded(20));
-  }
-
-  /** What an execution pays to hold its summary: a start, 3 stages, 3 calls and the end's take. */
-  @Benchmark
-  public FlowStarts.Ended recordSummary() {
-    starts.start(EXECUTION, WARNINGS);
-    for (int i = 0; i < 3; i++) {
-      starts.stage(EXECUTION, i % 2 == 0 ? "card_authorisation" : "payment_received", WARNINGS);
-      starts.call(EXECUTION, Summary.entry(CALL, 12L, null), WARNINGS);
-    }
-    return starts.take(EXECUTION);
-  }
-
-  /** The same with no summary recorded: the start and the take of a flow's duration alone. */
-  @Benchmark
-  public FlowStarts.Ended recordNothing() {
-    starts.start(EXECUTION, WARNINGS);
-    return starts.take(EXECUTION);
   }
 
   private static Summary recorded(int entries) {
