@@ -2,8 +2,9 @@
  * Builds one log event of the tenavu contract (section 1) as one line of JSON. Why: it is
  * plain Java, so every rule of the event is tested without a runtime. The order matters:
  * attribute keys are checked before masking; after it the process stage is normalised and the
- * values are checked against the schema; the size is measured last, on the line. What can go wrong: nothing is thrown; what fails becomes
- * "[REDACTED]".
+ * values are checked against the schema; the size is measured last, on the line. The summary of an
+ * end goes through the same masking pass, with rules of its own (contract section 2). What can go
+ * wrong: nothing is thrown; what fails becomes "[REDACTED]", and a summary is left out.
  */
 package com.tenavu.logger;
 
@@ -112,10 +113,23 @@ final class LogEvent {
    */
   record Fields(String message, String eventName, String tracePoint, String processStage,
       String outcome, ContentReader.Source content, ContentReader.Source payload,
-      Map<?, ?> attributes, Call call, TracePointFields.Derived derived) {
+      Map<?, ?> attributes, Call call, TracePointFields.Derived derived, Map<String, Object> summary) {
 
     Fields {
       derived = derived == null ? TracePointFields.Derived.NONE : derived;
+    }
+
+    /** The fields of an event with no summary. */
+    Fields(String message, String eventName, String tracePoint, String processStage,
+        String outcome, ContentReader.Source content, ContentReader.Source payload,
+        Map<?, ?> attributes, Call call, TracePointFields.Derived derived) {
+      this(message, eventName, tracePoint, processStage, outcome, content, payload, attributes, call, derived, null);
+    }
+
+    /** The same fields with the summary of an end, as recorded; null for none. */
+    Fields with(Map<String, Object> recorded) {
+      return new Fields(message, eventName, tracePoint, processStage, outcome, content, payload, attributes, call,
+          derived, recorded);
     }
 
     /** The fields of an operation, which has no call of its own and no derived fields. */
@@ -215,6 +229,9 @@ final class LogEvent {
     TracePointFields.Derived derived = fields.derived();
     derived.fields().forEach(top::put);
     attributes(fields.attributes(), severity, call != null, derived, top);
+    if (fields.summary() != null && TracePoints.endsFlow(tracePoint)) {
+      top.put(Summary.FIELD, fields.summary());
+    }
 
     Masked others = policy.maskAttributes(top);
     Set<String> paths = new LinkedHashSet<>(others.paths());
@@ -319,24 +336,7 @@ final class LogEvent {
    * a _ at either end goes. Null when nothing is left: the field is then left out.
    */
   static String processStage(String value) {
-    StringBuilder out = new StringBuilder(value.length());
-    boolean gap = false;
-    for (int i = 0; i < value.length(); i++) {
-      char c = value.charAt(i);
-      if (c >= 'A' && c <= 'Z') {
-        c = (char) (c + ('a' - 'A'));
-      }
-      if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
-        if (gap && out.length() > 0) {
-          out.append('_');
-        }
-        out.append(c);
-        gap = false;
-      } else {
-        gap = true;
-      }
-    }
-    return out.length() == 0 ? null : out.toString();
+    return DataPolicy.processStage(value);
   }
 
   /** Puts a masked top-level value into the event, unless the schema rejects it. */
@@ -372,6 +372,8 @@ final class LogEvent {
       case "tenavu.messaging.redelivered" -> value instanceof Boolean;
       case ERROR_TYPE_KEY -> value instanceof String type && ERROR_TYPE.matcher(type).matches();
       case DURATION -> isWhole(value);
+      // The data policy returns it already checked against the schema.
+      case Summary.FIELD -> value instanceof Map<?, ?>;
       default -> isScalar(value) || isUniformArray(value);
     };
     if (accepted) {
@@ -452,6 +454,19 @@ final class LogEvent {
         event.remove(field);
         line = json(event);
       }
+    }
+    // Last the summary, as masked, a group at a time (contract section 1, "Size").
+    for (int step = 1; step <= Summary.DROPS && size(line) > MAX_BYTES
+        && event.get(Summary.FIELD) instanceof Map<?, ?>; step++) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> summary = (Map<String, Object>) event.get(Summary.FIELD);
+      Map<String, Object> smaller = Summary.drop(summary, step);
+      if (smaller == null) {
+        event.remove(Summary.FIELD);
+      } else {
+        event.put(Summary.FIELD, smaller);
+      }
+      line = json(event);
     }
     return new Built(event, line);
   }

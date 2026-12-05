@@ -19,6 +19,8 @@ import java.io.InputStream;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -30,6 +32,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mule.runtime.api.streaming.CursorProvider;
 import org.mule.runtime.api.streaming.bytes.CursorStream;
 import org.mule.runtime.api.streaming.bytes.CursorStreamProvider;
@@ -768,5 +771,119 @@ class LogEventTest {
     assertEquals("ORD-1",
         trailed(keys, "e", "server.start", "ORD-1", null, null).get("tenavu.business.key").asText());
     assertEquals("ORD-1", trailed(keys, "e", "internal", null, null, null).get("tenavu.business.key").asText());
+  }
+
+  // execution-summary
+
+  private JsonNode end(Map<String, Object> summary, Call call, DataPolicy policy) {
+    LogEvent.Context context = new LogEvent.Context("orders-api", "1.2.3", "test", "correlation-1",
+        "orders-flow", call.payloadEnabled);
+    LogEvent.Fields fields = new LogEvent.Fields(call.message, call.eventName, "server.end",
+        call.processStage, call.outcome, call.content, call.payload, call.attributes).with(summary);
+    line = new LogEvent(policy, sink).line(context, call.severity, fields, NOW);
+    return EventSchema.valid(line);
+  }
+
+  private static Map<String, Object> entry(String peer, int number, String errorType) {
+    Map<String, Object> entry = map("tenavu.connector", "http", "tenavu.duration_ms", 12L,
+        "http.response.status_code", 201, "code.file.path", "orders.xml", "code.line.number", number);
+    if (peer != null) {
+      entry.put("server.service.name", peer);
+    }
+    if (errorType != null) {
+      entry.put("error.type", errorType);
+    }
+    return entry;
+  }
+
+  @Test
+  @DisplayName("Large content")
+  void largeContentKeepsTheSummary() {
+    Call call = new Call();
+    call.content = json("{\"note\":\"" + "a b ".repeat(3000) + "\"}");
+    Map<String, Object> summary = map("stages", List.of("received"), "calls", List.of(entry("payments", 3, null)));
+    JsonNode event = end(summary, call, POLICY);
+    assertFalse(event.has("tenavu.content"), line);
+    assertTrue(event.get("tenavu.truncated").asBoolean(), line);
+    assertEquals(List.of("received"), texts(event.get("tenavu.summary").get("stages")));
+    assertEquals(1, event.get("tenavu.summary").get("calls").size());
+  }
+
+  @Test
+  @DisplayName("Too many calls")
+  void tooManyCalls() {
+    List<Object> calls = new ArrayList<>();
+    for (int i = 1; i <= 20; i++) {
+      Map<String, Object> failed = entry("p".repeat(64), i, "HTTP:CONNECTIVITY");
+      failed.put("code.file.path", "f".repeat(256));
+      failed.put("tenavu.component.path", "c".repeat(256));
+      calls.add(failed);
+    }
+    Map<String, Object> error = map("error.type", "HTTP:CONNECTIVITY", "code.file.path", "orders.xml",
+        "code.line.number", 31);
+    Map<String, Object> summary = map("stages", List.of("received"), "calls", calls, "error", error);
+    JsonNode event = end(summary, new Call(), POLICY);
+    assertTrue(line.getBytes(StandardCharsets.UTF_8).length <= LogEvent.MAX_BYTES, line);
+    assertTrue(event.get("tenavu.truncated").asBoolean(), line);
+    JsonNode written = event.get("tenavu.summary");
+    assertFalse(written.has("stages"), line);
+    assertEquals(1, written.get("stages_omitted").asInt());
+    assertFalse(written.has("calls"), line);
+    assertEquals(20, written.get("calls_omitted").asInt());
+    assertEquals("orders.xml", written.get("error").get("code.file.path").asText());
+    assertEquals(31, written.get("error").get("code.line.number").asInt());
+  }
+
+  @Test
+  @DisplayName("Too many calls: an event still too long loses the whole summary")
+  void wholeSummaryDropped() {
+    Call call = new Call();
+    call.message = "m ".repeat(4000);
+    JsonNode event = end(map("stages", List.of("received")), call, POLICY);
+    assertFalse(event.has("tenavu.summary"), line);
+    assertTrue(event.get("tenavu.truncated").asBoolean(), line);
+  }
+
+  @Test
+  @DisplayName("Own attribute")
+  void ownSummaryAttribute() {
+    Call call = new Call();
+    call.attributes = map("tenavu.summary", "mine");
+    for (String point : new String[] {"server.end", "internal"}) {
+      call.tracePoint = point;
+      assertFalse(log(call).has("tenavu.summary"), line);
+    }
+    // Only an end carries the connector's own.
+    LogEvent.Fields internal = new LogEvent.Fields("m", null, "internal", null, null, null, null, null)
+        .with(map("stages", List.of("received")));
+    assertFalse(EventSchema.valid(new LogEvent(POLICY, sink).line(new LogEvent.Context("orders-api", null, "test",
+        "c", "f", false), Severity.INFO, internal, NOW)).has("tenavu.summary"));
+  }
+
+  @Test
+  @DisplayName("Secret in a peer name")
+  void secretInAPeerName() {
+    JsonNode event = end(map("calls", List.of(entry("payments " + PAN, 3, null))), new Call(), POLICY);
+    assertEquals("payments ************1111",
+        event.get("tenavu.summary").get("calls").get(0).get("server.service.name").asText());
+    assertEquals(List.of("tenavu.summary"), texts(event.get("tenavu.masked_fields")));
+    assertFalse(everythingLogged().contains(PAN));
+  }
+
+  @Test
+  @DisplayName("Strict mode")
+  void strictModeLeavesTheSummary(@TempDir Path directory) throws IOException {
+    Files.createDirectories(directory.resolve("tenavu"));
+    Files.writeString(directory.resolve("tenavu/policy.yaml"), "tenavu_policy: 1\nmode: strict\n"
+        + "fields: [{name: server.service.name, class: personal}]\n");
+    DataPolicy strict = DataPolicy.load(new URLClassLoader(new URL[] {directory.toUri().toURL()}, null),
+        name -> Optional.empty());
+    JsonNode event = end(map("calls", List.of(entry("payments-api", 31, null))), new Call(), strict);
+    JsonNode call = event.get("tenavu.summary").get("calls").get(0);
+    assertEquals("http", call.get("tenavu.connector").asText());
+    assertEquals("payments-api", call.get("server.service.name").asText());
+    assertEquals(201, call.get("http.response.status_code").asInt());
+    assertEquals(31, call.get("code.line.number").asInt());
+    assertFalse(event.has("tenavu.masked_fields"), line);
   }
 }
