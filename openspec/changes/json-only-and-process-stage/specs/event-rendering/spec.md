@@ -13,27 +13,16 @@ The extension SHALL write every event to `tenavu.logger` as one line of its JSON
 
 #### Scenario: Leftover property
 - **WHEN** the properties hold `tenavu.log.format=text`
-- **THEN** reading the properties does not fail and each line is the event's JSON
+- **THEN** reading the properties does not fail and the application deploys
 
 #### Scenario: Appender fails
 - **WHEN** the appender throws while the line is written
 - **THEN** the flow continues and one warning names the failure
 
-### Requirement: Target returns the line's JSON
-`log-to-target` SHALL return the event's JSON, the same JSON the line holds, built after masking, the size limit and its drops.
-
-#### Scenario: Target and line
-- **WHEN** `log-to-target` runs at an enabled level
-- **THEN** the variable holds the same JSON event as the line
-
-#### Scenario: Masked value
-- **WHEN** `content` holds a card number
-- **THEN** neither the variable nor any line holds the number
-
 ## REMOVED Requirements
 
 ### Requirement: Target keeps the JSON
-**Reason**: Its scenarios compare the two renderings; replaced by "Target returns the line's JSON".
+**Reason**: Its scenarios compare the two renderings; with one rendering the target holds the event written to the log, as log-operation "Returning the event" already states, and "Masked everywhere" covers the masking.
 **Migration**: None.
 
 ### Requirement: Rendering property

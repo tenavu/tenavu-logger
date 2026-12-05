@@ -51,4 +51,4 @@ None.
 
 ## Documentation
 
-`README.md` (renderings section, properties table, `log-to-target`, not verified), `docs/architecture.md` (context diagram, write sequence, classes, tests), `docs/performance.md` (the `text` rows and the `loop-text` column), `docs/adr/0007-renderings-and-the-mdc.md` (superseded) and a new `docs/adr/0008-json-only.md`. After merge, in the brain vault: `10-personal/projects/mulesoft/tenavu/reference/contrato.md` and `_index.md`.
+`README.md` (renderings section, properties table, the `processStage` row, `log-to-target`, the build paragraph on `src/it`, the pinned contract commit and copied vectors, not verified), the Purpose of `openspec/specs/event-rendering/spec.md` after the archive, `docs/architecture.md` (context diagram, write sequence, classes, tests), `docs/performance.md` (the `text` rows and the `loop-text` column), `docs/adr/0007-renderings-and-the-mdc.md` (superseded) and a new `docs/adr/0008-json-only.md`. After merge, in the brain vault: `10-personal/projects/mulesoft/tenavu/reference/contrato.md` and `_index.md`.
