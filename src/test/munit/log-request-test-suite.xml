@@ -140,7 +140,7 @@
     </try>
   </flow>
 
-  <munit:test name="connection-error" description="Connector error: a connection failure keeps the connector's type">
+  <munit:test name="connection-error" description="Failed call: a connection failure keeps the connector's type">
     <munit:execution>
       <flow-ref name="call-with-connection-error-bare" doc:name="Run the call with no scope"/>
       <flow-ref name="call-with-connection-error" doc:name="Run the call with no connection"/>

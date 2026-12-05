@@ -3,7 +3,8 @@
  * the time between them. Why a class of its own: it is plain Java over the SDK's Chain, so
  * what a flow cannot set up (overlapping executions, an error without a Mule type, a map that
  * cannot be read) is tested without a runtime. What can go wrong: a failure while logging is
- * warned about and never reaches the call, whose result or error goes on unchanged.
+ * warned about and never reaches the call. The result goes on unchanged, and so does the error,
+ * except a typed one that holds a connection failure, which goes on with the same type (passedOn).
  */
 package com.tenavu.logger;
 
@@ -118,12 +119,15 @@ final class OutboundCall {
 
   /**
    * The error the flow gets, with the type the call raised (SW-336). Mule (CE 4.9.0) looks for a
-   * {@link ConnectionException} in the causes of what a scope raises and resolves the error type
-   * again, as raised by the scope: a connection exception with no type of its own then becomes
-   * TENAVU-LOGGER:CONNECTIVITY, and an on-error that matches FILE:CONNECTIVITY or JMS:CONNECTIVITY
-   * no longer handles it. When the error has a Mule type and its causes hold a connection
-   * exception, one connection exception with that type goes on instead: the message and cause of
-   * the deepest one, so no untyped one is left in the chain. Any other error goes on unchanged.
+   * {@link ConnectionException} in the causes of what a scope raises, puts it in place of the error
+   * and resolves the type again as raised by the scope: the deepest connection exception, which has
+   * no type of its own, becomes TENAVU-LOGGER:CONNECTIVITY, and an on-error that matches
+   * FILE:CONNECTIVITY or JMS:CONNECTIVITY no longer handles it. When the error has a Mule type and
+   * its causes hold a connection exception, one connection exception with that type goes on
+   * instead, with the message, cause, information and suppressed exceptions of the deepest one, so
+   * no untyped one is left. The runtime would have dropped the original error anyway: the
+   * description (the deepest connection's message) and the failing component (the scope) are what
+   * the flow got before; only the type changes. Any other error goes on unchanged.
    */
   static Throwable passedOn(Throwable error) {
     try {
@@ -148,7 +152,11 @@ final class OutboundCall {
       }
       ConnectionException typed = new ConnectionException(deepest.getMessage(), deepest.getCause(), type,
           deepest.getConnection().orElse(null));
-      typed.getInfo().putAll(deepest.getInfo());
+      // getInfo() is a copy: each entry is added through addInfo.
+      deepest.getInfo().forEach(typed::addInfo);
+      for (Throwable suppressed : deepest.getSuppressed()) {
+        typed.addSuppressed(suppressed);
+      }
       typed.setStackTrace(deepest.getStackTrace());
       return typed;
     } catch (RuntimeException e) {
