@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mule.metadata.api.annotation.TypeIdAnnotation;
 import org.mule.runtime.api.dsl.DslResolvingContext;
+import org.mule.runtime.api.meta.ExpressionSupport;
 import org.mule.runtime.api.meta.model.ExtensionModel;
 import org.mule.runtime.api.meta.model.display.LayoutModel;
 import org.mule.runtime.api.meta.model.operation.OperationModel;
@@ -40,7 +41,7 @@ class SchemaIT {
 
   private static final String NAMESPACE = "http://tenavu.com/schema/mule/tenavu-logger";
   private static final List<String> PARAMETERS = List.of("level", "message", "eventName", "tracePoint",
-      "processStage", "outcome", "outcomeCategory", "businessKey", "content", "payload", "attributes",
+      "processStage", "outcome", "outcomeCategory", "loggerCategory", "businessKey", "content", "payload", "attributes",
       "messageAttributes", "error", "status");
 
   @Test
@@ -70,8 +71,8 @@ class SchemaIT {
 
     String scope = topLevel.remove("log-request");
     Map<String, Boolean> scopeParameters = parameters(complexType(root, scope));
-    assertEquals(Set.of("level", "message", "eventName", "processStage", "peer", "payload", "messageAttributes",
-        "attributes", "target", "targetValue"), scopeParameters.keySet());
+    assertEquals(Set.of("loggerCategory", "level", "message", "eventName", "processStage", "peer", "payload",
+        "messageAttributes", "attributes", "target", "targetValue"), scopeParameters.keySet());
     assertEquals(List.of(), scopeParameters.entrySet().stream().filter(Map.Entry::getValue).toList());
 
     for (Map.Entry<String, String> operation : topLevel.entrySet()) {
@@ -91,8 +92,20 @@ class SchemaIT {
       assertEquals("mule:expressionString", attributeType(type, "outcomeCategory"), operation.getKey());
     }
 
+    assertEquals("xs:string", attributeType(complexType(root, scope), "loggerCategory"));
+    for (Map.Entry<String, String> operation : topLevel.entrySet()) {
+      assertEquals("xs:string", attributeType(complexType(root, operation.getValue()), "loggerCategory"),
+          operation.getKey());
+    }
+
+    int categories = 0;
     for (OperationModel operation : model().getOperationModels()) {
       for (ParameterModel parameter : operation.getAllParameterModels()) {
+        if (parameter.getName().equals("loggerCategory")) {
+          // Every other parameter takes an expression; the logger name is configuration only.
+          assertEquals(ExpressionSupport.NOT_SUPPORTED, parameter.getExpressionSupport(), operation.getName());
+          categories++;
+        }
         if (parameter.getName().equals("businessKey")) {
           assertEquals(Object.class.getName(),
               parameter.getType().getAnnotation(TypeIdAnnotation.class).orElseThrow().getValue());
@@ -101,6 +114,7 @@ class SchemaIT {
         }
       }
     }
+    assertEquals(3, categories);
     // The DataWeave functions, TenavuLogger::businessHeaders(value) and businessProperties(value).
     Map<String, List<String>> functions = new LinkedHashMap<>();
     model().getFunctionModels().forEach(function -> functions.put(function.getName(),

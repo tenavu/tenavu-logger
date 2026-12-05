@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The logger of each event in a running application, and the levels of those loggers. Why: only
+  a runtime shows the logger the line goes to and what log4j2 does with a level set on one
+  child of tenavu.logger. Each test is named after a scenario of the log-categories spec; the
+  logger's name is read from the file of every line (pattern "%-5p %c: %m%n", log4j2-test.xml).
+  After each test the log configuration is read again, so no logger keeps a level of its own.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="log-categories-suite.xml"/>
+
+  <http:listener-config name="cat-listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+
+  <http:request-config name="cat-self" doc:name="Request">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <vm:config name="cat-vm" doc:name="VM">
+    <vm:queues>
+      <vm:queue queueName="cat-sent"/>
+    </vm:queues>
+  </vm:config>
+
+  <db:config name="cat-h2" doc:name="H2 in memory">
+    <db:generic-connection url="jdbc:h2:mem:tenavu-categories" driverClassName="org.h2.Driver" user="sa"/>
+  </db:config>
+
+  <munit:after-test name="cat-restore" doc:name="Read the log configuration again">
+    <set-variable variableName="restored" value='#[java!com::tenavu::logger::Levels::restore()]' doc:name="Restore"/>
+  </munit:after-test>
+
+  <flow name="cat-answer">
+    <http:listener config-ref="cat-listener" path="/categories/answer" doc:name="The called system"/>
+    <set-payload value='{"stock":3}' mimeType="application/json" doc:name="Its answer"/>
+  </flow>
+
+  <flow name="cat-server">
+    <http:listener config-ref="cat-listener" path="/categories/server" doc:name="A request"/>
+    <tenavu-logger:log level="DEBUG" tracePoint="server.start" eventName="cat.served.start" message="Received" doc:name="The start"/>
+    <tenavu-logger:log level="DEBUG" tracePoint="internal" eventName="cat.served.internal" message="Working" doc:name="A step"/>
+    <set-payload value="done" doc:name="Answer"/>
+  </flow>
+
+  <!-- One event of each kind; vars.run starts each event name, so a run finds its own lines. -->
+  <flow name="cat-every-kind">
+    <tenavu-logger:log tracePoint="server.start" eventName="#[vars.run ++ '.serverstart']" message="m" doc:name="server.start"/>
+    <tenavu-logger:log tracePoint="internal" eventName="#[vars.run ++ '.internal']" message="m" doc:name="internal"/>
+    <tenavu-logger:log eventName="#[vars.run ++ '.none']" message="m" doc:name="No trace point"/>
+    <tenavu-logger:log tracePoint="client.end" eventName="#[vars.run ++ '.notkept']" message="m" doc:name="A point only the scope writes"/>
+    <tenavu-logger:log tracePoint="consumer.start" eventName="#[vars.run ++ '.consumerstart']" message="m" doc:name="consumer.start"/>
+    <tenavu-logger:log tracePoint="error" eventName="#[vars.run ++ '.error']" message="m" doc:name="error"/>
+    <tenavu-logger:log tracePoint="server.end" eventName="#[vars.run ++ '.serverend']" message="m" doc:name="server.end"/>
+    <tenavu-logger:log-to-target tracePoint="internal" eventName="#[vars.run ++ '.target']" message="m" target="kept" doc:name="To a target"/>
+    <tenavu-logger:log-request eventName="#[vars.run ++ '.http']" doc:name="An HTTP call">
+      <http:request config-ref="cat-self" method="GET" path="/categories/answer" doc:name="Call"/>
+    </tenavu-logger:log-request>
+    <tenavu-logger:log-request eventName="#[vars.run ++ '.vm']" doc:name="A publish">
+      <vm:publish config-ref="cat-vm" queueName="cat-sent" doc:name="Publish">
+        <vm:content>a message</vm:content>
+      </vm:publish>
+    </tenavu-logger:log-request>
+    <tenavu-logger:log-request eventName="#[vars.run ++ '.unknown']" doc:name="No connector">
+      <set-payload value="only a core processor" doc:name="Set a payload"/>
+    </tenavu-logger:log-request>
+    <vm:consume config-ref="cat-vm" queueName="cat-sent" timeout="5" timeoutUnit="SECONDS" doc:name="Take the message back"/>
+  </flow>
+
+  <flow name="cat-two-debug-calls">
+    <set-payload value='{"synthetic":true}' mimeType="application/json" doc:name="A body"/>
+    <tenavu-logger:log-request level="DEBUG" eventName="#[vars.run ++ '.http']" doc:name="An HTTP call at DEBUG">
+      <http:request config-ref="cat-self" method="POST" path="/categories/answer" doc:name="Call"/>
+    </tenavu-logger:log-request>
+    <tenavu-logger:log-request level="DEBUG" eventName="#[vars.run ++ '.db']" doc:name="A DB call at DEBUG">
+      <db:select config-ref="cat-h2" doc:name="Select">
+        <db:sql>SELECT 1</db:sql>
+      </db:select>
+    </tenavu-logger:log-request>
+  </flow>
+
+  <!-- The lines of this run, each with the logger it was written to. -->
+  <sub-flow name="cat-find">
+    <set-variable variableName="lines" doc:name="The lines of this run"
+      value='#[output application/java --- ((readUrl("file://" ++ p("tenavu.warnings"), "text/plain") as String) splitBy "\n") filter ((line) -> (line contains ("\"otel.event.name\":\"" ++ vars.run ++ ".")) and (line matches /[A-Z]+ +tenavu\.logger[^ ]*: \{.*\}\r?/))]'/>
+    <set-variable variableName="loggers" doc:name="Their loggers"
+      value='#[output application/java --- vars.lines map ((line) -> trim((line splitBy ": {")[0] replace /^[A-Z]+ +/ with ""))]'/>
+    <set-variable variableName="events" doc:name="Their events"
+      value='#[output application/java --- vars.lines map ((line) -> read(line[(line indexOf "{") to -1], "application/json"))]'/>
+  </sub-flow>
+
+  <munit:test name="logger-by-trace-point" description="By trace point, Publish, Trace point not kept, Unknown connector">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="cat-answer"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="run" value="cat.point" doc:name="Run"/>
+      <flow-ref name="cat-every-kind" doc:name="One event of each kind"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="cat-find" doc:name="Find the lines"/>
+      <munit-tools:assert-that doc:name="The logger of each, in order" expression="#[vars.loggers]"
+        is="#[MunitTools::equalTo([
+          'tenavu.logger.server', 'tenavu.logger.internal', 'tenavu.logger', 'tenavu.logger',
+          'tenavu.logger.consumer', 'tenavu.logger.error', 'tenavu.logger.server', 'tenavu.logger.internal',
+          'tenavu.logger.client.http', 'tenavu.logger.client.http', 'tenavu.logger.producer.vm',
+          'tenavu.logger.client', 'tenavu.logger.client'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="logger-of-the-application" description="Own category">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="cat-answer"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="run" value="cat.own" doc:name="Run"/>
+      <tenavu-logger:log tracePoint="internal" loggerCategory="orders.payment" eventName="cat.own.log" message="m" doc:name="log"/>
+      <tenavu-logger:log-to-target tracePoint="internal" loggerCategory="orders.payment" eventName="cat.own.target" message="m" target="kept" doc:name="log-to-target"/>
+      <tenavu-logger:log-request loggerCategory="orders.payment" eventName="cat.own.scope" doc:name="The scope">
+        <http:request config-ref="cat-self" method="GET" path="/categories/answer" doc:name="Call"/>
+      </tenavu-logger:log-request>
+      <tenavu-logger:log loggerCategory="${tenavu.test.category}" eventName="cat.own.property" message="m" doc:name="From a property"/>
+      <tenavu-logger:log-request loggerCategory="${tenavu.test.category}" eventName="cat.own.propertyscope" doc:name="The scope from a property">
+        <set-payload value="synthetic" doc:name="Set a payload"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="cat-find" doc:name="Find the lines"/>
+      <munit-tools:assert-that doc:name="The application's loggers" expression="#[vars.loggers]"
+        is="#[MunitTools::equalTo([
+          'tenavu.logger.orders.payment', 'tenavu.logger.orders.payment', 'tenavu.logger.orders.payment',
+          'tenavu.logger.orders.payment', 'tenavu.logger.orders.from-property',
+          'tenavu.logger.orders.from-property', 'tenavu.logger.orders.from-property'])]"/>
+      <munit-tools:assert-that doc:name="No field holds the category"
+        expression="#[output application/java --- vars.lines filter ((line) -> (line[(line indexOf '{') to -1] contains 'orders.') or (line contains 'ategory'))]"
+        is="#[MunitTools::equalTo([])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="logger-category-refused" description="Wrong category">
+    <munit:execution>
+      <set-variable variableName="run" value="cat.wrong" doc:name="Run"/>
+      <tenavu-logger:log tracePoint="internal" loggerCategory="Orders Payment" eventName="cat.wrong.log" message="m" doc:name="refused-category-log"/>
+      <tenavu-logger:log-request loggerCategory="Orders Payment" eventName="cat.wrong.scope" doc:name="refused-category-scope">
+        <set-payload value="synthetic" doc:name="Set a payload"/>
+      </tenavu-logger:log-request>
+      <!-- Mule takes a text that only holds an expression as a text: it is never evaluated. -->
+      <tenavu-logger:log tracePoint="internal" loggerCategory="orders.#[vars.run]" eventName="cat.wrong.embedded" message="m" doc:name="refused-category-embedded"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="cat-find" doc:name="Find the lines"/>
+      <munit-tools:assert-that doc:name="The derived loggers" expression="#[vars.loggers]"
+        is="#[MunitTools::equalTo(['tenavu.logger.internal', 'tenavu.logger.client', 'tenavu.logger.client', 'tenavu.logger.internal'])]"/>
+      <set-variable variableName="warnings" doc:name="The warnings"
+        value='#[output application/java --- ((readUrl("file://" ++ p("tenavu.warnings"), "text/plain") as String) splitBy "\n") filter ((line) -> (line contains " com.tenavu.logger: ") and (line contains "loggerCategory"))]'/>
+      <munit-tools:assert-that doc:name="One warning for each element" expression="#[sizeOf(vars.warnings)]" is="#[MunitTools::equalTo(3)]"/>
+      <munit-tools:assert-that doc:name="Without the value" expression="#[sizeOf(vars.warnings filter (($ contains 'Orders') or ($ contains 'cat.wrong') or ($ contains 'vars.run')))]" is="#[MunitTools::equalTo(0)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="debug-for-one-connector" description="DEBUG for one connector">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="cat-answer"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger.client.http", "DEBUG")]' doc:name="client.http at DEBUG"/>
+      <set-variable variableName="run" value="cat.oneconnector" doc:name="Run"/>
+      <flow-ref name="cat-two-debug-calls" doc:name="An HTTP and a DB call"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="DEBUG was set" expression="#[vars.debug]" is="#[MunitTools::equalTo('set')]"/>
+      <flow-ref name="cat-find" doc:name="Find the lines"/>
+      <munit-tools:assert-that doc:name="Only the HTTP events" expression="#[vars.loggers]"
+        is="#[MunitTools::equalTo(['tenavu.logger.client.http', 'tenavu.logger.client.http'])]"/>
+      <munit-tools:assert-that doc:name="Body size" expression="#[vars.events[0].'http.request.body.size']" is="#[MunitTools::equalTo(18)]"/>
+      <munit-tools:assert-that doc:name="The payloads" expression="#[vars.events map ((e) -> e.'tenavu.payload' != null)]" is="#[MunitTools::equalTo([true, true])]"/>
+      <!-- The configuration read again leaves no logger with a level of its own. -->
+      <set-variable variableName="restored" value='#[java!com::tenavu::logger::Levels::restore()]' doc:name="Restore"/>
+      <munit-tools:assert-that doc:name="Restored" expression="#[vars.restored]" is="#[MunitTools::equalTo('restored')]"/>
+      <set-variable variableName="run" value="cat.restored" doc:name="Run"/>
+      <flow-ref name="cat-two-debug-calls" doc:name="The same calls"/>
+      <tenavu-logger:log eventName="cat.restored.info" message="m" doc:name="Still written at INFO"/>
+      <flow-ref name="cat-find" doc:name="Find the lines"/>
+      <munit-tools:assert-that doc:name="Nothing at DEBUG any more" expression="#[vars.loggers]" is="#[MunitTools::equalTo(['tenavu.logger'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="debug-for-the-server" description="DEBUG for the server">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="cat-server"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger.server", "DEBUG")]' doc:name="server at DEBUG"/>
+      <set-variable variableName="run" value="cat.served" doc:name="Run"/>
+      <set-payload value='{"synthetic":true}' mimeType="application/json" doc:name="A body"/>
+      <http:request config-ref="cat-self" method="POST" path="/categories/server" doc:name="Call the application"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="DEBUG was set" expression="#[vars.debug]" is="#[MunitTools::equalTo('set')]"/>
+      <flow-ref name="cat-find" doc:name="Find the lines"/>
+      <munit-tools:assert-that doc:name="Only server.start" expression="#[vars.loggers]" is="#[MunitTools::equalTo(['tenavu.logger.server'])]"/>
+      <munit-tools:assert-that doc:name="Its headers" expression="#[vars.events[0].'http.request.header.content-type' != null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Its payload" expression="#[vars.events[0].'tenavu.payload'.synthetic]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="target-below-the-level" description="Target below the level">
+    <munit:execution>
+      <set-variable variableName="off" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger.internal", "OFF")]' doc:name="internal off"/>
+      <set-variable variableName="run" value="cat.off" doc:name="Run"/>
+      <tenavu-logger:log-to-target tracePoint="internal" eventName="cat.off.target" message="kept" target="kept" doc:name="To a target"/>
+      <tenavu-logger:log eventName="cat.off.other" message="m" doc:name="Another logger still writes"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Off was set" expression="#[vars.off]" is="#[MunitTools::equalTo('set')]"/>
+      <munit-tools:assert-that doc:name="The target holds the event" expression="#[vars.kept.body]" is="#[MunitTools::equalTo('kept')]"/>
+      <flow-ref name="cat-find" doc:name="Find the lines"/>
+      <munit-tools:assert-that doc:name="Nothing of it is written" expression="#[vars.loggers]" is="#[MunitTools::equalTo(['tenavu.logger'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="root-still-sets-all" description="Root still sets all">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="cat-answer"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="warn" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "WARN")]' doc:name="The root at WARN"/>
+      <set-variable variableName="run" value="cat.warn" doc:name="Run"/>
+      <flow-ref name="cat-every-kind" doc:name="One event of each kind, at INFO"/>
+      <tenavu-logger:log level="WARN" tracePoint="internal" eventName="cat.warn.warning" message="m" doc:name="A warning"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="WARN was set" expression="#[vars.warn]" is="#[MunitTools::equalTo('set')]"/>
+      <flow-ref name="cat-find" doc:name="Find the lines"/>
+      <munit-tools:assert-that doc:name="Only the warning" expression="#[vars.loggers]" is="#[MunitTools::equalTo(['tenavu.logger.internal'])]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

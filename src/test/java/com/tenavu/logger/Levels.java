@@ -1,7 +1,7 @@
 /*
- * Sets the level of the logger tenavu.logger from an MUnit suite, through log4j's Configurator,
- * read by name. Why: log4j2-test.xml keeps it at INFO for every suite, and the suites that check
- * what DEBUG may never write need events at DEBUG.
+ * Sets the level of a logger from an MUnit suite, through log4j's Configurator, read by name.
+ * Why: log4j2-test.xml keeps tenavu.logger at INFO for every suite, and the suites that check
+ * what DEBUG may never write, or the level of one category, need others for one test.
  */
 package com.tenavu.logger;
 
@@ -24,6 +24,23 @@ public final class Levels {
       return "set";
     } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
       return "not set: " + e;
+    }
+  }
+
+  /**
+   * Reads the log configuration file again. Setting a level back is not enough for a child logger:
+   * it would keep a level of its own, and a later change of tenavu.logger would not reach it.
+   */
+  public static String restore() {
+    try {
+      ClassLoader loader = Thread.currentThread().getContextClassLoader();
+      Object context = Class.forName("org.apache.logging.log4j.LogManager", true, loader)
+          .getMethod("getContext", boolean.class).invoke(null, false);
+      Class.forName("org.apache.logging.log4j.core.LoggerContext", true, loader)
+          .getMethod("reconfigure").invoke(context);
+      return "restored";
+    } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+      return "not restored: " + e;
     }
   }
 }
