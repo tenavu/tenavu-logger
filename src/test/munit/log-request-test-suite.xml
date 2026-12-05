@@ -109,6 +109,52 @@
       <munit-tools:assert-that doc:name="Check" expression="#[vars.events[1].'tenavu.duration_ms' >= 0]" is="#[MunitTools::equalTo(true)]"/>
     </munit:validation>
   </munit:test>
+  <!-- A connection that cannot be acquired: the runtime finds a ConnectionException in the cause chain (SW-336). -->
+  <file:config name="scope-unreachable-files" doc:name="Files with no working directory">
+    <file:connection workingDir="/no/such/working/dir"/>
+  </file:config>
+  <flow name="call-with-connection-error">
+    <try doc:name="Handle by type">
+      <tenavu-logger:log-request eventName="scope.connection" doc:name="Wrap the call">
+        <file:read config-ref="scope-unreachable-files" path="any.txt" doc:name="A call with no connection"/>
+      </tenavu-logger:log-request>
+      <error-handler>
+        <on-error-continue type="FILE:CONNECTIVITY" doc:name="Handle the connector's type">
+          <set-variable variableName="handled" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Remember"/>
+          <set-variable variableName="description" value="#[error.description]" doc:name="Remember the description"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <!-- The same call with no scope: what the flow must see either way. -->
+  <flow name="call-with-connection-error-bare">
+    <try doc:name="Handle by type">
+      <file:read config-ref="scope-unreachable-files" path="any.txt" doc:name="A call with no connection"/>
+      <error-handler>
+        <on-error-continue type="FILE:CONNECTIVITY" doc:name="Handle the connector's type">
+          <set-variable variableName="bareType" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Remember"/>
+          <set-variable variableName="bareDescription" value="#[error.description]" doc:name="Remember the description"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <munit:test name="connection-error" description="Failed call: a connection failure keeps the connector's type">
+    <munit:execution>
+      <flow-ref name="call-with-connection-error-bare" doc:name="Run the call with no scope"/>
+      <flow-ref name="call-with-connection-error" doc:name="Run the call with no connection"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.bareType startsWith 'FILE:']" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.handled]" is="#[MunitTools::equalTo(vars.bareType)]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.description]" is="#[MunitTools::equalTo(vars.bareDescription)]"/>
+      <set-variable variableName="marker" value="scope.connection" doc:name="Marker"/>
+      <flow-ref name="find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['client.start', 'client.end'])]"/>
+      <munit-tools:assert-that doc:name="Check" expression="#[vars.events[1].'error.type']" is="#[MunitTools::equalTo(vars.bareType)]"/>
+    </munit:validation>
+  </munit:test>
   <flow name="described-error">
     <try doc:name="Handle">
       <tenavu-logger:log-request eventName="scope.described" doc:name="Wrap the call">

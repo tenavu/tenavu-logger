@@ -30,6 +30,12 @@ parameters for the end event (nothing needed them yet) and `WARN` for a failure.
 - Mule gives the scope a `target`; with it, variables set inside the scope are lost.
 - The runtime's error class is internal; only its public `MuleException` interface is used, and
   MUnit covers it on each runtime tested.
+- Amended 2026-12-05 (SW-336): "the same error keeps its type" was measured with `FILE:ILLEGAL_PATH`
+  and does not hold for a connection failure. On CE 4.9.0 Mule finds the `ConnectionException` in the
+  causes of what the scope raises and types it as the scope's own `TENAVU-LOGGER:CONNECTIVITY`. The
+  scope now raises, for a typed error that holds one, a single `ConnectionException` with the type
+  the call raised (public `mule-api` only). Its description and failing component stay what Mule
+  gave before the fix: the connection's message and the scope.
 
 ## Links
 

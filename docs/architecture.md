@@ -94,9 +94,13 @@ sequenceDiagram
   else error
     Ch-->>C: error
     C->>L: client.end at ERROR, duration, error.type
-    C-->>F: the same error
+    C-->>F: the same error (a connection failure: a new one with the same type)
   end
 ```
+
+A connection failure is the one error the scope does not hand on as it is: Mule would type it as
+the scope's own `TENAVU-LOGGER:CONNECTIVITY`, so `OutboundCall.passedOn` raises one connection
+exception with the type the call raised (SW-336).
 
 A scope that wraps a messaging `publish` writes one `producer.send` in place of the pair.
 

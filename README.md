@@ -204,6 +204,11 @@ of `jms`, `anypoint-mq`, `amqp`, `vm`, `kafka` or `ibm-mq`, it writes one `produ
 call instead of the pair. When the processors fail, the second event is written at `ERROR`, whatever
 `level` is and even if the flow handles the error later, with the Mule error type in `error.type`;
 the error's description is not written, and the same error goes on to the flow's error handling.
+One exception: when a connection fails inside the scope (a broker that is down, a wrong password),
+Mule would give the error the scope's own type, `TENAVU-LOGGER:CONNECTIVITY`. The scope passes it on
+with the type the call raised instead (`JMS:CONNECTIVITY`, `SFTP:INVALID_CREDENTIALS`), so an
+`on-error` of that type handles it. Its description is the connection's message, as without the
+scope, and its failing component is the scope, not the operation inside it, as Mule set it before.
 
 At its first execution the scope finds the first operation inside it (depth first) whose prefix is
 not `mule`, `ee` or `tenavu-logger`: its prefix is `tenavu.connector` and its place in the

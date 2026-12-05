@@ -3,7 +3,8 @@
  * the time between them. Why a class of its own: it is plain Java over the SDK's Chain, so
  * what a flow cannot set up (overlapping executions, an error without a Mule type, a map that
  * cannot be read) is tested without a runtime. What can go wrong: a failure while logging is
- * warned about and never reaches the call, whose result or error goes on unchanged.
+ * warned about and never reaches the call. The result goes on unchanged, and so does the error,
+ * except a typed one that holds a connection failure, which goes on with the same type (passedOn).
  */
 package com.tenavu.logger;
 
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
+import org.mule.runtime.api.connection.ConnectionException;
 import org.mule.runtime.api.exception.MuleException;
 import org.mule.runtime.api.message.ErrorType;
 import org.mule.runtime.api.metadata.MediaType;
@@ -108,8 +110,59 @@ final class OutboundCall {
           write(Severity.ERROR, publish ? TracePoints.PRODUCER_SEND : TracePoints.CLIENT_END,
               publish ? "Message not sent" : "Request failed", since(start), errorType(error),
               () -> callFields.failed(target, parameters.peer()), null);
-          callback.error(error);
+          callback.error(passedOn(error));
         });
+  }
+
+  /** How deep the causes of an error are looked at; a chain longer than this is passed on as it is. */
+  private static final int CAUSE_LIMIT = 64;
+
+  /**
+   * The error the flow gets, with the type the call raised (SW-336). Mule (CE 4.9.0) looks for a
+   * {@link ConnectionException} in the causes of what a scope raises, puts it in place of the error
+   * and resolves the type again as raised by the scope: the deepest connection exception, which has
+   * no type of its own, becomes TENAVU-LOGGER:CONNECTIVITY, and an on-error that matches
+   * FILE:CONNECTIVITY or JMS:CONNECTIVITY no longer handles it. When the error has a Mule type and
+   * its causes hold a connection exception, one connection exception with that type goes on
+   * instead, with the message, cause, information and suppressed exceptions of the deepest one, so
+   * no untyped one is left. The runtime would have dropped the original error anyway: the
+   * description (the deepest connection's message) and the failing component (the scope) are what
+   * the flow got before; only the type changes. Any other error goes on unchanged.
+   */
+  static Throwable passedOn(Throwable error) {
+    try {
+      if (!(error instanceof MuleException failure)) {
+        return error;
+      }
+      ErrorType type = failure.getExceptionInfo().getErrorType();
+      if (type == null) {
+        return error;
+      }
+      ConnectionException deepest = null;
+      Throwable current = error;
+      for (int depth = 0; current != null && depth < CAUSE_LIMIT; depth++) {
+        if (current instanceof ConnectionException connection) {
+          deepest = connection;
+        }
+        Throwable cause = current.getCause();
+        current = cause == current ? null : cause;
+      }
+      if (deepest == null || current != null) {
+        return error;
+      }
+      ConnectionException typed = new ConnectionException(deepest.getMessage(), deepest.getCause(), type,
+          deepest.getConnection().orElse(null));
+      // getInfo() is a copy: each entry is added through addInfo.
+      deepest.getInfo().forEach(typed::addInfo);
+      for (Throwable suppressed : deepest.getSuppressed()) {
+        typed.addSuppressed(suppressed);
+      }
+      typed.setStackTrace(deepest.getStackTrace());
+      return typed;
+    } catch (RuntimeException e) {
+      // The error is never lost to the logging: it goes on as the call raised it.
+      return error;
+    }
   }
 
   /** The result's payload as a source, with the media type the runtime holds; no reading. */
