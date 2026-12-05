@@ -29,4 +29,4 @@
 - [x] 5.1 README (the `log-request` fields per connector, `messageAttributes`, the never rules, the pinned contract commit and copied vectors, "Not verified": CE 4.10/4.11, CloudHub, EE, other databases and brokers, JMS 2.x), `docs/architecture.md` (the model lookup, the per-connector reads), `docs/performance.md` (the per-call reads, the spike's figures), new ADR 9 (the declared attributes type through internal API).
 - [x] 5.4 Open a card on SW (label `mulesoft`) to check the fields per connector on Mule 4.11 and CloudHub 2.0 before the first release, as SW-337 asks: SW-338. Verify: the card's id in the pull request.
 - [x] 5.2 `mvn clean verify` (Java 17, Mule CE settings) and `openspec validate --all --strict`.
-- [ ] 5.3 Code review by two independent reviewers on different models; then `openspec archive per-connector-call-fields -y` and `openspec validate --all --strict`.
+- [x] 5.3 Code review by two independent reviewers on different models; then `openspec archive per-connector-call-fields -y` and `openspec validate --all --strict`.
