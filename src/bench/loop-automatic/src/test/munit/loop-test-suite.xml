@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A loop of 2,000 requests to a flow of the application, after a warm-up of 4,000, repeated five
+  times: the fastest and the median of the five are printed as a line that starts with LOOP
+  (docs/performance.md). With the switches on, each request writes four events: server.start and
+  server.end of the service, client.start and client.end of the request.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+  <munit:config name="loop-test-suite.xml"/>
+
+  <munit:test name="loop-requests" description="Requests with and without the automatic events">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <foreach collection="#[1 to 4000]" doc:name="Warm-up">
+        <http:request config-ref="self" method="GET" path="/service" doc:name="A request"/>
+      </foreach>
+      <set-variable variableName="times" value="#[[]]" doc:name="No times yet"/>
+      <foreach collection="#[1 to 5]" doc:name="Five rounds">
+        <set-variable variableName="start" value='#[now() as Number {unit: "milliseconds"}]' doc:name="Start"/>
+        <foreach collection="#[1 to 2000]" doc:name="The loop">
+          <http:request config-ref="self" method="GET" path="/service" doc:name="A request"/>
+        </foreach>
+        <set-variable variableName="times" value='#[vars.times ++ [((now() as Number {unit: "milliseconds"}) - vars.start)]]' doc:name="Keep the time"/>
+      </foreach>
+      <set-variable variableName="sorted" value="#[vars.times orderBy $]" doc:name="Sorted"/>
+      <logger level="INFO" category="loop.result" message="#['LOOP automatic (' ++ (p('tenavu.trace.flows.enabled') default 'off') ++ '): 2000 requests, fastest of 5 ' ++ vars.sorted[0] as String ++ ' ms, median ' ++ vars.sorted[2] as String ++ ' ms, rounds (ms) ' ++ ((vars.times map $ as String) joinBy ' ')]" doc:name="Print"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="Five rounds ran" expression="#[sizeOf(vars.times)]" is="#[MunitTools::equalTo(5)]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

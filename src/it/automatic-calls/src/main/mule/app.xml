@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  One flow for each scenario, with no source: the suites call them by flow-ref, and a call is
+  traced in whatever flow makes it.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xmlns:jms="http://www.mulesoft.org/schema/mule/jms"
+      xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
+      xmlns:file="http://www.mulesoft.org/schema/mule/file"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+        http://www.mulesoft.org/schema/mule/jms http://www.mulesoft.org/schema/mule/jms/current/mule-jms.xsd
+        http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+        http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <http:listener-config name="listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+
+  <!-- Named by tenavu.trace.peers.Payments_HTTP. -->
+  <http:request-config name="Payments_HTTP" doc:name="Payments">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <http:request-config name="self" doc:name="Request">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <vm:config name="queues" doc:name="VM">
+    <vm:queues>
+      <vm:queue queueName="sent"/>
+    </vm:queues>
+  </vm:config>
+
+  <jms:config name="broker" doc:name="ActiveMQ in the test">
+    <jms:active-mq-connection>
+      <jms:factory-configuration brokerUrl="vm://tenavu-automatic?broker.persistent=false&amp;broker.useJmx=false"/>
+    </jms:active-mq-connection>
+  </jms:config>
+
+  <db:config name="h2" doc:name="H2 in memory">
+    <db:generic-connection url="jdbc:h2:mem:tenavu-automatic;DB_CLOSE_DELAY=-1" driverClassName="org.h2.Driver" user="sa"/>
+  </db:config>
+
+  <file:config name="files" doc:name="Files"/>
+
+  <flow name="service">
+    <http:listener config-ref="listener" path="/service" doc:name="Service">
+      <http:response statusCode="201"/>
+    </http:listener>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="broken">
+    <http:listener config-ref="listener" path="/broken" doc:name="Broken">
+      <http:error-response statusCode="500"/>
+    </http:listener>
+    <raise-error type="APP:BROKEN" doc:name="Fail"/>
+  </flow>
+
+  <flow name="static-files">
+    <http:listener config-ref="listener" path="/static/*" doc:name="Static"/>
+    <http:load-static-resource resourceBasePath="${app.home}/web" defaultFile="index.html" doc:name="Load"/>
+  </flow>
+
+  <flow name="fails">
+    <try doc:name="Keep the error">
+      <http:request config-ref="self" method="GET" path="/broken" doc:name="Request /broken"/>
+      <error-handler>
+        <on-error-continue doc:name="Caught">
+          <set-variable variableName="caught" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Its type"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <flow name="fails-mapped">
+    <try doc:name="Keep the error">
+      <http:request config-ref="self" method="GET" path="/broken" doc:name="Request">
+        <error-mapping sourceType="HTTP:INTERNAL_SERVER_ERROR" targetType="APP:BACKEND"/>
+      </http:request>
+      <error-handler>
+        <on-error-continue doc:name="Caught">
+          <set-variable variableName="caught" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Its type"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <flow name="publishes">
+    <vm:publish config-ref="queues" queueName="sent" doc:name="Publish"/>
+  </flow>
+
+  <flow name="retries">
+    <try doc:name="Keep the error">
+      <until-successful maxRetries="1" millisBetweenRetries="10" doc:name="Twice">
+        <http:request config-ref="self" method="GET" path="/broken" doc:name="Request /broken"/>
+      </until-successful>
+      <error-handler>
+        <on-error-continue doc:name="Caught">
+          <set-variable variableName="caught" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Its type"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <flow name="acknowledges">
+    <jms:publish config-ref="broker" destination="to.ack" doc:name="A message">
+      <jms:message>
+        <jms:body>#["one"]</jms:body>
+      </jms:message>
+    </jms:publish>
+    <jms:consume config-ref="broker" destination="to.ack" ackMode="MANUAL" maximumWait="10" maximumWaitUnit="SECONDS" doc:name="Consume it"/>
+    <jms:ack ackId="#[attributes.ackId]" doc:name="Acknowledge"/>
+  </flow>
+
+  <flow name="selects">
+    <db:select config-ref="h2" doc:name="Select">
+      <db:sql>SELECT 1</db:sql>
+    </db:select>
+    <db:query-single config-ref="h2" doc:name="One row">
+      <db:sql>SELECT 1</db:sql>
+    </db:query-single>
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+  </flow>
+
+  <flow name="inserts-twice">
+    <db:execute-script config-ref="h2" doc:name="Table">
+      <db:sql>CREATE TABLE IF NOT EXISTS clients (name VARCHAR(100) PRIMARY KEY); MERGE INTO clients VALUES ('synthetic-row-value')</db:sql>
+    </db:execute-script>
+    <try doc:name="Keep the error">
+      <db:insert config-ref="h2" doc:name="The same row again">
+        <db:sql>INSERT INTO clients VALUES (:name)</db:sql>
+        <db:input-parameters>#[{name: "synthetic-row-value"}]</db:input-parameters>
+      </db:insert>
+      <error-handler>
+        <on-error-continue doc:name="Caught">
+          <set-variable variableName="caught" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Its type"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <flow name="reads-a-file">
+    <file:write config-ref="files" path="#[p('tenavu.test.output') ++ '/customer-jane.txt']" doc:name="Write">
+      <file:content>#["content"]</file:content>
+    </file:write>
+    <file:read config-ref="files" path="#[p('tenavu.test.output') ++ '/customer-jane.txt']" doc:name="Read"/>
+  </flow>
+
+  <flow name="targets">
+    <set-payload value="mine" doc:name="The payload"/>
+    <http:request config-ref="self" method="GET" path="/service" target="answer" doc:name="Request /service"/>
+  </flow>
+
+  <flow name="two-peers">
+    <http:request config-ref="Payments_HTTP" method="GET" path="/service" doc:name="Request /service"/>
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+  </flow>
+
+  <flow name="wraps">
+    <tenavu-logger:log-request eventName="wraps.call" doc:name="Wrap">
+      <flow-ref name="wrapped-private" doc:name="A private flow"/>
+      <flow-ref name="wrapped-sub" doc:name="A sub-flow"/>
+      <try doc:name="Written there">
+        <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+      </try>
+    </tenavu-logger:log-request>
+  </flow>
+
+  <flow name="wrapped-private">
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+  </flow>
+
+  <sub-flow name="wrapped-sub">
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+  </sub-flow>
+
+  <flow name="beside-the-scope">
+    <async doc:name="Beside">
+      <set-variable variableName="waited" value="#[%dw 2.0 import * from dw::Runtime --- true wait 100]" doc:name="Wait"/>
+      <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+    </async>
+    <tenavu-logger:log-request eventName="beside.call" doc:name="Wrap">
+      <set-variable variableName="waited" value="#[%dw 2.0 import * from dw::Runtime --- true wait 500]" doc:name="Wait"/>
+      <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+    </tenavu-logger:log-request>
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+  </flow>
+</mule>

@@ -1,0 +1,256 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  One flow or a few for each scenario, so that a scenario's events are told apart by their flow or
+  correlation id.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <http:listener-config name="listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+
+  <http:request-config name="self" doc:name="Request">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <vm:config name="queues" doc:name="VM">
+    <vm:queues>
+      <vm:queue queueName="swallow"/>
+    </vm:queues>
+  </vm:config>
+
+  <flow name="service">
+    <http:listener config-ref="listener" path="/service" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="called-traced">
+    <http:listener config-ref="listener" path="/called" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <flow-ref name="called-private" doc:name="To called-private"/>
+    <flow-ref name="called-sub" doc:name="To called-sub"/>
+    <flow-ref name="called-with-source" doc:name="To called-with-source"/>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="health-flow">
+    <http:listener config-ref="listener" path="/health" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <flow-ref name="called-private" doc:name="To called-private"/>
+    <flow-ref name="called-sub" doc:name="To called-sub"/>
+    <flow-ref name="called-with-source" doc:name="To called-with-source"/>
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Call the service"/>
+  </flow>
+
+  <flow name="ping-flow">
+    <http:listener config-ref="listener" path="/ping" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Call the service"/>
+  </flow>
+
+  <flow name="called-private">
+    <set-variable variableName="seen" value="private" doc:name="A step"/>
+  </flow>
+
+  <sub-flow name="called-sub">
+    <set-variable variableName="seen" value="sub" doc:name="A step"/>
+  </sub-flow>
+
+  <flow name="called-with-source">
+    <http:listener config-ref="listener" path="/called-source" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="scheduled">
+    <scheduler doc:name="Hourly">
+      <scheduling-strategy>
+        <fixed-frequency frequency="1" timeUnit="HOURS"/>
+      </scheduling-strategy>
+    </scheduler>
+    <set-variable variableName="seen" value="scheduled" doc:name="A step"/>
+  </flow>
+
+  <flow name="orders">
+    <http:listener config-ref="listener" path="/orders" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="no-status">
+    <http:listener config-ref="listener" path="/no-status" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="handled">
+    <http:listener config-ref="listener" path="/handled" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <raise-error type="APP:BROKEN" doc:name="Fail"/>
+    <error-handler>
+      <on-error-continue doc:name="Refused">
+        <set-variable variableName="httpStatus" value="#[422]" doc:name="422"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <flow name="swallowing-consumer">
+    <vm:listener config-ref="queues" queueName="swallow" doc:name="Consumer"/>
+    <raise-error type="APP:BROKEN" doc:name="Fail"/>
+    <error-handler>
+      <on-error-continue doc:name="Swallowed">
+        <set-variable variableName="seen" value="swallowed" doc:name="A step"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <flow name="propagated">
+    <http:listener config-ref="listener" path="/propagated" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <raise-error type="APP:BROKEN" doc:name="Fail"/>
+    <error-handler>
+      <on-error-propagate doc:name="Propagated">
+        <set-variable variableName="seen" value="propagated" doc:name="A step"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+
+  <flow name="keyed">
+    <http:listener config-ref="listener" path="/keyed" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <tenavu-logger:log eventName="keyed.step" message="by hand" tracePoint="internal" doc:name="By hand"/>
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Call the service"/>
+  </flow>
+
+  <flow name="starts-by-hand">
+    <http:listener config-ref="listener" path="/starts-by-hand" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <tenavu-logger:log eventName="hand.start" message="by hand" tracePoint="server.start" businessKey="ORD-1" doc:name="By hand"/>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="starts-in-private">
+    <http:listener config-ref="listener" path="/starts-in-private" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <flow-ref name="private-start" doc:name="To private-start"/>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="starts-in-sub">
+    <http:listener config-ref="listener" path="/starts-in-sub" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <flow-ref name="sub-start" doc:name="To sub-start"/>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="private-start">
+    <tenavu-logger:log eventName="private.start" message="by hand" tracePoint="server.start" doc:name="By hand"/>
+  </flow>
+
+  <sub-flow name="sub-start">
+    <tenavu-logger:log eventName="sub.start" message="by hand" tracePoint="server.start" doc:name="By hand"/>
+  </sub-flow>
+
+  <flow name="branch">
+    <http:listener config-ref="listener" path="/branch" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <choice doc:name="Only when asked">
+      <when expression="#[attributes.queryParams.start != null]">
+        <tenavu-logger:log eventName="branch.start" message="by hand" tracePoint="server.start" doc:name="By hand"/>
+      </when>
+    </choice>
+    <set-variable variableName="waited" value="#[%dw 2.0 import * from dw::Runtime --- true wait 50]" doc:name="Some work"/>
+    <tenavu-logger:log eventName="branch.step" message="by hand" tracePoint="internal" doc:name="By hand"/>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="expression">
+    <http:listener config-ref="listener" path="/expression" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <set-variable variableName="point" value="internal" doc:name="Which point"/>
+    <tenavu-logger:log eventName="expression.step" message="by hand" tracePoint="#[vars.point]" doc:name="By hand"/>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <error-handler name="shared-handler">
+    <on-error-propagate doc:name="Shared">
+      <tenavu-logger:log eventName="shared.end" message="by hand" tracePoint="server.end" doc:name="By hand"/>
+    </on-error-propagate>
+  </error-handler>
+
+  <flow name="shares-handler">
+    <http:listener config-ref="listener" path="/shares-handler" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <choice doc:name="Fail when asked">
+      <when expression="#[attributes.queryParams.fail != null]">
+        <raise-error type="APP:BROKEN" doc:name="Fail"/>
+      </when>
+    </choice>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+    <error-handler ref="shared-handler"/>
+  </flow>
+
+  <flow name="ends-in-private">
+    <http:listener config-ref="listener" path="/ends-in-private" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <flow-ref name="private-end" doc:name="To private-end"/>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="private-end">
+    <tenavu-logger:log eventName="private.end" message="by hand" tracePoint="server.end" doc:name="By hand"/>
+  </flow>
+
+  <flow name="steps-only">
+    <http:listener config-ref="listener" path="/steps-only" doc:name="Listener">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"/>
+    </http:listener>
+    <tenavu-logger:log eventName="only.step" message="by hand" tracePoint="internal" doc:name="By hand"/>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+</mule>

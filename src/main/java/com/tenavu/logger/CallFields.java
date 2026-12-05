@@ -175,6 +175,20 @@ final class CallFields {
     return derived(fields);
   }
 
+  /**
+   * The end of a call with the status the HTTP connector notified, where the message does not
+   * hold it: with a target, the response's attributes reach no one (CE 4.9.0).
+   */
+  static TracePointFields.Derived notified(TracePointFields.Derived end, Integer status) {
+    Integer usable = status(status);
+    if (usable != null && !end.fields().containsKey("http.response.status_code")) {
+      Map<String, Object> fields = new LinkedHashMap<>(end.fields());
+      fields.put("http.response.status_code", usable);
+      return derived(fields);
+    }
+    return end;
+  }
+
   /** The end of a call that failed: what the scope knows without the result, and what the error holds. */
   TracePointFields.Derived failed(Target target, String peer, Throwable error, Warnings warnings) {
     Map<String, Object> fields = common(target, peer);

@@ -92,36 +92,54 @@ final class OutboundCall {
   /** Runs the processors of the call between the two events, or around one producer.send. */
   @SuppressWarnings("rawtypes")
   void run(Chain chain, CompletionCallback<Object, Object> callback) {
-    CallFields.Target target = parameters.target();
-    boolean publish = target.publish();
-    if (!publish) {
-      write(level, TracePoints.CLIENT_START, "Request started", null, null,
-          () -> callFields.start(target, parameters.peer(), parameters.held()), parameters::payload);
-    }
+    started();
     // Started after the first event, so its logging is not counted.
     long start = System.nanoTime();
     chain.process(
         result -> {
-          Result<?, ?> output = result;
-          if (publish) {
-            write(level, TracePoints.PRODUCER_SEND, "Message sent", since(start), null,
-                () -> callFields.end(target, parameters.peer(), null, level, parameters.headers(), warnings, null),
-                null);
-          } else {
-            write(level, TracePoints.CLIENT_END, "Request finished", since(start), null,
-                () -> callFields.end(target, parameters.peer(), output, level, parameters.headers(), warnings,
-                    parameters.messageAttributes(), parameters.payload() == null ? null : parameters.payload().value()),
-                () -> body(output));
-          }
+          succeeded(result, parameters.payload() == null ? null : parameters.payload().value(), null, start);
           callback.success(result);
         },
         (error, previous) -> {
-          // ERROR whatever the level: a failed call is not hidden by a quiet level.
-          write(Severity.ERROR, publish ? TracePoints.PRODUCER_SEND : TracePoints.CLIENT_END,
-              publish ? "Message not sent" : "Request failed", since(start), errorType(error),
-              () -> callFields.failed(target, parameters.peer(), publish ? null : error, warnings), null);
+          failed(error, start);
           callback.error(passedOn(error));
         });
+  }
+
+  /** client.start, before the call; a publish writes nothing until it ends. */
+  void started() {
+    if (!parameters.target().publish()) {
+      write(level, TracePoints.CLIENT_START, "Request started", null, null,
+          () -> callFields.start(parameters.target(), parameters.peer(), parameters.held()), parameters::payload);
+    }
+  }
+
+  /**
+   * The event after a call that succeeded; {@code start} is the System.nanoTime before it.
+   * {@code payloadBefore} is the message's payload before the call, to tell whether the result is
+   * the call's own, and {@code status} the HTTP status the connector notified, or null.
+   */
+  void succeeded(Result<?, ?> result, Object payloadBefore, Integer status, long start) {
+    CallFields.Target target = parameters.target();
+    if (target.publish()) {
+      write(level, TracePoints.PRODUCER_SEND, "Message sent", since(start), null,
+          () -> callFields.end(target, parameters.peer(), null, level, parameters.headers(), warnings, null), null);
+    } else {
+      write(level, TracePoints.CLIENT_END, "Request finished", since(start), null,
+          () -> CallFields.notified(callFields.end(target, parameters.peer(), result, level, parameters.headers(),
+              warnings, parameters.messageAttributes(), payloadBefore), status),
+          () -> body(result));
+    }
+  }
+
+  /** The event after a call that failed. */
+  void failed(Throwable error, long start) {
+    CallFields.Target target = parameters.target();
+    boolean publish = target.publish();
+    // ERROR whatever the level: a failed call is not hidden by a quiet level.
+    write(Severity.ERROR, publish ? TracePoints.PRODUCER_SEND : TracePoints.CLIENT_END,
+        publish ? "Message not sent" : "Request failed", since(start), errorType(error),
+        () -> callFields.failed(target, parameters.peer(), publish ? null : error, warnings), null);
   }
 
   /** How deep the causes of an error are looked at; a chain longer than this is passed on as it is. */

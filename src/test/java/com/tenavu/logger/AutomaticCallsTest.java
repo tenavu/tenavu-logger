@@ -1,0 +1,133 @@
+/*
+ * What a flow cannot set up for the automatic call events: a message that cannot be read, an
+ * operation that completes with neither a result nor an error, a log that fails. The interceptor's
+ * arguments are fakes; OutboundCall, the policy and the event builder are real. The MUnit
+ * application of src/it proves the rest in a runtime.
+ */
+package com.tenavu.logger;
+
+import static com.tenavu.logger.Fakes.proxy;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import com.tenavu.logger.policy.CapturingLogs;
+import com.tenavu.logger.policy.DataPolicy;
+
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mule.runtime.api.component.location.ComponentLocation;
+import org.mule.runtime.api.event.EventContext;
+import org.mule.runtime.api.interception.InterceptionAction;
+import org.mule.runtime.api.interception.InterceptionEvent;
+import org.mule.runtime.api.interception.ProcessorParameterValue;
+
+class AutomaticCallsTest {
+
+  private static final DataPolicy POLICY =
+      DataPolicy.load(new URLClassLoader(new URL[0], null), name -> Optional.empty());
+
+  private final RecordingLogger logger = new RecordingLogger(false);
+  private final AutomaticCalls calls = new AutomaticCalls(
+      new Shared.Loaded(POLICY, Settings.of(name -> Optional.empty()), "orders", null, "test", false),
+      Set.of("http", "vm"), name -> Optional.ofNullable(Map.of("tenavu.trace.peers.Pay", "payments-api").get(name)),
+      List::of, new BusinessKeys(), new Categories(name -> logger));
+  private final ComponentLocation request = Fakes.operation("f/processors/0", "http", "request");
+
+  @BeforeEach
+  void forgetTheLog() {
+    CapturingLogs.messages().clear();
+  }
+
+  private static InterceptionEvent event(String id, Object message) {
+    return proxy(InterceptionEvent.class, Map.of("getContext", proxy(EventContext.class, Map.of("getId", id)),
+        "getCorrelationId", "c-" + id, "getMessage", message));
+  }
+
+  private static InterceptionAction action(CompletableFuture<InterceptionEvent> result) {
+    return proxy(InterceptionAction.class, Map.of("proceed", result));
+  }
+
+  private static Map<String, ProcessorParameterValue> parameters(String name, String value) {
+    return Map.of(name, proxy(ProcessorParameterValue.class, Map.of("providedValue", value)));
+  }
+
+  private JsonNode line(int index) {
+    return EventSchema.valid(logger.messages.get(index));
+  }
+
+  @Test
+  @DisplayName("Writing fails")
+  void writingFails() {
+    InterceptionEvent unreadable = event("a", new IllegalStateException("synthetic secret"));
+    CompletableFuture<InterceptionEvent> result = CompletableFuture.completedFuture(unreadable);
+    // The call goes on and gives what it would give.
+    assertSame(result, calls.around(request, Map.of(), unreadable, action(result)));
+    assertEquals(List.of(), logger.messages);
+    assertTrue(CapturingLogs.messages().toString().contains("could not be written (java.lang.IllegalStateException)"));
+    assertFalse(CapturingLogs.messages().toString().contains("synthetic secret"));
+    // The result cannot be read after the call: the same event goes on, with a warning.
+    InterceptionEvent after = event("b", new IllegalStateException("synthetic secret"));
+    InterceptionEvent before = event("b", Fakes.message("p", null));
+    assertSame(after, calls.around(request, Map.of(), before, action(CompletableFuture.completedFuture(after))).join());
+    assertEquals(1, logger.messages.size(), "only client.start");
+    // A failed call whose log fails still fails with its own error.
+    logger.failing = true;
+    CompletableFuture<InterceptionEvent> failing = new CompletableFuture<>();
+    CompletableFuture<InterceptionEvent> passed = calls.around(request, Map.of(), before, action(failing));
+    IllegalStateException own = new IllegalStateException("the call's own");
+    failing.completeExceptionally(own);
+    assertSame(own, passed.handle((value, error) -> error.getCause() == null ? error : error.getCause()).join());
+  }
+
+  @Test
+  @DisplayName("Call fails: a result without one, with no error either, is a failure")
+  void neitherResultNorError() {
+    InterceptionEvent before = event("a", Fakes.message("p", null));
+    calls.around(request, parameters("config-ref", "Pay"), before, action(CompletableFuture.completedFuture(null)));
+    assertEquals("client.end", line(1).get("tenavu.trace_point").asText());
+    assertEquals("ERROR", line(1).get("severity_text").asText());
+    assertEquals("Request failed", line(1).get("body").asText());
+    assertEquals("payments-api", line(1).get("server.service.name").asText());
+  }
+
+  @Test
+  @DisplayName("Target: the status is the one the connector notifies, and nothing is left waiting")
+  void targeted() {
+    InterceptionEvent before = event("a", Fakes.message("p", new Attributes.Response(999)));
+    CompletableFuture<InterceptionEvent> pending = new CompletableFuture<>();
+    calls.around(request, parameters("target", "answer"), before, action(pending));
+    assertEquals(1, calls.waiting());
+    calls.response("other", "f/processors/0", new Attributes.Response(500));
+    calls.response("a", "f/processors/0", new Attributes.Response(201));
+    pending.complete(before);
+    assertEquals(201, line(1).get("http.response.status_code").asInt());
+    assertEquals(0, calls.waiting());
+  }
+
+  @Test
+  @DisplayName("Inside the scope: the ids a log-request's processors run under, and their children")
+  void insideTheScope() {
+    calls.scope("flow_7");
+    for (String id : List.of("flow_7", "flow_7_3", "flow_7_3_9")) {
+      InterceptionEvent inside = event(id, Fakes.message("p", null));
+      calls.around(request, Map.of(), inside, action(CompletableFuture.completedFuture(inside)));
+    }
+    assertEquals(List.of(), logger.messages);
+    InterceptionEvent beside = event("flow_8", Fakes.message("p", null));
+    calls.around(request, Map.of(), beside, action(CompletableFuture.completedFuture(beside)));
+    assertEquals(2, logger.messages.size());
+  }
+}

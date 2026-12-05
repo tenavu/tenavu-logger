@@ -1,0 +1,15 @@
+#%RAML 1.0
+title: orders
+mediaType: application/json
+/orders:
+  post:
+    body:
+      type: object
+      properties:
+        id: string
+    responses:
+      201:
+/items:
+  get:
+    responses:
+      200:
