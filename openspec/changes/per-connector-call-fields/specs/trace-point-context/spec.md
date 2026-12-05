@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Error point
-On `error` the operation SHALL add, from `error`: `error.type`; `exception.message` as contract §1 states, left out when the type's namespace is `DB` or the type is `WSC:SOAP_FAULT`; `tenavu.component.path` from the failing component it names, and `code.file.path` and `code.line.number` from that component's location (design.md). A failing component it cannot read or find SHALL leave those three out, without a warning. Without an error it SHALL add none of them.
+On `error` the operation SHALL add, from `error`: `error.type`; `exception.message` as contract §1 "The fields" states, left out for the types it names; `tenavu.component.path` from the failing component it names, and `code.file.path` and `code.line.number` from that component's location (design.md). A failing component it cannot read or find SHALL leave those three out, without a warning. Without an error it SHALL add none of them.
 
 #### Scenario: Timeout
 - **WHEN** an error handler of `HTTP:TIMEOUT` raised at `payments.xml` line 25 logs `error`
@@ -28,7 +28,7 @@ On `error` the operation SHALL add, from `error`: `error.type`; `exception.messa
 - **THEN** the event holds `WSC:SOAP_FAULT` and no `exception.message`
 
 ### Requirement: DEBUG details
-On an event written at DEBUG or TRACE the operation SHALL also add, as contract §1 "DEBUG" and "Query" state: on `server.start` the listed request headers and `url.query`; `tenavu.payload` on `server.*` and `consumer.*` as `log-operation` states; `exception.stacktrace` on `error`, except for a `DB` error or `WSC:SOAP_FAULT` (contract §1 "DEBUG"). For an event at INFO or above it SHALL read none of them, whatever the logger's level.
+On an event written at DEBUG or TRACE the operation SHALL also add, as contract §1 "DEBUG" and "Query" state: on `server.start` the listed request headers and `url.query`; `tenavu.payload` on `server.*` and `consumer.*` as `log-operation` states; `exception.stacktrace` on `error`, except for the types contract §1 "DEBUG" names. For an event at INFO or above it SHALL read none of them, whatever the logger's level.
 
 #### Scenario: Request details
 - **WHEN** a request with `Accept: application/json`, `Authorization` and query `token=abc&q=1` logs `server.start` with `level` `DEBUG` and the logger at DEBUG

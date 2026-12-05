@@ -9,7 +9,7 @@ Today `log-request` fills `http.response.status_code` only after a successful HT
 ## What Changes
 
 - `log-request` adds the contract's fields per connector to `client.start` and `client.end`: `rpc.system.name`, `db.operation.name` and, for a `jms` `consume`, `messaging.system.name` before the call; after it, for `http` the status also on a failure, for `wsc` the transport status or the fault code and subcode, for `db` the SQLSTATE, vendor code and affected rows, for `jms` `consume` the destination, message id, redelivered flag and delivery count, for `file` and `sftp` `read` the size.
-- The freshness rule: at the scope's first execution, with the operation it wraps, the scope reads that operation's declared output attributes type from the extension model (`MuleContext.getExtensionManager()`), once. Void: the attributes after the call are never read. A class: they are read only when their class, or a superclass, has that name. A type with no class (JMS `consume`): only when they are another object than before the call. A failed lookup: as today, only `http`'s attributes are read.
+- The freshness rule: at the scope's first execution, with the operation it wraps, the scope reads that operation's declared output attributes type from the extension model (`MuleContext.getExtensionManager()`), once. Void: the attributes after the call are never read. A class: they are read only when their class, or a superclass, has that name. A type with no class (JMS `consume`): only when they are another object than before the call, which needs the attributes before it. A failed lookup: as today, only `http`'s attributes are read.
 - `log-request` gains the parameter `messageAttributes` (Advanced tab, default `#[attributes]`), the name `log` and `log-to-target` already use: the attributes before the call, for the identity check.
 - On `error`, `exception.message` and, at DEBUG, `exception.stacktrace` are left out for an error whose namespace is `DB` or whose type is `WSC:SOAP_FAULT`.
 - An entry of `attributes` with the key `db.query.text`, or `file.path`, `file.name` or `file.directory` on an event written at INFO or above, is left out with the warning the "Attributes" requirement states, because the schema rejects it.
@@ -24,7 +24,7 @@ None.
 
 ### Modified Capabilities
 
-- `outbound-request-logging`: "Response fields" becomes the fields per connector, with the freshness rule; "Parameters of the scope" gains `messageAttributes`; "Failed call" reads the error for those fields.
+- `outbound-request-logging`: "Response fields" becomes the fields per connector, with the freshness rule; "Parameters of the scope" gains `messageAttributes`; new requirements "Attributes of the call", "Fields per connector" (which also reads the error), "Never in the fields" and "Several operations in one scope".
 - `trace-point-context`: "Error point" and "DEBUG details" leave `exception.message` and `exception.stacktrace` out for a `DB` error or a SOAP fault.
 - `log-operation`: "Attributes" leaves out the never keys.
 
@@ -34,8 +34,8 @@ None.
 
 ## Out of scope
 
-- `db.system.name`, SOAP `rpc.method`, and the destination and id of a JMS publish: nothing in the result or the error carries them (contract §1).
-- `anypoint-mq`, `amqp`, `vm`, `kafka`, `ibm-mq`, `email` and the other connectors: the contract's table names none of their fields.
+- `db.system.name`, SOAP `rpc.service` and `rpc.method`, and the destination and id of a JMS publish: nothing in the result or the error carries them (contract §1).
+- `anypoint-mq`, `amqp`, `vm`, `kafka`, `ibm-mq`, `email` and the other connectors, and `jms:publish-consume`: the contract's table names none of their fields.
 - Reading the DB result of a `select` (row count) or any payload at INFO.
 - Mule 4.10, 4.11, CloudHub, EE, other databases, JMS 2.x and other brokers: not measured; listed under the README's "Not verified".
 - `tenavu-examples`: a follow-up pull request only if Bruno wants the examples to show the new fields.
@@ -51,9 +51,9 @@ None.
 
 ## Open questions
 
-1. A scope that wraps several operations: the scope resolves the first one only, and its fields come from the scope's final result or error. Recommended: keep that, read the fields only by the first operation's rule, and warn once at the scope's first execution when it wraps more than one connector operation, naming `log-request` (one call per scope is how it is meant). Alternatives: write no field per connector for such a scope; or nothing more.
+1. A scope that wraps several operations: the scope resolves the first one only, so the result or error of a later call could be taken as the first one's (two `http:request`: the second's status passes the first's class check), against contract §1 "NEVER guessed or taken from another call". Recommended, and written as requirement "Several operations in one scope" for you to confirm: when the scope wraps more than one operation of the contract's connectors (`http`, `wsc`, `db`, `jms`, `file`, `sftp`), write only the fields known before the call and warn once, naming `log-request`; other processors (`validation`, `json`, `os`, `ee`) do not count. Alternatives: read by the first operation's rule anyway (with the risk above); or write no warning.
 2. The new parameter's name and place: `messageAttributes`, Advanced tab, default `#[attributes]`, as on `log`. Recommended: that. Alternative: no parameter, and JMS `consume`'s attributes read whenever its declared type is not void (it never leaves an earlier call's attributes in the spike), against the card's identity rule.
 
 ## Documentation
 
-`README.md` (the fields of `log-request` per connector, the new parameter, the never rules, the pinned contract commit and copied vectors, "Not verified"), `docs/architecture.md` (the model lookup and the per-connector reads), `docs/performance.md` (the per-call reads, from the spike's figures). After merge, in the brain vault: `10-personal/projects/mulesoft/tenavu/_index.md`, `reference/contrato.md` and the SW-335 evidence note's "Decisão".
+`README.md` (the fields of `log-request` per connector, the new parameter, the never rules, the pinned contract commit and copied vectors, "Not verified"), `docs/architecture.md` (the model lookup and the per-connector reads), `docs/performance.md` (the per-call reads, from the spike's figures), and a new `docs/adr/0009-declared-attributes-type.md`: the extension model through `MuleContext.getExtensionManager()` is internal API (`mule-core`, provided, `MuleContext` deprecated), as ADR 1's class loader is; every new runtime version needs the lookup checked, and a failure falls back to reading `http` only. After merge, in the brain vault: `10-personal/projects/mulesoft/tenavu/_index.md`, `reference/contrato.md` and the SW-335 evidence note's "Decisão".

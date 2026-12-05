@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Attributes
-Each entry of `attributes` SHALL be a top-level field. Before masking, an entry SHALL be left out when the schema rejects its key (`db.query.text` always; `file.path`, `file.name` and `file.directory` in an event at INFO or above), its key starts with `tenavu.` or `otel.`, is `trace_id` or `span_id`, or is one the operation fills. After masking, one whose value the schema rejects SHALL be left out. A null value is left out silently.
+Each entry of `attributes` SHALL be a top-level field. Before masking, an entry SHALL be left out when the schema rejects its key (contract §1 "What a call's fields NEVER carry"), its key starts with `tenavu.` or `otel.`, is `trace_id` or `span_id`, or is one the operation fills. After masking, one whose value the schema rejects SHALL be left out. A null value is left out silently.
 
 #### Scenario: Semantic convention attributes
 - **WHEN** `http.request.method` and `com.acme.order_id` are passed

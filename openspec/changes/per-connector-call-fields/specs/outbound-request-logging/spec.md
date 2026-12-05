@@ -5,7 +5,7 @@ On `client.start` the scope SHALL add `tenavu.media_type` and, for `http`, `http
 
 #### Scenario: HTTP answer
 - **WHEN** the scope wraps a GET that answers `200` with a 14-byte JSON body and `Content-Length: 14`
-- **THEN** `client.end` holds `200` and `14`
+- **THEN** `client.end` holds `http.response.body.size` `14`, and `http.response.status_code` `200` (requirement "Fields per connector")
 
 #### Scenario: Write after a call
 - **WHEN** a scope wraps `file:write` after an HTTP call in the same flow
@@ -28,12 +28,12 @@ The scope SHALL accept `level`, `message`, `eventName`, `processStage`, `peer`, 
 
 #### Scenario: No attributes before the call
 - **WHEN** `messageAttributes` is `#[null]` and the scope wraps a `jms:consume` that receives a message
-- **THEN** `client.end` has no `messaging.*` or `tenavu.messaging.*` field
+- **THEN** `client.end` holds `messaging.system.name` `jms` and no `messaging.destination.name`, `messaging.message.id` or `tenavu.messaging.*` field
 
 ## ADDED Requirements
 
 ### Requirement: Attributes of the call
-At its first execution the scope SHALL read once, from the extension model, the declared output attributes type of the operation it wraps. After a successful call it SHALL read the message's attributes only as that type allows: never for a void type; for a class, when their class or a superclass has its name; for a type with no class, when they are another object than `messageAttributes`. When the model cannot be read, it SHALL read them only for `http`.
+At its first execution the scope SHALL read once, from the extension model, the declared output attributes type of the operation it wraps. After a successful call it SHALL read the message's attributes only as that type allows: never for a void type; for a class, when their class or a superclass has its name; for a type with no class, when `messageAttributes` is not null and they are another object. When the model cannot be read, it SHALL read them only for `http`.
 
 #### Scenario: Read after a call
 - **WHEN** a scope wraps `file:read` after an HTTP call in the same flow
@@ -47,12 +47,16 @@ At its first execution the scope SHALL read once, from the extension model, the 
 - **WHEN** a scope wraps `jms:consume` after an HTTP call in the same flow
 - **THEN** its `client.end` holds the consumed message's `messaging.message.id` and no `http.*` field
 
+#### Scenario: Same attributes after the call
+- **WHEN** the attributes after a `jms:consume` are the same object as `messageAttributes`
+- **THEN** `client.end` has no `messaging.destination.name`, `messaging.message.id` or `tenavu.messaging.*` field
+
 #### Scenario: Model not readable
 - **WHEN** reading the extension model throws, for a scope around `http:request` and one around `file:read`
 - **THEN** the first `client.end` holds the status, the second has no `file.size`, and the calls run as before
 
 ### Requirement: Fields per connector
-`client.start` and `client.end` SHALL carry the fields per connector of contract §1 for the wrapped operation's connector and name: on success from the call's own attributes or result, on failure from the first cause of each kind in the error's cause chain, as the contract's `call` vectors pin them. A value of another type, or one the schema rejects, SHALL be left out.
+`client.start` and `client.end` SHALL carry the fields per connector of contract §1 for the wrapped operation's connector and name: on success from the call's own attributes or result, on failure from the first cause of each kind in the error's cause chain, as the contract's `call` vectors pin them. A value that cannot be read as the field's type (design.md), or one the schema rejects, SHALL be left out.
 
 #### Scenario: Failed HTTP call
 - **WHEN** the scope wraps a GET that answers `404`
@@ -90,32 +94,40 @@ At its first execution the scope SHALL read once, from the extension model, the 
 - **WHEN** the scope wraps a `jms:consume` that receives a message from `orders.in`
 - **THEN** `client.start` and `client.end` hold `messaging.system.name` `jms`, and `client.end` holds `messaging.destination.name` `orders.in`, its `messaging.message.id`, `tenavu.messaging.redelivered` `false` and `tenavu.messaging.delivery_count` `1`
 
+#### Scenario: Nothing to consume
+- **WHEN** the scope wraps a `jms:consume` that times out with `JMS:TIMEOUT`
+- **THEN** `client.end` is `ERROR` with `messaging.system.name` `jms` and no `messaging.destination.name`
+
 #### Scenario: File and SFTP read
 - **WHEN** a scope wraps `file:read` of a 12-byte file and another `sftp:read` of the same file
 - **THEN** each `client.end` holds `file.size` `12`
 
 ### Requirement: Never in the fields
-The scope SHALL NOT read into any event a statement's text or bound values, the message of the call's exception, a fault's reason or detail, a JMS message's user properties, or a file's path, name or directory, as contract §1 "What a call's fields NEVER carry" states.
+The scope SHALL NOT read into any event, at any level, what contract §1 "What a call's fields NEVER carry" names, nor a file's path, name or directory.
 
 #### Scenario: Values in a database error
-- **WHEN** a `db:insert` of `jane@example.com` and `Jane Doe` breaks a primary key
-- **THEN** no line of `tenavu.logger` holds either value or the statement
+- **WHEN** a `db:insert` of `jane@example.com` and `Jane Doe` breaks a primary key, at DEBUG, and the flow's error handler logs `error` at DEBUG
+- **THEN** no line of `tenavu.logger` or `com.tenavu.logger` holds either value or the statement
 
 #### Scenario: Fault reason and user property
 - **WHEN** a fault's reason names `SECRET-123`, and a consumed message has the user property `customerEmail`
-- **THEN** no line of `tenavu.logger` holds `SECRET-123`, `customerEmail` or its value
+- **THEN** no line of `tenavu.logger` or `com.tenavu.logger` holds `SECRET-123`, `customerEmail` or its value
 
 #### Scenario: File name
 - **WHEN** the scope wraps `file:read` of `customer-jane.txt`
-- **THEN** no line of `tenavu.logger` holds `customer-jane`
+- **THEN** no line of `tenavu.logger` or `com.tenavu.logger` holds `customer-jane`
 
 ### Requirement: Several operations in one scope
-When the scope wraps more than one operation whose namespace is a connector's, it SHALL write the fields per connector of the first one only, and SHALL warn once, at its first execution, that it wraps several calls, naming `log-request`.
+When the scope wraps more than one operation of the contract's connectors (`http`, `wsc`, `db`, `jms`, `file`, `sftp`), it SHALL write only the fields per connector known before the call, of the first operation, read nothing from the result or the error for them, and warn once, at its first execution, naming `log-request`.
 
-#### Scenario: Two calls
-- **WHEN** a scope wraps `http:request` and then `file:write`
-- **THEN** its events hold `tenavu.connector` `http`, and one warning names `log-request`
+#### Scenario: Two HTTP calls
+- **WHEN** a scope wraps two `http:request`, the second answering `404`
+- **THEN** its `client.end` has no `http.response.status_code`, and one warning names `log-request`
 
-#### Scenario: One call
-- **WHEN** a scope wraps `set-payload` and then `http:request`
-- **THEN** no warning is written
+#### Scenario: Call and validation
+- **WHEN** a scope wraps `http:request` and then `validation:is-true`
+- **THEN** its `client.end` holds the status and no warning is written
+
+#### Scenario: Database then file
+- **WHEN** a scope wraps `db:update` and then `file:write`
+- **THEN** its events hold `db.operation.name` `update` and no `tenavu.db.affected_rows`
