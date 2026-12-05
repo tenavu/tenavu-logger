@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Each test is described by the scenario it proves.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+  <munit:config name="automatic-calls-left-out-suite.xml"/>
+
+  <sub-flow name="read-events">
+    <set-variable variableName="settled" value="#[%dw 2.0 import * from dw::Runtime --- true wait 700]" doc:name="An end may follow the answer"/>
+    <set-variable variableName="events" doc:name="Every event so far"
+      value='#[output application/java --- (((readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") default "") as String) splitBy "\n") filter ((line) -> line startsWith "{") map ((line) -> read(line, "application/json"))]'/>
+    <set-variable variableName="everything" doc:name="Every line that is not an event"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.warnings"), "text/plain") default "") as String]'/>
+  </sub-flow>
+
+  <munit:test name="proves-left-out" description="Left out">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="selects" doc:name="Run selects"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The select writes nothing" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "selects")) map ((e) -> e."tenavu.connector")]' is='#[MunitTools::equalTo(["http", "http"])]'/>
+    </munit:validation>
+  </munit:test>
+</mule>

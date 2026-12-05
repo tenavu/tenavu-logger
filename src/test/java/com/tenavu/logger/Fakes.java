@@ -87,6 +87,25 @@ final class Fakes {
         "getFileName", Optional.of("orders.xml"), "getLineInFile", Optional.of(12)));
   }
 
+  /** The identifier {@code namespace:name} of a component. */
+  static TypedComponentIdentifier identifier(String namespace, String name) {
+    ComponentIdentifier identifier = proxy(ComponentIdentifier.class, Map.of("getNamespace", namespace, "getName", name));
+    return proxy(TypedComponentIdentifier.class, Map.of("getIdentifier", identifier,
+        "getType", TypedComponentIdentifier.ComponentType.OPERATION));
+  }
+
+  /** The location of the source of a flow, as an event's context gives it. */
+  static ComponentLocation source(String flow, String namespace, String name) {
+    return proxy(ComponentLocation.class, Map.of("getLocation", flow + "/source",
+        "getComponentIdentifier", identifier(namespace, name)));
+  }
+
+  /** A message holding that payload and those attributes. */
+  static Message message(Object payload, Object attributes) {
+    return proxy(Message.class, Map.of("getPayload", TypedValue.of(payload), "getAttributes",
+        TypedValue.of(attributes)));
+  }
+
   /** A failed response whose message carries {@code attributes}, as an HTTP error does. */
   static final class FailedResponse extends RuntimeException implements ErrorMessageAwareException {
     private static final long serialVersionUID = 1L;

@@ -5,8 +5,8 @@ one event per log record, masked before it is written, as one line of JSON or as
 Each trace point of a flow fills its own context from the Mule event, so you write the trace point
 and the message. A business key finds the events of one record across applications
 ([business trail](#the-business-trail)). It follows the
-[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/729932e/docs/contract.md)
-(commit `729932e`, the pin of the files copied here; see [Build](#build)).
+[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/86f8444/docs/contract.md)
+(commit `86f8444`, the pin of the files copied here; see [Build](#build)).
 
 **Status: nothing is published.** Build it from source.
 
@@ -25,7 +25,8 @@ Needs Mule 4.9 or later and Java 17. After `mvn clean install` here, add to the 
 ```
 
 XML prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`. There is no
-configuration element to declare.
+configuration element to declare. With the dependency alone, a property turns on
+[automatic events](#automatic-events) for flows and outbound calls.
 
 ## Dependencies
 
@@ -416,6 +417,95 @@ On a `server.end` or `consumer.end` whose `tenavu.outcome` is not `success`,
 than `failure` (`not_found`, `denied`, one of your own); `business` for a `server.end` answered 400 to
 499 other than 401, 403, 407, 408 and 429; else `technical`.
 
+## Automatic events
+
+The dependency and one property give the start and end of flows, and the events of outbound calls,
+with no element of the connector in the application (contract section 1, "Automatic events", which
+owns the behaviour). Both switches are off by default, and with both off nothing is required,
+listened to or intercepted.
+
+```properties
+tenavu.environment.name=prod
+tenavu.trace.flows.enabled=true
+tenavu.trace.calls.enabled=true
+# Optional:
+tenavu.trace.flows.exclude=health-flow,ping-flow
+tenavu.trace.calls.connectors=http,db
+tenavu.trace.peers.Payments_HTTP=payments-api
+```
+
+| Property | What |
+|---|---|
+| `tenavu.trace.flows.enabled` | `true` or `false` (default, also when empty): the start and end of every execution a flow's own source starts. Another value fails the deployment |
+| `tenavu.trace.calls.enabled` | the same, for outbound calls |
+| `tenavu.trace.flows.exclude` | flow names with no automatic flow event, comma-separated. Calls inside them are still traced |
+| `tenavu.trace.calls.connectors` | which connectors' calls are traced, of `http`, `wsc`, `db`, `jms`, `vm`, `anypoint-mq`, `sftp`, `file`; empty or absent means all. Another name fails the deployment |
+| `tenavu.trace.peers.<config-ref>` | `server.service.name` of the calls that use that configuration; without it the field is left out |
+
+With a switch on, the connector loads the properties and the data policy as the operations do (so
+`tenavu.environment.name` is required) and writes one INFO line to `com.tenavu.logger` at
+deployment: `tenavu-logger: automatic events are on for flows and the calls of ...`. **If that line
+is absent, nothing automatic is written.**
+
+What is written:
+
+- **Flows.** `server.start` and `server.end` for an `http:listener` source, `consumer.start` and
+  `consumer.end` for any other, with the fields of [those trace points](#trace-points), the bodies
+  `Flow started`, `Flow finished` and `Flow failed` (at `ERROR`, only when an error left the flow),
+  and `vars.httpStatus` as the only status. The business key is taken or adopted at the start, as
+  on a hand-written one. A flow reached by `flow-ref` writes none.
+- **Calls.** `client.start` and `client.end`, or `producer.send` for a publish, as
+  [`log-request`](#the-scope-around-an-outbound-call) writes them around the same call, with no
+  `eventName`, process stage or attributes. The call operations are those of the contract's table.
+- **Levels.** `INFO`, and `ERROR` for a failure; never `DEBUG`, so none of the
+  [DEBUG extras](#debug-headers) whatever the logger's level. The
+  [categories](#categories) turn them off or route them.
+- **Never twice.** An execution that logs its own `server.start` or `consumer.start` (in its flow,
+  a flow it references or the flow an APIkit router dispatches it to) has no automatic start; one
+  that logs its own end has no automatic end; a call inside `log-request` has no automatic event.
+  So you can write by hand only what you want to add, for example the start with a business key of
+  your own, and keep the rest automatic. While a flow may still log its own start, the automatic one
+  is held, and written with the time of the beginning as soon as it cannot.
+
+### Limits of the automatic events
+
+- The registration (a `registry-bootstrap.properties` in the extension's jar) is not documented by
+  MuleSoft: a runtime upgrade may stop loading it with no error. The sign is the missing deployment
+  line ([ADR 10](docs/adr/0010-automatic-events.md)).
+- A held start is lost if the process dies before it is written, and a hung execution shows none
+  until then. A held start keeps the time of the beginning, so the order of the lines is not the
+  order of time. Holding applies only to flows with an APIkit router or that can reach a
+  hand-written start (an expression as `tracePoint`, a dynamic `flow-ref` and a configuration that
+  cannot be read count as able to; so does a start logged in the application's default error
+  handler, for every flow).
+- An end logged in an `async` block after the flow ended duplicates the automatic one.
+- An `on-error-continue` that sets no `vars.httpStatus` reads as `success`.
+- A failure of the listener's response expression and a client that disconnects are not seen. On a
+  failed flow that started `async` work, the duration includes it.
+- An application that disables `PIPELINE-MESSAGE` notifications gets no flow events, with no warning.
+- A call with a `target`: the event has the fields known before the call and, for `http` only, the
+  response status; the fields that come from the result (response size, affected rows, a consumed
+  message's identifiers) are left out. The status comes from the HTTP connector's own notification
+  (verified with 1.11.3): where it is not sent, the status is left out.
+- A size and media type of what is sent are written only for the operations that send something
+  (`http:request`, `wsc:consume`, `jms`, `vm` and `anypoint-mq` publishes and publish-consumes,
+  `file:write`, `sftp:write`), and only when their `body` or `content` is `#[payload]`, the default.
+- A `log-request` is remembered while it runs, at most 10,000 at once; past that the eldest is
+  forgotten, with one warning, and a call inside it has automatic events as well. An `async` written
+  inside a `log-request` that calls after the scope ended is traced.
+- A flow called with DataWeave `lookup()` is not seen as a reference: a start or end logged there
+  may not replace the automatic one (not tried).
+- What the connector keeps in memory (flow starts, business keys, traced executions) assumes one
+  application. With the dependency declared in a Mule domain, its applications would share it:
+  not supported, not tried.
+- A `tenavu.trace.peers` name is not applied when `config-ref` is an expression.
+- Only APIkit's `apikit:router` is followed; the APIkit for SOAP router was not tried.
+- Mule calls the listener on the flow's thread (the start of a flow on the HTTP I/O thread): the
+  event is built and masked there. Use an asynchronous appender; the cost is in
+  [Performance](docs/performance.md#automatic-events).
+- At most 10,000 executions are traced at once; past that the eldest has no automatic end, with one
+  warning.
+
 ## Properties
 
 | Property | Required | What |
@@ -428,6 +518,8 @@ than `failure` (`not_found`, `denied`, one of your own); `business` for a `serve
 | `tenavu.log.headers` | no | the headers `DEBUG` adds; default `content-type,accept,user-agent,x-correlation-id`; see [DEBUG headers](#debug-headers) |
 | `tenavu.policy.mode` | no | `default` or `strict`; anything else fails the deployment |
 | `tenavu.policy.hash_key` | no | the key of `hash`, read as `secure::tenavu.policy.hash_key` and, when that is absent, as the plain property (a platform's protected property); without it, values are redacted |
+
+The `tenavu.trace.*` properties are in [Automatic events](#automatic-events).
 
 A policy or pack that cannot load fails the deployment. The log says which `tenavu/policy.yaml`
 was loaded, or that none was found.
@@ -481,6 +573,13 @@ was loaded, or that none was found.
 |---|---|
 | Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit and the applications of `src/it`; the fields per connector with HTTP 1.11.3, Web Service Consumer 2.1.4, DB 1.16.0 on H2 2.2, JMS 1.10.3 on ActiveMQ 5.19 (`vm://`), File 1.5.5 and SFTP 2.7.3 on Apache MINA SSHD; the business trail: the key across private flows, sub-flows, `scatter-gather`, `choice`, `try`, `foreach`, `parallel-foreach`, `until-successful`, `async`, error handlers and the scope, an HTTP and a JMS hop, no key over VM, and the two DataWeave functions; the logger of each event and a level set for one [category](#categories) |
 | CloudHub 2.0, Mule 4.9.17 LTS, Java 17 | The two operations, with a throwaway application on 2026-12-03: the event as one line, a company policy from a jar, the hash key as a protected property, and a deployment stopped by an invalid policy. The scope on 2026-12-04, with the [payments example](https://github.com/tenavu/tenavu-examples) and the trace point names of that day (`BEFORE_REQUEST` and `AFTER_REQUEST` are today's `client.start` and `client.end`): 21 events of its requests, all valid against the contract's event schema |
+
+Automatic events: verified on Mule CE 4.9.0 only, by this build (HTTP 1.11.3, VM 2.0.1, DB 1.16.0,
+JMS 1.10.3, File 1.5.5 and APIkit 1.13.7). Not verified: their registration and behaviour on Mule
+4.10, on 4.11 (a spike ran the registration locally, not this code) and on CloudHub 2.0 (a spike ran
+the registration there, not this code); the calls of WSC, SFTP and Anypoint MQ (their operations are
+in the table and its vectors, but no application ran them traced); the status of a targeted request
+with another HTTP connector version; API Manager autodiscovery.
 
 Not verified: the business trail on any runtime but Mule CE 4.9.0 in this build (on 4.11.0 only the
 function call form ran, in the SW-327 spike) and on CloudHub; the key through an APIkit router; the
@@ -577,7 +676,7 @@ the generated schema and of every line the suites wrote (`SchemaIT`, `EmittedLin
 applications of `src/it` against the installed connector (it installs the snapshot, and the
 applications of `src/it`, into the local repository). The ones that need a property of their own
 (an own header list, the logger at `DEBUG`, a wrong property or an expression in `loggerCategory`
-that must fail the deployment) are
+that must fail the deployment, and the automatic events, whose properties are read at deployment) are
 applications there, because all the suites of the connector's own build are one application.
 
 The cost of an event is measured by `mvn -Pbench verify`, which is not part of the build or of CI:
@@ -594,8 +693,8 @@ CI runs `mvn clean verify`, the contract copies check below, `openspec validate`
 every pull request. CI accepts only a pinned commit that is on `tenavu-contract`'s `main`. It holds no credential.
 
 The files copied from `tenavu-contract` (the `uk` pack, the schemas, and the masking, pack, trace
-point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `729932e`
-(the merge of [tenavu-contract#18](https://github.com/tenavu/tenavu-contract/pull/18)). To check the
+point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `86f8444`
+(the merge of [tenavu-contract#19](https://github.com/tenavu/tenavu-contract/pull/19)). To check the
 copies, with a checkout of that repository:
 
 ```bash

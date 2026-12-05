@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Each test is described by the scenario it proves. One suite for each set of properties.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+  <munit:config name="automatic-registration-nothing-set-suite.xml"/>
+
+  <sub-flow name="read-events">
+    <set-variable variableName="settled" value="#[%dw 2.0 import * from dw::Runtime --- true wait 700]" doc:name="An end may follow the answer"/>
+    <set-variable variableName="events" doc:name="Every event so far"
+      value='#[output application/java --- (((readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") default "") as String) splitBy "\n") filter ((line) -> line startsWith "{") map ((line) -> read(line, "application/json"))]'/>
+    <set-variable variableName="everything" doc:name="Every line that is not an event"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.warnings"), "text/plain") default "") as String]'/>
+  </sub-flow>
+
+  <munit:test name="proves-nothing-set" description="Nothing set">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="front"/>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="POST" path="/front" doc:name="A request">
+        <http:headers>#[{"client_id": "synthetic-client"}]</http:headers>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The request is served" expression='#[payload as String]' is='#[MunitTools::equalTo("served")]'/>
+      <munit-tools:assert-that doc:name="No event" expression='#[sizeOf(vars.events)]' is='#[MunitTools::equalTo(0)]'/>
+      <munit-tools:assert-that doc:name="No deployment line" expression='#[vars.everything contains "tenavu-logger: automatic events"]' is='#[MunitTools::equalTo(false)]'/>
+      <munit-tools:assert-that doc:name="Without an environment name" expression='#[p("tenavu.environment.name") default "absent"]' is='#[MunitTools::equalTo("absent")]'/>
+    </munit:validation>
+  </munit:test>
+</mule>

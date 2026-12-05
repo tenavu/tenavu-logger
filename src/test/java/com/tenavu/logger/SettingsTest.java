@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,5 +57,46 @@ class SettingsTest {
     assertEquals(false, of(Map.of("tenavu.api.layer", "experience")).adopt());
     assertTrue(of(Map.of("tenavu.api.layer", "experience", "tenavu.business_key.adopt", "true")).adopt());
     assertEquals(false, of(Map.of("tenavu.business_key.adopt", "false")).adopt());
+  }
+
+  private static Automatic automatic(Map<String, String> properties) {
+    return Automatic.of(name -> Optional.ofNullable(properties.get(name)));
+  }
+
+  @Test
+  @DisplayName("Wrong value")
+  void wrongSwitch() {
+    for (String name : List.of("tenavu.trace.flows.enabled", "tenavu.trace.calls.enabled")) {
+      for (String value : List.of("yes", "TRUE", "true ", " false", "1")) {
+        IllegalArgumentException e =
+            assertThrows(IllegalArgumentException.class, () -> automatic(Map.of(name, value)), value);
+        assertEquals(name + " must be true or false", e.getMessage());
+      }
+    }
+    for (Map<String, String> off : List.of(Map.<String, String>of(),
+        Map.of("tenavu.trace.flows.enabled", "", "tenavu.trace.calls.enabled", "false"),
+        // With both switches off nothing else is read.
+        Map.of("tenavu.trace.calls.connectors", "salesforce"))) {
+      assertEquals(Automatic.OFF, automatic(off));
+    }
+    assertTrue(automatic(Map.of("tenavu.trace.flows.enabled", "true")).flows());
+    assertTrue(automatic(Map.of("tenavu.trace.calls.enabled", "true")).calls());
+  }
+
+  @Test
+  @DisplayName("Unknown name")
+  void unknownConnector() {
+    for (String value : List.of("http,salesforce", "HTTP", "http;db")) {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+          () -> automatic(Map.of("tenavu.trace.calls.enabled", "true", "tenavu.trace.calls.connectors", value)));
+      assertTrue(e.getMessage().startsWith("tenavu.trace.calls.connectors "), e.getMessage());
+      assertTrue(!e.getMessage().contains(value), e.getMessage());
+    }
+    assertEquals(Set.of("http", "db"), automatic(Map.of("tenavu.trace.calls.enabled", "true",
+        "tenavu.trace.calls.connectors", " db, ,http ")).connectors());
+    assertEquals(Set.of("http", "wsc", "db", "jms", "vm", "anypoint-mq", "sftp", "file"),
+        automatic(Map.of("tenavu.trace.calls.enabled", "true", "tenavu.trace.calls.connectors", " , ")).connectors());
+    assertEquals(Set.of("health-flow", "ping-flow"), automatic(Map.of("tenavu.trace.flows.enabled", "true",
+        "tenavu.trace.flows.exclude", " health-flow, ,ping-flow")).exclude());
   }
 }

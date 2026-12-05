@@ -22,6 +22,13 @@ public final class CapturingLogs implements SLF4JServiceProvider {
 
   static final List<String> MESSAGES = new CopyOnWriteArrayList<>();
 
+  private static volatile boolean failing;
+
+  /** While true every logging call throws, as a broken appender or logger would. */
+  public static void failing(boolean value) {
+    failing = value;
+  }
+
   /** What was logged, for the tests outside this package. */
   public static List<String> messages() {
     return MESSAGES;
@@ -39,6 +46,9 @@ public final class CapturingLogs implements SLF4JServiceProvider {
     @Override
     protected void handleNormalizedLoggingCall(Level level, Marker marker, String message, Object[] args,
         Throwable throwable) {
+      if (failing) {
+        throw new IllegalStateException("the logging system fails");
+      }
       MESSAGES.add(level + " " + MessageFormatter.basicArrayFormat(message, args)
           + (throwable == null ? "" : " " + throwable));
     }
