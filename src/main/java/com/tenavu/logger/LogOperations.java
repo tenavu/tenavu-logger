@@ -130,7 +130,8 @@ public class LogOperations implements Initialisable {
    * @param message the event's body
    * @param eventName a fixed, lowercase, dotted name of the event
    * @param tracePoint server.start, server.end, consumer.start, consumer.end, internal or error
-   * @param processStage the business process stage
+   * @param processStage the business process stage, written in lowercase snake_case (contract §1
+   *     "Process stage"); left out, with a warning, when nothing is left
    * @param outcome the outcome, in lowercase snake_case; server.end and consumer.end compute it
    * @param content what the application chooses to log, masked
    * @param payload the message payload: its size and media type, and at DEBUG on server.* and
@@ -173,7 +174,8 @@ public class LogOperations implements Initialisable {
    * @param message the event's body
    * @param eventName a fixed, lowercase, dotted name of the event
    * @param tracePoint server.start, server.end, consumer.start, consumer.end, internal or error
-   * @param processStage the business process stage
+   * @param processStage the business process stage, written in lowercase snake_case (contract §1
+   *     "Process stage"); left out, with a warning, when nothing is left
    * @param outcome the outcome, in lowercase snake_case; server.end and consumer.end compute it
    * @param content what the application chooses to log, masked
    * @param payload the message payload, as in log
@@ -218,7 +220,8 @@ public class LogOperations implements Initialisable {
    * @param level the level of the events of a call that succeeds: TRACE, DEBUG, INFO, WARN or ERROR
    * @param message the body of the events; without it they say how the call went
    * @param eventName a fixed, lowercase, dotted name of the events
-   * @param processStage the business process stage
+   * @param processStage the business process stage, written in lowercase snake_case (contract §1
+   *     "Process stage"); left out, with a warning, when nothing is left
    * @param peer the logical name of what is called, written as server.service.name
    * @param payload what the call sends, for its size and media type and, at DEBUG, its masked value
    * @param attributes further top-level fields, with dotted keys, read before the call

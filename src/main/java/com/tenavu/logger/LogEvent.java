@@ -1,8 +1,8 @@
 /*
  * Builds one log event of the tenavu contract (section 1) as one line of JSON. Why: it is
  * plain Java, so every rule of the event is tested without a runtime. The order matters:
- * attribute keys are checked before masking, values against the schema after it, and the size
- * is measured last, on the line. What can go wrong: nothing is thrown; what fails becomes
+ * attribute keys are checked before masking; after it the process stage is normalised and the
+ * values are checked against the schema; the size is measured last, on the line. What can go wrong: nothing is thrown; what fails becomes
  * "[REDACTED]".
  */
 package com.tenavu.logger;

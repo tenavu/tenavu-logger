@@ -78,7 +78,7 @@ A flow writes the trace point and the message; the rest comes from the Mule even
 | `message` | `body` | required; null or empty gives an empty body |
 | `eventName` | `otel.event.name` | lowercase and dotted; `tenavu.audit` is refused |
 | `tracePoint` | `tenavu.trace_point` | one of the nine [trace points](#trace-points). `log` leaves `client.start`, `client.end` and `producer.send` out, with a warning: the scope writes them. Any other value is left out, with a warning |
-| `processStage` | `tenavu.process.stage` | lowercase snake_case: `CARD_AUTHORISATION` and `Card Authorisation` become `card_authorisation` (contract section 1, "Process stage"); a value with nothing left is dropped, with a warning |
+| `processStage` | `tenavu.process.stage` | lowercase snake_case: `CARD_AUTHORISATION` and `Card Authorisation` become `card_authorisation` (contract section 1, "Process stage"); pass ASCII: any other letter becomes `_`, and a value with no ASCII letter or digit left is dropped, with a warning |
 | `outcome` | `tenavu.outcome` | lowercase snake_case. `server.end` and `consumer.end` compute it when you give none (contract section 1, "Outcome"); yours wins |
 | `content` | `tenavu.content` | read by its media type, see below. An expression |
 | `attributes` | top-level fields | a map with dotted keys; `tenavu.*`, `otel.*`, `trace_id`, `span_id`, the fields the operation fills (including the ones of the trace point) and what the event schema rejects are left out, with a warning |

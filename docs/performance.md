@@ -27,10 +27,10 @@ iterations of 1 s; the error is JMH's 99.9% interval.
 | Case | Event | us per event |
 |---|---|---|
 | `infoNoContext` | INFO, trace point `internal` (fills nothing), event only | 3.17 ± 0.02 |
-| `infoNoContextJson` | the same, written as `json` | 3.16 ± 0.04 |
+| `infoNoContextJson` | the same, written to the logger | 3.16 ± 0.04 |
 | `infoContext` | INFO, `server.start` with method, route, client id, size and media type, event only | 6.49 ± 0.15 |
-| `infoContextJson` | the same, written as `json` | 6.27 ± 0.25 |
-| `debugHeadersPayloadJson` | DEBUG, `server.start` with the listed headers, the query and a masked 4 KB JSON payload, `json` | 85.6 ± 1.6 |
+| `infoContextJson` | the same, written to the logger | 6.27 ± 0.25 |
+| `debugHeadersPayloadJson` | DEBUG, `server.start` with the listed headers, the query and a masked 4 KB JSON payload, written to the logger | 85.6 ± 1.6 |
 
 Reading it: the context of a trace point at INFO costs about 3 us more than an event with none;
 most of DEBUG is the masking of the 4 KB payload. A level that is not enabled
