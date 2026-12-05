@@ -6,7 +6,7 @@ The Mule operations of tenavu-logger: building the contract's log event from a f
 ## Requirements
 
 ### Requirement: Public names
-The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`, operations `log` and `log-to-target`, and scope `log-request`. The operations SHALL require `message`; optional strings `level`, `eventName`, `tracePoint`, `processStage`, `outcome`, `outcomeCategory`; optional, of any type, `businessKey`, `content`, `payload`, `messageAttributes`, `error`, `status`; the optional map `attributes`. All accept expressions; the scope's `attributes` only an expression. DataWeave functions: `TenavuLogger::businessHeaders`, `TenavuLogger::businessProperties`.
+The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`, operations `log` and `log-to-target`, and scope `log-request`. The operations SHALL require `message`; optional strings `level`, `eventName`, `tracePoint`, `processStage`, `outcome`, `outcomeCategory`; optional, of any type, `businessKey`, `content`, `payload`, `messageAttributes`, `error`, `status`; the optional map `attributes`. All accept expressions; the scope's `attributes` only an expression.
 
 #### Scenario: Names in the schema
 - **WHEN** the extension is built
@@ -15,6 +15,13 @@ The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http:
 #### Scenario: Visible parameters
 - **WHEN** a flow writes only `tracePoint` and `message`
 - **THEN** the XML is valid and `payload`, `messageAttributes`, `error` and `status` take their defaults
+
+### Requirement: Public function names
+The extension SHALL give the DataWeave functions `TenavuLogger::businessHeaders` and `TenavuLogger::businessProperties`.
+
+#### Scenario: Called from a flow
+- **WHEN** an expression calls each function by that name
+- **THEN** it resolves and returns a map
 
 ### Requirement: The event
 Each operation SHALL build one event of contract §1, valid against its schema: `level` (default `INFO`) as the severity pair, `message` as `body`, `tenavu.correlation_id` from the Mule event and `tenavu.flow.name`. A `level` or `tracePoint` outside the contract's values SHALL be replaced by `INFO` or left out, with a warning. An absent or empty optional parameter SHALL add no field; an empty or null `message` SHALL give an empty `body`.
