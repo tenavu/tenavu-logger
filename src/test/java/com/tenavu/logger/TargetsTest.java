@@ -60,6 +60,15 @@ class TargetsTest {
   }
 
   @Test
+  @DisplayName("Call and validation: no warning")
+  void callAndValidation() {
+    Targets targets = targets(List.of(Fakes.operation("flow/processors/0/processors/0", "http", "request"),
+        Fakes.operation("flow/processors/0/processors/1", "validation", "is-true")));
+    assertFalse(targets.of("flow/processors/0", sink).several());
+    assertEquals(List.of(), warnings);
+  }
+
+  @Test
   @DisplayName("Model not readable: the target stays, with the rule before this change")
   void modelNotReadable() {
     Targets targets = new Targets(() -> List.of(Fakes.operation("flow/processors/0/processors/0", "file", "read")),

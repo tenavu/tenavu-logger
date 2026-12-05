@@ -33,7 +33,11 @@ The scope SHALL accept `level`, `message`, `eventName`, `processStage`, `peer`, 
 ## ADDED Requirements
 
 ### Requirement: Attributes of the call
-At its first execution the scope SHALL read once, from the extension model, the declared output attributes type of the operation it wraps. After a successful call it SHALL read the message's attributes only as that type allows: never for a void type; for a class, when their class, a superclass or an interface they implement has its name; for a type with no class, when `messageAttributes` is not null and they are another object. When the model cannot be read, it SHALL read them only for `http`.
+The scope SHALL read once, from the extension model, the wrapped operation's declared output attributes type. After a successful call it SHALL read the attributes only as that type allows and when they are another object than `messageAttributes`: never for a void type; for a class, when their class, a superclass or an interface has its name; with no class, only when `messageAttributes` is not null. With no model, only `http`'s. A DB result: only when it is another object than `payload`.
+
+#### Scenario: Call with a target
+- **WHEN** a scope wraps an `http:request`, `db:update` or `jms:consume` with a `target`, after a call of the same connector
+- **THEN** its `client.end` holds none of the fields read from the earlier call's attributes or result
 
 #### Scenario: Read after a call
 - **WHEN** a scope wraps `file:read` after an HTTP call in the same flow

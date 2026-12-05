@@ -45,7 +45,7 @@ None.
 - Errors and invalid input: a getter that throws, a missing class, a model that cannot be read or a value of another type leaves that field out with the warning "Context never fails the flow" states, never failing the call or changing its result or error (requirement "Logging does not change the call", unchanged).
 - Limits: the cause chain is walked at most 64 deep, as `passedOn` does; the model lookup runs once per scope; the per-call cost stays a few nanoseconds (identity and class checks), checked in `docs/performance.md`.
 - Repetition and idempotency: n/a: each execution reads its own result or error; a retried call writes its own pair of events, as before.
-- Concurrency: the per-scope cache is the existing `ConcurrentHashMap` of targets; the lookup may run twice on a race and gives the same answer.
+- Concurrency: the per-scope cache is the existing `ConcurrentHashMap` of targets, whose `computeIfAbsent` runs the lookup once per scope while other executions of that scope wait for it.
 - Security: the never rules of the contract (requirement "Never in the fields"); no exception message, statement, fault reason or detail, user property or path is read into an event.
 - Logs and observability: this is the product; the warnings follow "Warnings" of `log-operation`.
 

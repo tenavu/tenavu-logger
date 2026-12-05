@@ -66,5 +66,10 @@ class AttributesRuleTest {
     assertEquals(AttributesRule.HTTP_ONLY, AttributesRule.of(List.of(broken), "http", "request"));
     ExtensionModel noType = Models.extension("vm", List.of(Models.operation("consume", null)), List.of());
     assertEquals(AttributesRule.HTTP_ONLY, AttributesRule.of(List.of(noType), "vm", "consume"));
+    // A class annotation that cannot be read is not "no class".
+    assertEquals(AttributesRule.HTTP_ONLY, AttributesRule.of(Models.unreadable()));
+    ExtensionModel unreadable = Models.extension("http", List.of(Models.operation("request", Models.unreadable())),
+        List.of());
+    assertEquals(AttributesRule.HTTP_ONLY, AttributesRule.of(List.of(unreadable), "http", "request"));
   }
 }

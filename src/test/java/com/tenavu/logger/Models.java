@@ -33,6 +33,12 @@ final class Models {
         Map.of("getAnnotations", Set.of(new Fakes.ClassInformationAnnotation(className))));
   }
 
+  /** An object type whose ClassInformationAnnotation cannot be read. */
+  static MetadataType unreadable() {
+    return Fakes.proxy(ObjectType.class,
+        Map.of("getAnnotations", Set.of(new Fakes.Unreadable.ClassInformationAnnotation())));
+  }
+
   /** An object type with no class: what a custom static type gives. */
   static MetadataType noClass() {
     return Fakes.proxy(ObjectType.class, Map.of());

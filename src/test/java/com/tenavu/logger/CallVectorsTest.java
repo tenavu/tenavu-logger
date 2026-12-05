@@ -96,9 +96,10 @@ class CallVectorsTest {
     String operation = call.get("operation").asText();
     Object attributes = attributes(connector, call.get("attributes"));
     boolean own = call.has("attributes_own") && call.get("attributes_own").asBoolean();
-    // Own attributes are of the declared class; others are what a void operation leaves behind.
-    AttributesRule rule = own && attributes != null
-        ? new AttributesRule(AttributesRule.Kind.CLASS, attributes.getClass().getName()) : AttributesRule.NEVER;
+    // The rule the runtime's model gives the operation; attributes that are not the call's own are
+    // those the message held before it, the same object.
+    AttributesRule rule = declared(connector, operation);
+    Object before = own ? new Object() : attributes;
     boolean publish = tracePoint.equals(TracePoints.PRODUCER_SEND);
     CallFields.Target target = new CallFields.Target(connector, operation, null, publish, rule, false);
     CallFields fields = new CallFields(new ContextReader());
@@ -115,7 +116,7 @@ class CallVectorsTest {
       severity = Severity.ERROR;
       derived = fields.failed(target, null, error(error), sink);
     } else {
-      derived = fields.end(target, null, publish ? null : result, severity, List.of(), sink, new Object());
+      derived = fields.end(target, null, publish ? null : result, severity, List.of(), sink, before);
     }
     LogEvent.Context context = new LogEvent.Context("orders-api", "1.2.3", "test", "correlation-1",
         "orders-flow", false);
@@ -124,6 +125,19 @@ class CallVectorsTest {
         new LogEvent.Call(duration, errorType), derived);
     return new LogEvent(Trace.POLICY, sink).build(context, severity, event, Instant.parse("2026-12-05T10:15:30Z"))
         .json();
+  }
+
+  /** The declared output attributes type of each operation, as CE 4.9.0's model gives it (SW-335). */
+  private static AttributesRule declared(String connector, String operation) {
+    return switch (connector + ":" + operation) {
+      case "http:request" -> new AttributesRule(AttributesRule.Kind.CLASS, Attributes.Response.class.getName());
+      case "wsc:consume" -> new AttributesRule(AttributesRule.Kind.CLASS, Attributes.Soap.class.getName());
+      case "jms:consume" -> AttributesRule.IDENTITY;
+      case "file:read", "sftp:read" ->
+          new AttributesRule(AttributesRule.Kind.CLASS, Attributes.FileAttributes.class.getName());
+      // Every db operation, file and sftp write, jms publish: void.
+      default -> AttributesRule.NEVER;
+    };
   }
 
   /** The connector's attributes object for what the case names; null for none. */

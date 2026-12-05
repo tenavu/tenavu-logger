@@ -70,7 +70,13 @@ record AttributesRule(Kind kind, String className) {
     if (type instanceof VoidType) {
       return NEVER;
     }
-    String name = className(type);
+    String name;
+    try {
+      name = className(type);
+    } catch (RuntimeException e) {
+      // An annotation that names a class nobody can read: not "no class", so as before this rule.
+      return HTTP_ONLY;
+    }
     return name == null || name.isEmpty() || name.equals(OBJECT) ? IDENTITY : new AttributesRule(Kind.CLASS, name);
   }
 
@@ -107,17 +113,23 @@ record AttributesRule(Kind kind, String className) {
 
   /**
    * The class name of a ClassInformationAnnotation, read by name: the annotation's class lives in
-   * the runtime's metadata module, which this extension does not compile against.
+   * the runtime's metadata module, which this extension does not compile against. Null when there
+   * is no such annotation; IllegalStateException when there is one that cannot be read.
    */
   private static String className(MetadataType type) {
     for (Object annotation : type.getAnnotations()) {
       if (annotation != null && annotation.getClass().getSimpleName().equals(CLASS_INFORMATION)) {
+        Object name;
         try {
           Method getter = annotation.getClass().getMethod("getClassname");
-          return getter.invoke(annotation) instanceof String name ? name : null;
+          name = getter.invoke(annotation);
         } catch (ReflectiveOperationException | RuntimeException e) {
-          return null;
+          throw new IllegalStateException("unreadable " + CLASS_INFORMATION, e);
         }
+        if (name instanceof String text) {
+          return text;
+        }
+        throw new IllegalStateException(CLASS_INFORMATION + " without a class name");
       }
     }
     return null;

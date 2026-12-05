@@ -30,8 +30,8 @@ final class Targets {
   }
 
   /**
-   * The target of the scope at {@code scopePath}. On a race the lookup may run twice and gives
-   * the same answer; a scope that wraps several operations is warned about once.
+   * The target of the scope at {@code scopePath}, looked up once: other executions of the same
+   * scope wait for it; a scope that wraps several operations is warned about once.
    */
   CallFields.Target of(String scopePath, Warnings warnings) {
     return found.computeIfAbsent(scopePath, path -> find(path, warnings));

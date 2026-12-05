@@ -141,6 +141,15 @@ final class Fakes {
     };
   }
 
+  /** A ClassInformationAnnotation whose class name cannot be read. */
+  public static final class Unreadable {
+    public static final class ClassInformationAnnotation {
+      public String getClassname() {
+        throw new IllegalStateException("internal API changed");
+      }
+    }
+  }
+
   /** The runtime's ClassInformationAnnotation, matched by its simple name. */
   public static final class ClassInformationAnnotation {
     private final String classname;

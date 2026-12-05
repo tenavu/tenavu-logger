@@ -247,6 +247,26 @@
     </munit:validation>
   </munit:test>
 
+  <!-- outbound-request-logging: Attributes of the call -->
+
+  <munit:test name="http-call-with-a-target" description="Call with a target">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="fourteen-bytes"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/fourteen" doc:name="An earlier HTTP call"/>
+      <tenavu-logger:log-request eventName="http.target" doc:name="Wrap a call with a target">
+        <http:request config-ref="self" method="GET" path="/fourteen" target="answer" doc:name="Call into a variable"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="http.target" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="No status of the earlier call" expression="#[vars.events[1].'http.response.status_code' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="No body size of the earlier call" expression="#[vars.events[1].'http.response.body.size' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
   <!-- outbound-request-logging: Fields per connector -->
 
   <http:request-config name="nobody" doc:name="A port where nothing listens">

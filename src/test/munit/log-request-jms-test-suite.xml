@@ -158,6 +158,24 @@
 
   <!-- outbound-request-logging: Parameters of the scope -->
 
+  <munit:test name="jms-call-with-a-target" description="Call with a target: the consume">
+    <munit:execution>
+      <flow-ref name="jms-send-an-order" doc:name="An order waits"/>
+      <munit:set-event doc:name="Attributes before the call">
+        <munit:attributes value="#[{source: 'test'}]"/>
+      </munit:set-event>
+      <tenavu-logger:log-request eventName="jms.target" doc:name="Wrap a consume with a target">
+        <jms:consume config-ref="jms-broker" destination="orders.in" maximumWait="5" maximumWaitUnit="SECONDS" target="order" doc:name="Take it into a variable"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="It was consumed" expression="#[vars.order as String]" is="#[MunitTools::equalTo('an order')]"/>
+      <set-variable variableName="marker" value="jms.target" doc:name="Marker"/>
+      <flow-ref name="find-jms-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The same attributes as before: nothing read" expression="#[vars.events[1].'messaging.message.id' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
   <munit:test name="no-attributes-before-the-call" description="No attributes before the call">
     <munit:execution>
       <flow-ref name="jms-send-an-order" doc:name="An order waits"/>
@@ -177,8 +195,11 @@
 
   <munit:test name="user-property" description="Fault reason and user property: the user property">
     <munit:execution>
-      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "DEBUG")]' doc:name="tenavu.logger at DEBUG"/>
       <flow-ref name="jms-send-an-order" doc:name="An order waits"/>
+      <munit:set-event doc:name="Attributes before the call, so the consumed message's are read">
+        <munit:attributes value="#[{source: 'test'}]"/>
+      </munit:set-event>
+      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "DEBUG")]' doc:name="tenavu.logger at DEBUG"/>
       <tenavu-logger:log-request level="DEBUG" eventName="jms.never" doc:name="Wrap the consume at DEBUG">
         <jms:consume config-ref="jms-broker" destination="orders.in" maximumWait="5" maximumWaitUnit="SECONDS" doc:name="Take it"/>
       </tenavu-logger:log-request>
@@ -188,6 +209,7 @@
       <set-variable variableName="marker" value="jms.never" doc:name="Marker"/>
       <flow-ref name="find-jms-events" doc:name="Find the events"/>
       <munit-tools:assert-that doc:name="Both events at DEBUG" expression="#[vars.events map ((e) -> e.severity_text as String)]" is="#[MunitTools::equalTo(['DEBUG', 'DEBUG'])]"/>
+      <munit-tools:assert-that doc:name="The consumed message was read" expression="#[vars.events[1].'messaging.message.id' startsWith 'ID:']" is="#[MunitTools::equalTo(true)]"/>
       <flow-ref name="jms-everything" doc:name="Every line"/>
       <munit-tools:assert-that doc:name="Neither the property nor its value" expression='#[["customerEmail", "jane@example.com"] filter ((secret) -> vars.everything contains secret)]' is="#[MunitTools::equalTo([])]"/>
     </munit:validation>

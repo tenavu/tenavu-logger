@@ -158,6 +158,17 @@ class OutboundCallTest {
     return lines.event(lines.lines.size() - 1);
   }
 
+  /** As {@link #end(CallFields.Target, Object, Chain)}, with {@code payloadBefore} as the payload before it. */
+  private JsonNode end(CallFields.Target target, Object before, Object payloadBefore, Chain chain) {
+    Lines lines = new Lines();
+    LogEvent.Context context = new LogEvent.Context("orders-api", null, "test", "correlation-1", "orders-flow", false);
+    new OutboundCall(new LogEvent(POLICY, sink), context, sink, lines, Severity.INFO,
+        new OutboundCall.Parameters(null, null, null, null, null, new ContentReader.Source(payloadBefore, null, null),
+            null, target, null, before))
+        .run(chain, new Ending());
+    return lines.event(lines.lines.size() - 1);
+  }
+
   private static CallFields.Target target(String connector, String operation, AttributesRule rule, boolean several) {
     return new CallFields.Target(connector, operation, null, false, rule, several);
   }
@@ -537,5 +548,64 @@ class OutboundCallTest {
     assertEquals(404, failure.get("http.response.status_code").asInt());
     JsonNode refused = end(http, new Attributes.Response(200), chain(() -> { }, new ConnectException("refused")));
     assertFalse(refused.has("http.response.status_code"));
+  }
+
+  @Test
+  @DisplayName("Call with a target: the attributes and the payload before the call are an earlier call's")
+  void callWithATarget() {
+    Attributes.Response earlier = new Attributes.Response(200).header("Content-Length", "14");
+    CallFields.Target http = target("http", "request", declared(Attributes.Response.class), false);
+    JsonNode stale = end(http, earlier, returning(Fakes.result("{}", earlier)));
+    assertFalse(stale.has("http.response.status_code"));
+    assertFalse(stale.has("http.response.body.size"));
+    JsonNode fallback = end(target("http", "request", AttributesRule.HTTP_ONLY, false), earlier,
+        returning(Fakes.result("{}", earlier)));
+    assertFalse(fallback.has("http.response.status_code"));
+    // No attributes before the call: a class still proves them the call's own.
+    assertEquals(201, end(http, null, returning(Fakes.result("{}", new Attributes.Response(201))))
+        .get("http.response.status_code").asInt());
+
+    Attributes.StatementResult rows = new Attributes.StatementResult(3);
+    CallFields.Target update = target("db", "update", AttributesRule.NEVER, false);
+    assertFalse(end(update, null, rows, returning(Fakes.result(rows, null))).has("tenavu.db.affected_rows"));
+    assertEquals(2, end(update, null, rows, returning(Fakes.result(new Attributes.StatementResult(2), null)))
+        .get("tenavu.db.affected_rows").asInt());
+  }
+
+  @Test
+  @DisplayName("Call and validation: the call's status")
+  void callAndValidation() {
+    JsonNode event = end(target("http", "request", declared(Attributes.Response.class), false), null,
+        returning(Fakes.result("{}", new Attributes.Response(200))));
+    assertEquals(200, event.get("http.response.status_code").asInt());
+  }
+
+  @Test
+  @DisplayName("A driver's getter that throws: that field alone is left out")
+  void throwingDriverGetter() {
+    java.sql.SQLException broken = new java.sql.SQLException("duplicate key", "23505", 1062) {
+      private static final long serialVersionUID = 1L;
+
+      @Override
+      public String getSQLState() {
+        throw new IllegalStateException("driver bug");
+      }
+    };
+    RuntimeException failure = new IllegalStateException("x", broken);
+    Ending failed = new Ending();
+    Lines lines = new Lines();
+    LogEvent.Context context = new LogEvent.Context("orders-api", null, "test", "correlation-1", "orders-flow", false);
+    new OutboundCall(new LogEvent(POLICY, sink), context, sink, lines, Severity.INFO,
+        new OutboundCall.Parameters(null, null, null, null, null, null, null,
+            target("db", "insert", AttributesRule.NEVER, false), null, null))
+        .run(chain(() -> { }, failure), failed);
+    JsonNode event = lines.event(lines.lines.size() - 1);
+    assertEquals("Request failed", event.get("body").asText());
+    assertEquals("insert", event.get("db.operation.name").asText());
+    assertEquals(1062, event.get("tenavu.db.vendor_code").asInt());
+    assertFalse(event.has("db.response.status_code"));
+    assertSame(failure, failed.error);
+    assertTrue(warnings.stream().anyMatch(warning -> warning.startsWith("db.response.status_code|context|")),
+        warnings.toString());
   }
 }

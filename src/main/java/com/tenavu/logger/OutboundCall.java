@@ -110,7 +110,7 @@ final class OutboundCall {
           } else {
             write(level, TracePoints.CLIENT_END, "Request finished", since(start), null,
                 () -> callFields.end(target, parameters.peer(), output, level, parameters.headers(), warnings,
-                    parameters.messageAttributes()),
+                    parameters.messageAttributes(), parameters.payload() == null ? null : parameters.payload().value()),
                 () -> body(output));
           }
           callback.success(result);

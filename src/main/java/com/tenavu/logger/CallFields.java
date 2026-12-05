@@ -118,12 +118,20 @@ final class CallFields {
     return derived(fields);
   }
 
-  /**
-   * The end of a call that succeeded: client.end, or producer.send for a publish (no result).
-   * {@code before} is the message's attributes before the call, for the identity rule.
-   */
+  /** The end of a call, without the payload before it. */
   TracePointFields.Derived end(Target target, String peer, Result<?, ?> result, Severity severity,
       List<String> headers, Warnings warnings, Object before) {
+    return end(target, peer, result, severity, headers, warnings, before, null);
+  }
+
+  /**
+   * The end of a call that succeeded: client.end, or producer.send for a publish (no result).
+   * {@code before} and {@code payloadBefore} are the message's attributes and payload before the
+   * call: an operation with a target leaves both as they were, so the same object after the call
+   * is an earlier call's.
+   */
+  TracePointFields.Derived end(Target target, String peer, Result<?, ?> result, Severity severity,
+      List<String> headers, Warnings warnings, Object before, Object payloadBefore) {
     Map<String, Object> fields = common(target, peer);
     if (result == null || target.several() || target.connector() == null) {
       return derived(fields);
@@ -144,8 +152,9 @@ final class CallFields {
       }
       // The count is in the result object, not the payload's data (contract section 1, "Light").
       case DB -> {
-        if (CHANGES.contains(operation)) {
-          Object rows = reader.read(result.getOutput(), "getAffectedRows", "tenavu.db.affected_rows", warnings);
+        Object output = result.getOutput();
+        if (CHANGES.contains(operation) && (payloadBefore == null || output != payloadBefore)) {
+          Object rows = reader.read(output, "getAffectedRows", "tenavu.db.affected_rows", warnings);
           put(fields, "tenavu.db.affected_rows", whole(rows, 0));
         }
       }
@@ -186,11 +195,20 @@ final class CallFields {
       case DB -> {
         SQLException sql = cause(error, SQLException.class);
         if (sql != null) {
-          String state = sql.getSQLState();
-          put(fields, "db.response.status_code", state == null || state.isEmpty() ? null : state);
-          int code = sql.getErrorCode();
-          // 0 is JDBC's "none".
-          put(fields, "tenavu.db.vendor_code", code == 0 ? null : code);
+          // A driver's getter may throw: that field alone is left out, the event is still written.
+          try {
+            String state = sql.getSQLState();
+            put(fields, "db.response.status_code", state == null || state.isEmpty() ? null : state);
+          } catch (RuntimeException e) {
+            unreadable("db.response.status_code", e, warnings);
+          }
+          try {
+            int code = sql.getErrorCode();
+            // 0 is JDBC's "none".
+            put(fields, "tenavu.db.vendor_code", code == 0 ? null : code);
+          } catch (RuntimeException e) {
+            unreadable("tenavu.db.vendor_code", e, warnings);
+          }
         }
       }
       default -> {
@@ -200,17 +218,26 @@ final class CallFields {
     return derived(fields);
   }
 
-  /** Whether the attributes after the call are its own, by the target's rule. */
+  /**
+   * Whether the attributes after the call are its own, by the target's rule. The attributes the
+   * message held before the call are never the call's own: an operation with a target leaves
+   * them as they were.
+   */
   static boolean isOwn(Target target, Object attributes, Object before) {
     if (attributes == null) {
       return false;
     }
+    boolean another = attributes != before;
     return switch (target.rule().kind()) {
       case NEVER -> false;
-      case CLASS -> NAMES.get(attributes.getClass()).contains(target.rule().className());
-      case IDENTITY -> before != null && attributes != before;
-      case HTTP_ONLY -> HTTP.equals(target.connector());
+      case CLASS -> another && NAMES.get(attributes.getClass()).contains(target.rule().className());
+      case IDENTITY -> before != null && another;
+      case HTTP_ONLY -> another && HTTP.equals(target.connector());
     };
+  }
+
+  private static void unreadable(String field, RuntimeException e, Warnings warnings) {
+    warnings.warn(field, "context", field + " is left out: it could not be read (" + e.getClass().getName() + ")");
   }
 
   private void response(Result<?, ?> result, Object attributes, Severity severity, List<String> headers,

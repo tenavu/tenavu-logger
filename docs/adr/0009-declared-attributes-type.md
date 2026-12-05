@@ -56,6 +56,9 @@ release, silently).
   few nanoseconds ([performance](../performance.md)).
 - A connector that changes its declared type changes what is read, with no change here; one that
   declares a class but hands back another (none seen) loses its fields.
+- Attributes that are the same object as `messageAttributes` are never read, whatever the rule: an
+  operation with a `target` leaves the message's attributes as they were. For the same reason a DB
+  result is read only when it is another object than the scope's `payload`.
 - `jms:consume` depends on `messageAttributes`: an application that sets it to `#[null]`, or a
   message with no attributes before the call (as an MUnit test starts), gets no field read from
   the consumed message's attributes.

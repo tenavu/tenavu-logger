@@ -283,8 +283,8 @@ class LogEventTest {
       assertFalse(atInfo.has(key), key);
     }
     assertFalse(line.contains("customer-jane"), line);
-    // One warning per rule and element: the statement, then the file keys at INFO.
-    assertEquals(List.of("attributes|never"), warnings.stream()
+    // One rule each, so the runtime's one warning per element and rule names both.
+    assertEquals(List.of("attributes|never-statement", "attributes|never-file"), warnings.stream()
         .map(warning -> warning.split("\\|")[0] + "|" + warning.split("\\|")[1]).distinct().toList());
     assertTrue(warnings.stream().anyMatch(warning -> warning.contains("db.query.text")
         || warning.contains("statement")), warnings.toString());

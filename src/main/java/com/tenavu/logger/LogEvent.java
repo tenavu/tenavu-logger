@@ -269,9 +269,9 @@ final class LogEvent {
         } else if (key.equals(STACK_TRACE) && !severity.isDiagnostic()) {
           leftOut(key, "stacktrace", "a stack trace is only written at TRACE or DEBUG");
         } else if (key.equals(QUERY_TEXT)) {
-          leftOut(key, "never", "the event schema rejects a statement's text at any level");
+          leftOut(key, "never-statement", "the event schema rejects a statement's text at any level");
         } else if (FILE_NAMES.contains(key) && !severity.isDiagnostic()) {
-          leftOut(key, "never", "the event schema rejects a file's path, name or directory at INFO or above");
+          leftOut(key, "never-file", "the event schema rejects a file's path, name or directory at INFO or above");
         } else {
           top.put(key, value);
         }

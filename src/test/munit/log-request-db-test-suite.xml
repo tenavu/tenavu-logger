@@ -70,6 +70,26 @@ INSERT INTO customers VALUES (3, 'Caio', 'caio@example.com');]]></db:sql>
     </munit:validation>
   </munit:test>
 
+  <!-- outbound-request-logging: Attributes of the call -->
+
+  <munit:test name="database-call-with-a-target" description="Call with a target: the database">
+    <munit:execution>
+      <db:update config-ref="db-h2" doc:name="An earlier update, whose result stays the payload">
+        <db:sql>UPDATE customers SET name = 'Earlier' WHERE id IN (1, 2)</db:sql>
+      </db:update>
+      <tenavu-logger:log-request eventName="db.target" doc:name="Wrap an update with a target">
+        <db:update config-ref="db-h2" target="changed" doc:name="One row, into a variable">
+          <db:sql>UPDATE customers SET name = 'Later' WHERE id = 3</db:sql>
+        </db:update>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="db.target" doc:name="Marker"/>
+      <flow-ref name="find-db-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="No count of the earlier update" expression="#[vars.events[1].'tenavu.db.affected_rows' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
   <munit:test name="database-select" description="Database select">
     <munit:execution>
       <tenavu-logger:log-request eventName="db.select" doc:name="Wrap the select">
