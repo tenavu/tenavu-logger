@@ -201,4 +201,61 @@
       <munit-tools:assert-that doc:name="A refused connection" expression='#[vars.caught]' is='#[MunitTools::equalTo("HTTP:CONNECTIVITY")]'/>
     </munit:validation>
   </munit:test>
+  <munit:test name="proves-summary-automatic-end" description="Automatic end">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="summary-automatic"/>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/summary-automatic" doc:name="Request /summary-automatic"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="Its calls" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "summary-automatic" and e."tenavu.trace_point" == "server.end"))[0]."tenavu.summary".calls map ((c) -> [c."tenavu.connector", c."http.response.status_code", c."code.line.number" > 0])]' is='#[MunitTools::equalTo([["http", 201, true]])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-summary-wrapped-once" description="Wrapped once">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="summary-wrapped"/>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/summary-wrapped" doc:name="Request /summary-wrapped"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The stage once" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "summary-wrapped" and e."tenavu.trace_point" == "server.end"))[0]."tenavu.summary".stages]' is='#[MunitTools::equalTo(["charge"])]'/>
+      <munit-tools:assert-that doc:name="The call once" expression='#[sizeOf((vars.events filter ((e) -> e."tenavu.flow.name" == "summary-wrapped" and e."tenavu.trace_point" == "server.end"))[0]."tenavu.summary".calls)]' is='#[MunitTools::equalTo(1)]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-summary-handled-error" description="Handled error">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="summary-handled"/>
+      <munit:enable-flow-source value="broken"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/summary-handled" doc:name="Request /summary-handled"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The call failed" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "summary-handled" and e."tenavu.trace_point" == "server.end"))[0]."tenavu.summary".calls map ((c) -> c."error.type")]' is='#[MunitTools::equalTo(["HTTP:INTERNAL_SERVER_ERROR"])]'/>
+      <munit-tools:assert-that doc:name="The summary has no error" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "summary-handled" and e."tenavu.trace_point" == "server.end"))[0]."tenavu.summary".error?]' is='#[MunitTools::equalTo(false)]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-summary-own-start-in-a-referenced-flow" description="Own start in a referenced flow">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="summary-own-start"/>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/summary-own-start" doc:name="Request /summary-own-start"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The stage and the call" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "summary-own-start" and e."tenavu.trace_point" == "server.end"))[0]."tenavu.summary" then [$.stages, $.calls map ((c) -> c."tenavu.connector")]]' is='#[MunitTools::equalTo([["referenced"], ["http"]])]'/>
+    </munit:validation>
+  </munit:test>
 </mule>
