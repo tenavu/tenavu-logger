@@ -47,7 +47,7 @@ The state kept between a start and its end grows; `LogEvent` (the field and its 
 ## Implicit requirements
 
 - Errors and invalid input: a wrong property value stops the deployment; a summary that cannot be built is left out with a warning.
-- Limits: 20 stages and 20 calls for each execution, 256 characters for a path, 64 for another string, 5 causes, 20,000 entries across all executions (a few MB at most, to be measured).
+- Limits: 20 stages and 20 calls for each execution, 256 characters for a path, 64 for another string, 5 causes, 20,000 entries across all executions (about 8 to 29 MB of heap at that bound, measured: `docs/performance.md`).
 - Repetition and idempotency: each attempt of a retried call is a call; a stage repeated in sequence is written once.
 - Concurrency: parallel branches record into the same execution; the order is the order in which they finished.
 - Security: values are held as given, in memory only, and masked once when the end is built. No error message or stack trace: Mule's descriptions quote values, URLs and file paths.
@@ -65,14 +65,16 @@ A failed flow's notification carries the error with its type, description and fa
 
 Contract section 1, "Summary", owns the shape and rules. Beyond this proposal: size drops go by group, causes before the whole summary; the first end with a duration carries and releases the summary; at the memory bound the eldest execution's record is dropped.
 
-## Open questions for G1
+## Decisions at G1
 
-1. A call is recorded even when its own events are below the log level (calls at `WARN`, the summary still lists them). Recommended: yes; it is what makes the one line useful in production. It makes a call inside `log-request` read its status also when nothing of the call is written.
-2. The shape: one nested object `tenavu.summary`, not flat fields. Recommended: nested; a log tool keeps the list of calls together.
-3. An execution with no stage, call or error has no `tenavu.summary`. Recommended: yes, the line stays small.
-4. A call is only seen through `log-request` or the automatic calls; others do not appear, and the README says so. This is a limit of the first version. Recommended: yes.
-5. No error message in the summary. A DataWeave error quotes the value and the script, an HTTP error the URL with its query, and `outbound-request-logging` already forbids a call's error description; the detectors would not catch a password or a token in that text. Type, file and line find the code; a developer who wants the message logs the `error` event. Recommended: no message in the first version.
-6. An error handled by `on-error-continue` gives an automatic end with no `error` (a traced call that failed still shows in `calls`; a handled expression error leaves no place). The README says so, and a handler that logs `server.end` or the `error` event gives it. Recommended: accept for the first version.
+All six open questions were accepted as recommended by the owner (2026-12-05).
+
+1. A call is recorded also when its own events are below the log level (calls at `WARN`, the summary still lists them). It is what makes the one line useful in production; it makes a call inside `log-request` read its status also when nothing of the call is written.
+2. One nested object `tenavu.summary`, not flat fields: a log tool keeps the list of calls together.
+3. An execution with no stage, call or error has no `tenavu.summary`: the line stays small.
+4. A call is only seen through `log-request` or the automatic calls; others do not appear, and the README says so. A limit of the first version.
+5. No error message in the summary. A DataWeave error quotes the value and the script, an HTTP error the URL with its query, and `outbound-request-logging` already forbids a call's error description; the detectors would not catch a password or a token in that text. Type, file and line find the code; a developer who wants the message logs the `error` event.
+6. An error handled by `on-error-continue` gives an automatic end with no `error` (a traced call that failed still shows in `calls`; a handled expression error leaves no place). The README says so, and a handler that logs `server.end` or the `error` event gives it. Accepted for the first version.
 
 ## Documentation
 

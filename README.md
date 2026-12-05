@@ -461,6 +461,10 @@ and the rules). It is on by default; `tenavu.summary.enabled=false` turns it off
 - **Data.** The floor and the detectors run on every string of the summary when the end is built
   (strict mode, `allow`, `fields` and names do not apply); a masked value adds `tenavu.summary` to
   `tenavu.masked_fields`. Values are held in memory as given until then.
+- **One for each execution.** After the end that carried it, or after it was dropped, no other end
+  of that execution has one. The connector remembers the last 1,000 such executions: a start made
+  after that many others, in an `async` block or a referenced flow of an old execution, can carry a
+  summary of part of it.
 - A summary that cannot be recorded or built is left out, with a warning; the flow is not changed.
 
 What it does not say:
@@ -607,6 +611,8 @@ was loaded, or that none was found.
   recently used one is dropped, with one warning, and its later events have no key) and, apart from
   them, the last 1,000 ended ones. An `async` block that logs after more than 1,000 other executions
   ended finds none. An execution that logs no `server.end` or `consumer.end` stays among the first.
+- The [execution summary](#execution-summary) of an execution is not repeated for the last 1,000
+  executions that had theirs; see there.
 - The business key does not cross applications by itself: see [sending it on](#sending-the-key-on).
 - The media type decides, so check what a source declares. The File connector 1.5.3 gives a
   `.json` file `text/json`, which is not read: set `outputMimeType="application/json"`.

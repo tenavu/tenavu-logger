@@ -177,7 +177,11 @@ more than one operation of the contract's connectors writes only what is known b
 
 `FlowStarts` holds, beside each start, a `Summary`: the stages and call entries of the execution,
 under the outermost start of the event id, with the limits of one execution and a bound of 20,000
-entries across them. The values are held as given.
+entries across them. The values are held as given. An execution has one summary: the ids of the
+source events of the last 1,000 whose summary was carried or dropped are remembered, and every
+record and end looks there, since another start of the execution may still be held or come later.
+With no start held, a stage or a call returns before the map's lock; with the property off, none of
+this is kept.
 
 ```mermaid
 sequenceDiagram
