@@ -1,0 +1,451 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The business trail in a running Mule application (business-trail spec): the API layer, the
+  business key across private flows, routes, async blocks and the scope, the key adopted from an
+  HTTP header and a JMS user property, and sent with the DataWeave functions. Only a runtime
+  shows which event ids those blocks run under, how a parameter's expression arrives and how the
+  functions are called. MUnit deploys every suite as one application, so the layer (process) is
+  a system property of the pom. Each test is named after a scenario; events are found by the
+  eventName of the test.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:jms="http://www.mulesoft.org/schema/mule/jms"
+      xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/jms http://www.mulesoft.org/schema/mule/jms/current/mule-jms.xsd
+        http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="business-trail-suite.xml"/>
+
+  <http:listener-config name="bt-listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+
+  <http:request-config name="bt-self" doc:name="Request">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <jms:config name="bt-broker" doc:name="ActiveMQ in the test">
+    <jms:active-mq-connection>
+      <jms:factory-configuration brokerUrl="vm://tenavu-trail?broker.persistent=false&amp;broker.useJmx=false"/>
+    </jms:active-mq-connection>
+  </jms:config>
+
+  <vm:config name="bt-vm" doc:name="VM">
+    <vm:queues>
+      <vm:queue queueName="bt-orders"/>
+      <vm:queue queueName="bt-done"/>
+    </vm:queues>
+  </vm:config>
+
+  <!-- vars.events: the events whose otel.event.name is vars.marker, in the order they were written. -->
+  <sub-flow name="bt-find-events">
+    <set-variable variableName="events" doc:name="Read the events of this test"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter ((line) -> line contains ("\"otel.event.name\":\"" ++ vars.marker ++ "\"")) map ((line) -> read(line, "application/json"))]'/>
+    <!-- body, then the business key or "-" -->
+    <set-variable variableName="trail" doc:name="Body and key of each"
+      value="#[output application/java --- vars.events map ((e) -> (e.body as String) ++ '=' ++ ((e.'tenavu.business.key' default '-') as String))]"/>
+  </sub-flow>
+
+  <flow name="bt-stock">
+    <http:listener config-ref="bt-listener" path="/bt/stock" doc:name="The called system"/>
+    <set-payload value="#[attributes.headers['x-tenavu-business-key'] default 'none']" doc:name="Echo the header"/>
+  </flow>
+
+  <!-- Private flows. -->
+  <flow name="bt-private">
+    <tenavu-logger:log eventName="#[vars.marker]" message="private" doc:name="In a private flow"/>
+  </flow>
+
+  <sub-flow name="bt-sub">
+    <tenavu-logger:log eventName="#[vars.marker]" message="sub" doc:name="In a sub-flow"/>
+  </sub-flow>
+
+  <flow name="bt-private-start-with-key">
+    <tenavu-logger:log eventName="#[vars.marker]" tracePoint="server.start" businessKey="ORD-2" message="child-start" doc:name="Start in a referenced flow"/>
+  </flow>
+
+  <flow name="bt-private-start-without-key">
+    <tenavu-logger:log eventName="#[vars.marker]" tracePoint="consumer.start" message="child-start" doc:name="Start without a key"/>
+  </flow>
+
+  <flow name="bt-private-end">
+    <tenavu-logger:log eventName="#[vars.marker]" tracePoint="server.end" message="child-end" doc:name="End in a referenced flow"/>
+  </flow>
+
+  <!-- business-trail: Layer set, Carried to later events -->
+  <flow name="bt-carried">
+    <set-variable variableName="marker" value="bt.carried" doc:name="Marker"/>
+    <tenavu-logger:log eventName="#[vars.marker]" tracePoint="server.start" businessKey="ORD-1" message="start" doc:name="Start with a literal key"/>
+    <flow-ref name="bt-private" doc:name="Private flow"/>
+    <flow-ref name="bt-sub" doc:name="Sub-flow"/>
+    <scatter-gather doc:name="Two routes">
+      <route>
+        <tenavu-logger:log eventName="#[vars.marker]" message="route-1" doc:name="Route 1"/>
+      </route>
+      <route>
+        <flow-ref name="bt-private" doc:name="Route 2 calls the private flow"/>
+      </route>
+    </scatter-gather>
+    <choice doc:name="Choice">
+      <when expression="#[true]">
+        <try doc:name="Try">
+          <tenavu-logger:log eventName="#[vars.marker]" message="choice-try" doc:name="In a choice and a try"/>
+        </try>
+      </when>
+    </choice>
+    <foreach collection="#[[1]]" doc:name="Foreach">
+      <tenavu-logger:log eventName="#[vars.marker]" message="foreach" doc:name="In a foreach"/>
+    </foreach>
+    <parallel-foreach collection="#[[1]]" doc:name="Parallel foreach">
+      <tenavu-logger:log eventName="#[vars.marker]" message="parallel-foreach" doc:name="In a parallel foreach"/>
+    </parallel-foreach>
+    <until-successful maxRetries="1" millisBetweenRetries="10" doc:name="Until successful">
+      <tenavu-logger:log eventName="#[vars.marker]" message="until-successful" doc:name="In until-successful"/>
+    </until-successful>
+    <tenavu-logger:log-request eventName="#[vars.marker]" message="call" doc:name="Scope">
+      <http:request config-ref="bt-self" method="GET" path="/bt/stock" doc:name="Call"/>
+    </tenavu-logger:log-request>
+    <tenavu-logger:log eventName="#[vars.marker]" tracePoint="server.end" message="end" doc:name="End"/>
+    <async doc:name="Async after the end">
+      <set-payload value="#[dw::Runtime::wait('waited', 100)]" doc:name="Later"/>
+      <tenavu-logger:log eventName="#[vars.marker]" message="async" doc:name="In an async block"/>
+      <vm:publish config-ref="bt-vm" queueName="bt-done" doc:name="Done">
+        <vm:content>#["done"]</vm:content>
+      </vm:publish>
+    </async>
+  </flow>
+
+  <munit:test name="layer-set-and-carried" description="Layer set; Carried to later events">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="bt-stock"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="bt-carried" doc:name="Run the flow"/>
+      <vm:consume config-ref="bt-vm" queueName="bt-done" timeout="10" timeoutUnit="SECONDS" doc:name="Wait for the async block"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="bt.carried" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Every event holds the key" expression="#[(vars.trail map ($ as String)) orderBy $]"
+        is="#[MunitTools::equalTo(['async=ORD-1', 'call=ORD-1', 'call=ORD-1', 'choice-try=ORD-1', 'end=ORD-1', 'foreach=ORD-1', 'parallel-foreach=ORD-1', 'private=ORD-1', 'private=ORD-1', 'route-1=ORD-1', 'start=ORD-1', 'sub=ORD-1', 'until-successful=ORD-1'])]"/>
+      <munit-tools:assert-that doc:name="Every event holds the layer" expression="#[(vars.events map ((e) -> e.'tenavu.api.layer' default '-')) distinctBy $]"
+        is="#[MunitTools::equalTo(['process'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- business-trail: Start below the level; the key of an expression; Outcome category -->
+
+  <flow name="bt-below-the-level">
+    <tenavu-logger:log level="DEBUG" tracePoint="server.start" businessKey="#[vars.order]" message="start" eventName="bt.below" doc:name="Start at DEBUG"/>
+    <tenavu-logger:log eventName="bt.below" message="later" doc:name="Later at INFO"/>
+  </flow>
+
+  <munit:test name="start-below-the-level" description="Start below the level">
+    <munit:execution>
+      <set-variable variableName="order" value="ORD-1" doc:name="The order"/>
+      <flow-ref name="bt-below-the-level" doc:name="Run the flow"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="bt.below" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The later event only, with the key" expression="#[vars.trail]" is="#[MunitTools::equalTo(['later=ORD-1'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- The key as an expression over a JSON or an XML payload, a number, and an object. -->
+  <flow name="bt-key-of-an-expression">
+    <tenavu-logger:log eventName="#[vars.marker]" tracePoint="consumer.start" businessKey="#[payload.order]" message="start" doc:name="Start"/>
+  </flow>
+
+  <munit:test name="key-from-a-json-payload" description="A key from a JSON payload: a string, a number and an object">
+    <munit:execution>
+      <set-variable variableName="marker" value="bt.json.string" doc:name="Marker"/>
+      <set-payload value='#[output application/json --- {order: "ORD-7"}]' doc:name="A string"/>
+      <flow-ref name="bt-key-of-an-expression" doc:name="Run"/>
+      <set-variable variableName="marker" value="bt.json.number" doc:name="Marker"/>
+      <set-payload value='#[output application/json --- {order: 1042}]' doc:name="A number"/>
+      <flow-ref name="bt-key-of-an-expression" doc:name="Run"/>
+      <set-variable variableName="marker" value="bt.json.object" doc:name="Marker"/>
+      <set-payload value='#[output application/json --- {order: {id: 1}}]' doc:name="An object"/>
+      <flow-ref name="bt-key-of-an-expression" doc:name="Run"/>
+      <set-variable variableName="marker" value="bt.java.number" doc:name="Marker"/>
+      <set-payload value='#[output application/java --- {order: 1042}]' doc:name="A Java number"/>
+      <flow-ref name="bt-key-of-an-expression" doc:name="Run"/>
+      <set-variable variableName="marker" value="bt.null" doc:name="Marker"/>
+      <set-payload value='#[output application/json --- {}]' doc:name="Nothing"/>
+      <flow-ref name="bt-key-of-an-expression" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="bt.json.string" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find"/>
+      <munit-tools:assert-that doc:name="String" expression="#[vars.trail]" is="#[MunitTools::equalTo(['start=ORD-7'])]"/>
+      <set-variable variableName="marker" value="bt.json.number" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find"/>
+      <munit-tools:assert-that doc:name="Number" expression="#[vars.trail]" is="#[MunitTools::equalTo(['start=1042'])]"/>
+      <set-variable variableName="marker" value="bt.json.object" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find"/>
+      <munit-tools:assert-that doc:name="Object" expression="#[vars.trail]" is="#[MunitTools::equalTo(['start=-'])]"/>
+      <set-variable variableName="marker" value="bt.java.number" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find"/>
+      <munit-tools:assert-that doc:name="Java number" expression="#[vars.trail]" is="#[MunitTools::equalTo(['start=1042'])]"/>
+      <set-variable variableName="marker" value="bt.null" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find"/>
+      <munit-tools:assert-that doc:name="Nothing" expression="#[vars.trail]" is="#[MunitTools::equalTo(['start=-'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- business-trail: Caller of a referenced flow; Start without a key in a referenced flow -->
+
+  <flow name="bt-caller">
+    <flow-ref name="bt-private-start-with-key" doc:name="The child starts"/>
+    <tenavu-logger:log eventName="#[vars.marker]" message="caller" doc:name="The caller logs"/>
+  </flow>
+
+  <munit:test name="caller-of-a-referenced-flow" description="Caller of a referenced flow">
+    <munit:execution>
+      <set-variable variableName="marker" value="bt.caller" doc:name="Marker"/>
+      <flow-ref name="bt-caller" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="bt.caller" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find"/>
+      <munit-tools:assert-that doc:name="Only the child has it" expression="#[vars.trail]" is="#[MunitTools::equalTo(['child-start=ORD-2', 'caller=-'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <flow name="bt-source-holds">
+    <tenavu-logger:log eventName="#[vars.marker]" tracePoint="server.start" businessKey="ORD-1" message="start" doc:name="Start"/>
+    <flow-ref name="bt-private-start-without-key" doc:name="The child starts without a key"/>
+    <tenavu-logger:log eventName="#[vars.marker]" message="caller" doc:name="The caller logs"/>
+    <flow-ref name="bt-private-end" doc:name="The child ends"/>
+    <tenavu-logger:log eventName="#[vars.marker]" message="after" doc:name="After the end"/>
+  </flow>
+
+  <munit:test name="start-without-a-key-in-a-referenced-flow" description="Start without a key in a referenced flow; End in a referenced flow">
+    <munit:execution>
+      <set-variable variableName="marker" value="bt.child.nokey" doc:name="Marker"/>
+      <flow-ref name="bt-source-holds" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="bt.child.nokey" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find"/>
+      <munit-tools:assert-that doc:name="Both flows hold it, also after the end" expression="#[vars.trail]"
+        is="#[MunitTools::equalTo(['start=ORD-1', 'child-start=ORD-1', 'caller=ORD-1', 'child-end=ORD-1', 'after=ORD-1'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- Error handlers keep the key, and the category of a failed flow. -->
+  <flow name="bt-failing">
+    <http:listener config-ref="bt-listener" path="/bt/failing" doc:name="Listener"/>
+    <tenavu-logger:log eventName="bt.failing" tracePoint="server.start" message="start" doc:name="Start"/>
+    <raise-error type="APP:REFUSED" doc:name="Refuse"/>
+    <error-handler>
+      <on-error-continue type="APP:REFUSED" doc:name="Answer 422">
+        <set-variable variableName="httpStatus" value="#[422]" doc:name="Status"/>
+        <tenavu-logger:log eventName="bt.failing" tracePoint="error" level="ERROR" message="error" doc:name="Error"/>
+        <tenavu-logger:log eventName="bt.failing" tracePoint="server.end" message="end" doc:name="End"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <!-- business-trail: HTTP hop -->
+
+  <munit:test name="http-hop" description="HTTP hop">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="bt-failing"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="bt-self" method="GET" path="/bt/failing" doc:name="Call with the header">
+        <http:headers>#[{'X-Tenavu-Business-Key': 'ORD-1'}]</http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..499"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="bt.failing" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find"/>
+      <munit-tools:assert-that doc:name="Adopted, also in the error handler" expression="#[vars.trail]"
+        is="#[MunitTools::equalTo(['start=ORD-1', 'error=ORD-1', 'end=ORD-1'])]"/>
+      <munit-tools:assert-that doc:name="A refused request is business" expression="#[vars.events[2].'tenavu.outcome_category']" is="#[MunitTools::equalTo('business')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- Contract section 1, "Business key": never held by the correlation id, which two executions
+       can share. The second caller sends the same one, and one that only extends it. -->
+
+  <munit:test name="shared-correlation-id" description="Executions that share a correlation id do not share a key">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="bt-failing"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="before" doc:name="How many events there are"
+        value='#[output application/java --- sizeOf((readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter ((line) -> line contains "bt.failing"))]'/>
+      <foreach collection="#[[{'x-correlation-id': 'shared', 'x-tenavu-business-key': 'ORD-1'}, {'x-correlation-id': 'shared'}, {'x-correlation-id': 'shared_1'}]]" doc:name="Three callers">
+        <http:request config-ref="bt-self" method="GET" path="/bt/failing" doc:name="Call">
+          <http:headers>#[payload]</http:headers>
+          <http:response-validator>
+            <http:success-status-code-validator values="200..499"/>
+          </http:response-validator>
+        </http:request>
+      </foreach>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="bt.failing" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find"/>
+      <munit-tools:assert-that doc:name="The correlation ids were taken" expression="#[(vars.events[vars.before to -1] map ((e) -> e.'tenavu.correlation_id' as String)) distinctBy $]"
+        is="#[MunitTools::equalTo(['shared', 'shared_1'])]"/>
+      <munit-tools:assert-that doc:name="Only the first execution has a key" expression="#[vars.trail[vars.before to -1]]"
+        is="#[MunitTools::equalTo(['start=ORD-1', 'error=ORD-1', 'end=ORD-1', 'start=-', 'error=-', 'end=-', 'start=-', 'error=-', 'end=-'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- business-trail: Not adoptable (over HTTP: the header twice) -->
+
+  <munit:test name="header-twice" description="Not adoptable: the header arrives twice">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="bt-failing"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="before" doc:name="How many events there are"
+        value='#[output application/java --- sizeOf((readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter ((line) -> line contains "bt.failing"))]'/>
+      <http:request config-ref="bt-self" method="GET" path="/bt/failing" doc:name="Call with the header twice">
+        <http:headers>#[{'x-tenavu-business-key': 'A', 'x-tenavu-business-key': 'B'}]</http:headers>
+        <http:response-validator>
+          <http:success-status-code-validator values="200..499"/>
+        </http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="bt.failing" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find"/>
+      <munit-tools:assert-that doc:name="No key on the three events, the flow went on" expression="#[vars.trail[vars.before to -1]]"
+        is="#[MunitTools::equalTo(['start=-', 'error=-', 'end=-'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- business-trail: JMS hop -->
+
+  <flow name="bt-jms-consumer">
+    <jms:listener config-ref="bt-broker" destination="bt.orders" doc:name="JMS listener"/>
+    <tenavu-logger:log eventName="bt.jms" tracePoint="consumer.start" message="start" doc:name="Consumer start"/>
+    <flow-ref name="bt-jms-private" doc:name="A private flow"/>
+    <tenavu-logger:log eventName="bt.jms" tracePoint="consumer.end" message="end" doc:name="Consumer end"/>
+    <vm:publish config-ref="bt-vm" queueName="bt-done" doc:name="Done">
+      <vm:content>#["done"]</vm:content>
+    </vm:publish>
+  </flow>
+
+  <flow name="bt-jms-private">
+    <tenavu-logger:log eventName="bt.jms" message="private" doc:name="In a private flow"/>
+  </flow>
+
+  <munit:test name="jms-hop" description="JMS hop">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="bt-jms-consumer"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <jms:publish config-ref="bt-broker" destination="bt.orders" doc:name="Publish with the key">
+        <jms:message>
+          <jms:body>#["an order"]</jms:body>
+          <jms:properties>#[TenavuLogger::businessProperties('ORD-1')]</jms:properties>
+        </jms:message>
+      </jms:publish>
+      <vm:consume config-ref="bt-vm" queueName="bt-done" timeout="10" timeoutUnit="SECONDS" doc:name="Wait for the consumer"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="bt.jms" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find"/>
+      <munit-tools:assert-that doc:name="Adopted" expression="#[vars.trail]" is="#[MunitTools::equalTo(['start=ORD-1', 'private=ORD-1', 'end=ORD-1'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- business-trail: VM hop -->
+
+  <flow name="bt-vm-consumer">
+    <vm:listener config-ref="bt-vm" queueName="bt-orders" doc:name="VM listener"/>
+    <tenavu-logger:log eventName="bt.vm" tracePoint="consumer.start" message="consumer" doc:name="Consumer start"/>
+    <vm:publish config-ref="bt-vm" queueName="bt-done" doc:name="Done">
+      <vm:content>#["done"]</vm:content>
+    </vm:publish>
+  </flow>
+
+  <flow name="bt-vm-publisher">
+    <tenavu-logger:log eventName="bt.vm" tracePoint="server.start" businessKey="ORD-1" message="publisher" doc:name="Start"/>
+    <vm:publish config-ref="bt-vm" queueName="bt-orders" doc:name="Publish">
+      <vm:content>#["an order"]</vm:content>
+    </vm:publish>
+  </flow>
+
+  <munit:test name="vm-hop" description="VM hop">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="bt-vm-consumer"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="bt-vm-publisher" doc:name="Run"/>
+      <vm:consume config-ref="bt-vm" queueName="bt-done" timeout="10" timeoutUnit="SECONDS" doc:name="Wait for the consumer"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="bt.vm" doc:name="Marker"/>
+      <flow-ref name="bt-find-events" doc:name="Find"/>
+      <munit-tools:assert-that doc:name="The consumer has no key" expression="#[(vars.trail map ($ as String)) orderBy $]"
+        is="#[MunitTools::equalTo(['consumer=-', 'publisher=ORD-1'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- business-trail: Sent -->
+
+  <flow name="bt-sender">
+    <tenavu-logger:log-to-target tracePoint="server.start" businessKey=" ORD-1 " message="start" eventName="bt.sent" target="event" doc:name="Start"/>
+    <set-variable variableName="key" value="#[vars.event.'tenavu.business.key']" doc:name="The key the events hold"/>
+    <http:request config-ref="bt-self" method="GET" path="/bt/stock" doc:name="Call with the key">
+      <http:headers>#[TenavuLogger::businessHeaders(vars.key)]</http:headers>
+    </http:request>
+  </flow>
+
+  <flow name="bt-sends-nothing">
+    <http:request config-ref="bt-self" method="GET" path="/bt/stock" doc:name="Call">
+      <http:headers>#[TenavuLogger::businessHeaders(vars.key)]</http:headers>
+    </http:request>
+  </flow>
+
+  <munit:test name="sent" description="Sent">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="bt-stock"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="bt-sender" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The receiver got the header" expression="#[payload as String]" is="#[MunitTools::equalTo('ORD-1')]"/>
+      <munit-tools:assert-that doc:name="And nothing else to send is an empty map" expression="#[output application/java --- [null, 'jane@example.com', '4111111111111111', 'A\nB', {id: 1}] map ((v) -> sizeOf(TenavuLogger::businessHeaders(v)) + sizeOf(TenavuLogger::businessProperties(v)))]"
+        is="#[MunitTools::equalTo([0, 0, 0, 0, 0])]"/>
+      <munit-tools:assert-that doc:name="A number and a JSON string are sent" expression="#[output application/java --- [TenavuLogger::businessHeaders(1042)['x-tenavu-business-key'], TenavuLogger::businessProperties(read('&quot;ORD-9&quot;', 'application/json')).tenavu_business_key]]"
+        is="#[MunitTools::equalTo(['1042', 'ORD-9'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="nothing-to-send" description="Nothing to send: the call runs without the header">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="bt-stock"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="key" value="jane@example.com" doc:name="A value not to send"/>
+      <flow-ref name="bt-sends-nothing" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="No header" expression="#[payload as String]" is="#[MunitTools::equalTo('none')]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

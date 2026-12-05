@@ -34,7 +34,8 @@ iterations of 1 s; the error is JMH's 99.9% interval.
 
 Reading it: the context of a trace point at INFO costs about 3 us more than an event with none;
 most of DEBUG is the masking of the 4 KB payload. A level that is not enabled
-costs none of this: `log` returns before building anything (only the start map is touched).
+costs none of this: `log` returns before building anything (only the start map and the business keys
+are touched, and a start still takes its key).
 
 What it does not measure: the appender (the application's `log4j2.xml`), the evaluation of the
 default expressions by the runtime, and the thread that Mule runs the operation on.
@@ -59,6 +60,21 @@ and `tenavu-logger:log` about 40 us. The medians move by several hundred millise
 cost. About 20 us of the
 connector's 40 us is the appender, which the core `logger` pays too; the JMH table says the connector's
 own work is a few microseconds of the rest.
+
+## Business keys held
+
+`BusinessKeys` keeps the key of an execution by its Mule event id, in two bounded maps:
+
+| Map | Limit | Past it |
+|---|---|---|
+| executions with no end | 10,000 | the least recently used key is dropped, with one warning; its later events have none |
+| ended executions | 1,000 | the oldest ended one is dropped, silently |
+
+An entry is an event id and a key of at most 128 code points, so both full maps are expected to take a
+few megabytes at most (estimated, not measured). Each event looks its id up, then its ancestors', under
+one lock per application; until the application takes a first key, the look-up returns at once. The
+data policy runs once on a key, when a start takes it. The cost of the business trail was not
+measured: the figures above are from before it.
 
 ## Fields per connector (SW-335 spike)
 

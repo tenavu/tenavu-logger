@@ -149,7 +149,7 @@ class CallVectorsTest {
     if (attributes.has("transport_status_code")) {
       return new Attributes.Soap(attributes.get("transport_status_code").asText());
     }
-    if (attributes.has("message_id")) {
+    if (attributes.has("message_id") || attributes.has("user_properties")) {
       Map<String, Object> user = new LinkedHashMap<>();
       if (attributes.has("user_properties")) {
         attributes.get("user_properties").fields().forEachRemaining(e -> user.put(e.getKey(), e.getValue().asText()));

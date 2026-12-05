@@ -23,6 +23,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mule.metadata.api.annotation.TypeIdAnnotation;
 import org.mule.runtime.api.dsl.DslResolvingContext;
 import org.mule.runtime.api.meta.model.ExtensionModel;
 import org.mule.runtime.api.meta.model.display.LayoutModel;
@@ -39,7 +40,8 @@ class SchemaIT {
 
   private static final String NAMESPACE = "http://tenavu.com/schema/mule/tenavu-logger";
   private static final List<String> PARAMETERS = List.of("level", "message", "eventName", "tracePoint",
-      "processStage", "outcome", "content", "payload", "attributes", "messageAttributes", "error", "status");
+      "processStage", "outcome", "outcomeCategory", "businessKey", "content", "payload", "attributes",
+      "messageAttributes", "error", "status");
 
   @Test
   @DisplayName("Names in the schema")
@@ -84,7 +86,37 @@ class SchemaIT {
       assertEquals(List.of("message"),
           parameters.entrySet().stream().filter(Map.Entry::getValue).map(Map.Entry::getKey).toList(),
           operation.getKey());
+      // A literal or an expression: outcomeCategory text, businessKey of any type.
+      assertEquals("xs:string", attributeType(type, "businessKey"), operation.getKey());
+      assertEquals("mule:expressionString", attributeType(type, "outcomeCategory"), operation.getKey());
     }
+
+    for (OperationModel operation : model().getOperationModels()) {
+      for (ParameterModel parameter : operation.getAllParameterModels()) {
+        if (parameter.getName().equals("businessKey")) {
+          assertEquals(Object.class.getName(),
+              parameter.getType().getAnnotation(TypeIdAnnotation.class).orElseThrow().getValue());
+          // A literal is the key itself, not the name of a global element.
+          assertFalse(parameter.getDslConfiguration().allowsReferences());
+        }
+      }
+    }
+    // The DataWeave functions, TenavuLogger::businessHeaders(value) and businessProperties(value).
+    Map<String, List<String>> functions = new LinkedHashMap<>();
+    model().getFunctionModels().forEach(function -> functions.put(function.getName(),
+        function.getAllParameterModels().stream().map(ParameterModel::getName).toList()));
+    assertEquals(Map.of("businessHeaders", List.of("value"), "businessProperties", List.of("value")), functions);
+  }
+
+  private static String attributeType(Element type, String name) {
+    NodeList attributes = type.getElementsByTagNameNS(XMLConstants.W3C_XML_SCHEMA_NS_URI, "attribute");
+    for (int i = 0; i < attributes.getLength(); i++) {
+      Element attribute = (Element) attributes.item(i);
+      if (attribute.getAttribute("name").equals(name)) {
+        return attribute.getAttribute("type");
+      }
+    }
+    throw new AssertionError("no attribute " + name);
   }
 
   @Test

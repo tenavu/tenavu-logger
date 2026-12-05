@@ -691,4 +691,82 @@ class LogEventTest {
       return null;
     }
   }
+  // business-trail: the key and the layer on the event
+
+  /** One event of the operation at {@code eventId}: the key taken or found, then the event. */
+  private JsonNode trailed(BusinessKeys keys, String eventId, String tracePoint, Object businessKey,
+      String apiLayer, Map<String, Object> attributes) {
+    ContentReader.Source given = businessKey == null ? null : source(businessKey, "application/java");
+    TracePointFields.Trail trail = new TracePointFields(new ContextReader())
+        .trail(eventId, tracePoint, given, null, true, keys, POLICY, sink);
+    LogEvent.Context context = new LogEvent.Context("orders-api", "1.2.3", "test", "correlation-1",
+        "orders-flow", false, apiLayer, trail);
+    LogEvent.Fields fields = new LogEvent.Fields("synthetic message", null, tracePoint, null, null, null, null,
+        attributes);
+    line = new LogEvent(POLICY, sink).line(context, Severity.INFO, fields, NOW);
+    return EventSchema.valid(line);
+  }
+
+  @Test
+  @DisplayName("No layer")
+  void noLayer() {
+    // Settings gives null for an absent and for an empty property (SettingsTest).
+    assertFalse(trailed(new BusinessKeys(), "e", "internal", null, null, null).has("tenavu.api.layer"));
+    assertEquals("system",
+        trailed(new BusinessKeys(), "e", "internal", null, "system", null).get("tenavu.api.layer").asText());
+    // An attribute of the application's own is left out, at every point.
+    JsonNode event = trailed(new BusinessKeys(), "e", "internal", null, null,
+        map("tenavu.api.layer", "system", "tenavu.business.key", "ORD-9"));
+    assertFalse(event.has("tenavu.api.layer"));
+    assertFalse(event.has("tenavu.business.key"));
+  }
+
+  @Test
+  @DisplayName("Card number")
+  void cardNumberAsBusinessKey() {
+    BusinessKeys keys = new BusinessKeys();
+    JsonNode start = trailed(keys, "e", "server.start", PAN, null, null);
+    assertFalse(start.has("tenavu.business.key"));
+    assertEquals(List.of("tenavu.business.key"), texts(start.get("tenavu.masked_fields")));
+    assertFalse(everythingLogged().contains(PAN.substring(PAN.length() - 4) + "\""), line);
+    assertFalse(everythingLogged().contains(PAN));
+    assertEquals(0, keys.size());
+    JsonNode later = trailed(keys, "e", "internal", null, null, null);
+    assertFalse(later.has("tenavu.business.key"));
+    assertFalse(later.has("tenavu.masked_fields"));
+    // An e-mail address is masked by a detector, so it is no key either.
+    assertFalse(trailed(keys, "f", "consumer.start", EMAIL, null, null).has("tenavu.business.key"));
+    assertFalse(everythingLogged().contains(EMAIL));
+  }
+
+  @Test
+  @DisplayName("Unusable key")
+  void unusableBusinessKey() {
+    for (Object key : new Object[] {Map.of("id", "secret-value"), "k".repeat(129), 1.5, "  "}) {
+      warnings.clear();
+      JsonNode event = trailed(new BusinessKeys(), "e", "server.start", key, null, null);
+      assertFalse(event.has("tenavu.business.key"), line);
+      assertFalse(event.has("tenavu.masked_fields"), line);
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(warnings.get(0).startsWith("businessKey|"), warnings.get(0));
+      assertFalse(warnings.get(0).contains("secret-value") || warnings.get(0).contains("kkk"), warnings.get(0));
+    }
+  }
+
+  @Test
+  @DisplayName("Given too late")
+  void businessKeyGivenTooLate() {
+    BusinessKeys keys = new BusinessKeys();
+    for (String point : new String[] {"internal", "server.end", "error", null}) {
+      warnings.clear();
+      assertFalse(trailed(keys, "e", point, "ORD-1", null, null).has("tenavu.business.key"), point);
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(warnings.get(0).contains("server.start and consumer.start"), warnings.get(0));
+      assertFalse(warnings.get(0).contains("ORD-1"));
+    }
+    assertFalse(trailed(keys, "e", "internal", null, null, null).has("tenavu.business.key"));
+    assertEquals("ORD-1",
+        trailed(keys, "e", "server.start", "ORD-1", null, null).get("tenavu.business.key").asText());
+    assertEquals("ORD-1", trailed(keys, "e", "internal", null, null, null).get("tenavu.business.key").asText());
+  }
 }

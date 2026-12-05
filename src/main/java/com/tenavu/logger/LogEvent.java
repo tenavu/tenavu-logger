@@ -44,6 +44,8 @@ final class LogEvent {
   private static final String TRACE_POINT = "tenavu.trace_point";
   private static final String PROCESS_STAGE = "tenavu.process.stage";
   private static final String OUTCOME = "tenavu.outcome";
+  private static final String OUTCOME_CATEGORY = "tenavu.outcome_category";
+  private static final String API_LAYER = "tenavu.api.layer";
   private static final String DURATION = "tenavu.duration_ms";
   private static final String ERROR_TYPE_KEY = "error.type";
   private static final String STACK_TRACE = "exception.stacktrace";
@@ -77,9 +79,23 @@ final class LogEvent {
       .recyclerPool(JsonRecyclerPools.nonRecyclingPool())
       .build();
 
-  /** What the application and the Mule event say, whatever the parameters are. */
+  /**
+   * What the application and the Mule event say, whatever the parameters are: {@code apiLayer}
+   * may be null, and {@code trail} holds the business key, already checked by the data policy.
+   */
   record Context(String serviceName, String serviceVersion, String environment,
-      String correlationId, String flowName, boolean payloadEnabled) {
+      String correlationId, String flowName, boolean payloadEnabled, String apiLayer,
+      TracePointFields.Trail trail) {
+
+    Context {
+      trail = trail == null ? TracePointFields.Trail.NONE : trail;
+    }
+
+    /** An application with no layer and an execution with no business key. */
+    Context(String serviceName, String serviceVersion, String environment,
+        String correlationId, String flowName, boolean payloadEnabled) {
+      this(serviceName, serviceVersion, environment, correlationId, flowName, payloadEnabled, null, null);
+    }
   }
 
   /**
@@ -162,6 +178,13 @@ final class LogEvent {
     event.put("tenavu.contract.version", CONTRACT_VERSION);
     // Not masked, as the contract says.
     event.put("tenavu.correlation_id", context.correlationId());
+    if (context.apiLayer() != null) {
+      event.put(API_LAYER, context.apiLayer());
+    }
+    // Not masked again: a key the data policy would change is never held.
+    if (context.trail().businessKey() != null) {
+      event.put(BusinessKey.FIELD, context.trail().businessKey());
+    }
     return event;
   }
 
@@ -220,8 +243,16 @@ final class LogEvent {
         paths.add(path);
       }
     }
+    if (context.trail().masked()) {
+      paths.add(BusinessKey.FIELD);
+    }
     if (!event.containsKey(OUTCOME) && derived.outcome() != null) {
       event.put(OUTCOME, derived.outcome());
+    }
+    // After the outcome: the category is the one of what the event really carries.
+    if (TracePoints.endsFlow(tracePoint) && event.get(OUTCOME) instanceof String written) {
+      Integer status = derived.fields().get("http.response.status_code") instanceof Integer code ? code : null;
+      putText(event, OUTCOME_CATEGORY, TracePointFields.category(tracePoint, written, status, derived.category()));
     }
     if (!paths.isEmpty()) {
       event.put("tenavu.masked_fields", paths.stream().limit(MAX_MASKED_FIELDS).toList());

@@ -77,7 +77,7 @@ final class FlowStarts {
   }
 
   /** The id without its last {@code _<digits>}; null when it has none. */
-  private static String parent(String eventId) {
+  static String parent(String eventId) {
     int underscore = eventId.lastIndexOf('_');
     if (underscore < 1 || underscore == eventId.length() - 1) {
       return null;
