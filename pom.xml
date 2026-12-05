@@ -334,6 +334,8 @@
             <tenavu.service.version>9.8.7</tenavu.service.version>
             <!-- Every suite is one application: its events carry the layer (business-trail-suite). -->
             <tenavu.api.layer>process</tenavu.api.layer>
+            <!-- A logger category given by a property (log-categories-suite). -->
+            <tenavu.test.category>orders.from-property</tenavu.test.category>
             <tenavu.payload.enabled>true</tenavu.payload.enabled>
             <tenavu.test.sftp.root>${project.build.directory}/sftp-root</tenavu.test.sftp.root>
           </systemPropertyVariables>

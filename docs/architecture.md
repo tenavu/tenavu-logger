@@ -13,7 +13,7 @@ flowchart LR
   connector["tenavu-logger<br/>operations, scope and data policy engine"]
   company["Company jar<br/>policies and packs"]
   contract["tenavu-contract<br/>schemas, vectors, uk pack"]
-  logs["Application's log4j2<br/>logger tenavu.logger"]
+  logs["Application's log4j2<br/>logger tenavu.logger and its children"]
   app -- "log, log-to-target, log-request" --> connector
   app -- "policy and properties" --> connector
   company -- "extends, packs" --> connector
@@ -51,13 +51,16 @@ sequenceDiagram
   participant E as LogEvent
   participant C as ContentReader
   participant D as DataPolicy
+  participant G as Categories
   participant W as EventWriter
-  participant L as logger tenavu.logger
+  participant L as logger of the category
   F->>O: log(tracePoint, message, ...) with messageAttributes, error, status, payload
   O->>S: start or end of the flow (before the level check)
   O->>T: trail(event id, trace point, businessKey, messageAttributes) (before the level check)
   T->>K: take, replace, find or end the business key
-  O->>O: level enabled? (log stops here if not)
+  O->>G: operation(trace point, loggerCategory)
+  G-->>O: the event's logger
+  O->>O: its level enabled? (log stops here if not)
   O->>T: derive(trace point, references, level)
   T-->>O: the fields of the trace point
   O->>E: build(context, level, fields)
@@ -93,9 +96,10 @@ sequenceDiagram
   participant O as LogOperations
   participant C as OutboundCall
   participant Ch as Chain (the call)
-  participant L as logger tenavu.logger
+  participant L as logger of the category
   F->>O: log-request(parameters, processors)
   O->>O: the wrapped operation and its declared attributes type (once per scope)
+  O->>O: the logger of both events, from the connector or loggerCategory
   O->>C: run(chain, callback)
   C->>L: client.start
   C->>Ch: process()
@@ -113,6 +117,13 @@ sequenceDiagram
 A connection failure is the one error the scope does not hand on as it is: Mule would type it as
 the scope's own `TENAVU-LOGGER:CONNECTIVITY`, so `OutboundCall.passedOn` raises one connection
 exception with the type the call raised (SW-336).
+
+The logger of an event is a child of `tenavu.logger` (contract section 1, "Categories"):
+`Categories` derives its name from the trace point and, for a call, the connector, or takes the
+application's `loggerCategory`, and keeps each logger it looked up in a concurrent map. The names
+come from the configuration only (the parameter takes no expression), so the map is bounded by it.
+Every level check, the gate for reading the payload's size in the scope included, is made on that
+logger, so a level set for one child is the level of those events.
 
 A scope that wraps a messaging `publish` writes one `producer.send` in place of the pair.
 
@@ -144,6 +155,7 @@ more than one operation of the contract's connectors writes only what is known b
 | `LogEvent` | builds the event: key checks, one masking pass, schema rules, size; its fields and JSON |
 | `ContentReader` | reads `content` and `payload` by media type; leaves streams as they were |
 | `Settings` | the properties `tenavu.log.headers`, `tenavu.api.layer` and `tenavu.business_key.adopt` |
+| `Categories` | the logger of an event, by trace point, connector or `loggerCategory`; each looked up once |
 | `EventWriter` | writes the event's JSON line; never touches the thread context |
 | `Policies` | one loaded policy per application; the names of the hash key |
 | `Severity`, `Warnings` | levels; where warnings go |
@@ -168,19 +180,20 @@ more than one operation of the contract's connectors writes only what is known b
 | Level | Where | Shows |
 |---|---|---|
 | unit (JUnit) | `src/test/java` | the engine, the contract's vectors (masking, packs, trace points), the event, the context reader, the start map, the writer |
-| MUnit | `src/test/munit` | the operations in a runtime: media types, streams, targets, the log, the trace points over a real HTTP listener, the scope with HTTP, File, VM, and the fields per connector with SOAP (a listener of the suite), DB on H2, JMS on ActiveMQ `vm://` and SFTP on Apache MINA SSHD; the business trail (the key across the flow's blocks, HTTP and JMS between two flows, the functions). MUnit deploys every suite as one application, whose layer is `process` (a system property in the pom) |
+| MUnit | `src/test/munit` | the operations in a runtime: media types, streams, targets, the log, the trace points over a real HTTP listener, the scope with HTTP, File, VM, and the fields per connector with SOAP (a listener of the suite), DB on H2, JMS on ActiveMQ `vm://` and SFTP on Apache MINA SSHD; the logger of each event and levels per child; the business trail (the key across the flow's blocks, HTTP and JMS between two flows, the functions). MUnit deploys every suite as one application, whose layer is `process` (a system property in the pom) |
 | integration (failsafe) | `*IT` | the names in the XML schema; every written line against the event schema |
-| applications (invoker) | `src/it` | a company jar, failed deployments (a wrong layer among them), a keyed hash, an own header list, the bodies at DEBUG |
+| applications (invoker) | `src/it` | a company jar, failed deployments (a wrong layer and an expression in `loggerCategory` among them), a keyed hash, an own header list, the bodies at DEBUG |
 | benchmark (profile `bench`) | `src/bench` | JMH per event and MUnit loops of 10,000 flows; not in the build or in CI ([performance](performance.md)) |
 
 ## Sources of truth and limits
 
-- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/48b8371/docs/contract.md)
+- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/729932e/docs/contract.md)
   sections 1 and 2 and `openspec/`. The `uk` pack, the schemas and the masking, pack, trace point
-  and call vectors are copied at a pinned commit (`48b8371`); the vectors run in the tests.
+  and call vectors are copied at a pinned commit (`729932e`); the vectors run in the tests.
 - One loaded policy is immutable and shared; per-call state lives in `Masking` and `LogEvent`. The
   start map of `FlowStarts` and the key maps of `BusinessKeys` are the shared mutable state: statics
   of the operations class, so one of each for each application (ADR 6), their methods synchronized.
+  The loggers of `Categories` are a third, in a concurrent map.
   The keys have a map of their own so that the end of a flow does not forget them, and a second one
   for ended executions so that those never push out one in progress
   ([limits](performance.md#business-keys-held)).

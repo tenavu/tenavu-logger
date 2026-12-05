@@ -36,8 +36,10 @@ import org.mule.runtime.api.component.location.Location;
 import org.mule.runtime.api.i18n.I18nMessageFactory;
 import org.mule.runtime.api.lifecycle.Initialisable;
 import org.mule.runtime.api.lifecycle.InitialisationException;
+import org.mule.runtime.api.meta.ExpressionSupport;
 import org.mule.runtime.api.metadata.TypedValue;
 import org.mule.runtime.core.api.MuleContext;
+import org.mule.runtime.extension.api.annotation.Expression;
 import org.mule.runtime.extension.api.annotation.dsl.xml.ParameterDsl;
 import org.mule.runtime.extension.api.annotation.param.MediaType;
 import org.mule.runtime.extension.api.annotation.param.Optional;
@@ -51,7 +53,12 @@ import org.slf4j.LoggerFactory;
 /** Operations and scope that write structured log events. */
 public class LogOperations implements Initialisable {
 
-  private static final Logger EVENTS = LoggerFactory.getLogger("tenavu.logger");
+  /**
+   * Static: one map of the loggers used, whatever the number of processors. A lambda, not a method
+   * reference: log4j picks the logging context from the class that calls getLogger, which must be
+   * one of this extension.
+   */
+  private static final Categories CATEGORIES = new Categories(name -> LoggerFactory.getLogger(name));
   private static final Logger LOG = LoggerFactory.getLogger("com.tenavu.logger");
 
   private static final String ENVIRONMENT = "tenavu.environment.name";
@@ -125,8 +132,9 @@ public class LogOperations implements Initialisable {
   }
 
   /**
-   * Writes one log event to the logger tenavu.logger. The Mule message is not changed. The
-   * trace point fills its own fields from the Mule event (contract section 1).
+   * Writes one log event to the logger of its category, a child of tenavu.logger. The Mule
+   * message is not changed. The trace point fills its own fields from the Mule event (contract
+   * section 1).
    *
    * @param level TRACE, DEBUG, INFO, WARN or ERROR
    * @param message the event's body
@@ -137,6 +145,8 @@ public class LogOperations implements Initialisable {
    * @param outcome the outcome, in lowercase snake_case; server.end and consumer.end compute it
    * @param outcomeCategory business or technical, for a server.end or consumer.end that did not
    *     succeed; without it the connector computes it
+   * @param loggerCategory the logger of the event, tenavu.logger.&lt;loggerCategory&gt;, in place
+   *     of the one of its trace point; a text or a property, never an expression
    * @param businessKey the record the execution is about, used on server.start and consumer.start
    * @param content what the application chooses to log, masked
    * @param payload the message payload: its size and media type, and at DEBUG on server.* and
@@ -154,6 +164,8 @@ public class LogOperations implements Initialisable {
       @Optional String processStage,
       @Optional String outcome,
       @Optional String outcomeCategory,
+      // No expression: log patterns write the logger name, which no masking reaches.
+      @Optional @Expression(ExpressionSupport.NOT_SUPPORTED) String loggerCategory,
       // No references: a literal (businessKey="ORD-1") is the key, not the name of an element.
       @Optional @ParameterDsl(allowReferences = false) TypedValue<Object> businessKey,
       @Optional TypedValue<Object> content,
@@ -171,8 +183,9 @@ public class LogOperations implements Initialisable {
     TracePointFields.Trail taken = boundary
         ? trail(tracePoint, businessKey, messageAttributes, correlation, warnings)
         : null;
+    Logger events = CATEGORIES.operation(tracePoint, loggerCategory, warnings);
     // Checked first: a disabled level costs no masking and reads nothing.
-    if (severity.isEnabled(EVENTS)) {
+    if (severity.isEnabled(events)) {
       // Any other point only looks the key up, and only for an event that is written.
       TracePointFields.Trail trail = boundary
           ? taken
@@ -180,7 +193,7 @@ public class LogOperations implements Initialisable {
       LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
           processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
           duration);
-      EventWriter.write(EVENTS, severity, build(correlation, location, severity, trail, fields, warnings), warnings);
+      EventWriter.write(events, severity, build(correlation, location, severity, trail, fields, warnings), warnings);
     }
   }
 
@@ -197,6 +210,7 @@ public class LogOperations implements Initialisable {
    * @param outcome the outcome, in lowercase snake_case; server.end and consumer.end compute it
    * @param outcomeCategory business or technical, for a server.end or consumer.end that did not
    *     succeed; without it the connector computes it
+   * @param loggerCategory the logger of the event, as in log
    * @param businessKey the record the execution is about, used on server.start and consumer.start
    * @param content what the application chooses to log, masked
    * @param payload the message payload, as in log
@@ -216,6 +230,8 @@ public class LogOperations implements Initialisable {
       @Optional String processStage,
       @Optional String outcome,
       @Optional String outcomeCategory,
+      // No expression: log patterns write the logger name, which no masking reaches.
+      @Optional @Expression(ExpressionSupport.NOT_SUPPORTED) String loggerCategory,
       // No references: a literal (businessKey="ORD-1") is the key, not the name of an element.
       @Optional @ParameterDsl(allowReferences = false) TypedValue<Object> businessKey,
       @Optional TypedValue<Object> content,
@@ -232,8 +248,9 @@ public class LogOperations implements Initialisable {
         processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
         duration);
     LogEvent.Built event = build(correlation, location, severity, trail, fields, warnings);
-    if (severity.isEnabled(EVENTS)) {
-      EventWriter.write(EVENTS, severity, event, warnings);
+    Logger events = CATEGORIES.operation(tracePoint, loggerCategory, warnings);
+    if (severity.isEnabled(events)) {
+      EventWriter.write(events, severity, event, warnings);
     }
     return event.json();
   }
@@ -244,6 +261,8 @@ public class LogOperations implements Initialisable {
    * the same error goes on to the flow.
    *
    * @param level the level of the events of a call that succeeds: TRACE, DEBUG, INFO, WARN or ERROR
+   * @param loggerCategory the logger of both events, tenavu.logger.&lt;loggerCategory&gt;, in place
+   *     of the one of the connector; a text or a property, never an expression
    * @param message the body of the events; without it they say how the call went
    * @param eventName a fixed, lowercase, dotted name of the events
    * @param processStage the business process stage, written in lowercase snake_case (contract §1
@@ -259,6 +278,7 @@ public class LogOperations implements Initialisable {
   @MediaType(value = "*/*", strict = true)
   public void logRequest(CorrelationInfo correlation, ComponentLocation location,
       @Optional(defaultValue = "INFO") String level,
+      @Optional @Expression(ExpressionSupport.NOT_SUPPORTED) String loggerCategory,
       @Optional String message,
       @Optional String eventName,
       @Optional String processStage,
@@ -273,25 +293,28 @@ public class LogOperations implements Initialisable {
       CompletionCallback<Object, Object> callback) {
     Warnings warnings = warnings(location);
     Severity severity = Severity.of(level, warnings);
+    CallFields.Target target = targets.of(location.getLocation(), warnings);
+    // One logger for both events of this execution, known once the wrapped connector is.
+    Logger events = CATEGORIES.call(target.publish(), target.connector(), loggerCategory, warnings);
     // The key the execution holds before the call, for both events.
     new OutboundCall(new LogEvent(policy, warnings),
         context(correlation, location, trail(null, null, null, correlation, warnings)), warnings,
         new OutboundCall.Sink() {
           @Override
           public boolean isEnabled(Severity severity) {
-            return severity.isEnabled(EVENTS);
+            return severity.isEnabled(events);
           }
 
           @Override
           public void write(Severity severity, LogEvent.Built event) {
-            EventWriter.write(EVENTS, severity, event, warnings);
+            EventWriter.write(events, severity, event, warnings);
           }
         },
         severity,
         // The payload's size is read only for a client.start that will be written.
         new OutboundCall.Parameters(message, eventName, processStage, attributes, peer, source(payload),
-            severity.isEnabled(EVENTS) ? held(payload) : TracePointFields.Held.NONE,
-            targets.of(location.getLocation(), warnings), settings.headers(), messageAttributes),
+            severity.isEnabled(events) ? held(payload) : TracePointFields.Held.NONE,
+            target, settings.headers(), messageAttributes),
         callFields)
         .run(operations, callback);
   }

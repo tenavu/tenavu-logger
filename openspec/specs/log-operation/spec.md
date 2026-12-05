@@ -6,18 +6,18 @@ The Mule operations of tenavu-logger: building the contract's log event from a f
 ## Requirements
 
 ### Requirement: Public names
-The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`, operations `log` and `log-to-target`, and scope `log-request`. The operations SHALL require `message`; optional strings `level`, `eventName`, `tracePoint`, `processStage`, `outcome`, `outcomeCategory`; optional, of any type, `businessKey`, `content`, `payload`, `messageAttributes`, `error`, `status`; the optional map `attributes`.
+The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`, operations `log` and `log-to-target`, and scope `log-request`. The operations SHALL require `message`; optional strings `level`, `eventName`, `tracePoint`, `processStage`, `outcome`, `outcomeCategory`, `loggerCategory`; optional, of any type, `businessKey`, `content`, `payload`, `messageAttributes`, `error`, `status`; the optional map `attributes`.
 
 #### Scenario: Names in the schema
 - **WHEN** the extension is built
-- **THEN** its XML schema has that namespace, the two operations and the scope; the operations have those parameters with `message` required; the scope `level`, `message`, `eventName`, `processStage`, `peer`, `payload`, `messageAttributes` and `attributes`, none required; none has another besides the `target` and `targetValue` Mule adds to `log-to-target` and the scope
+- **THEN** its XML schema has that namespace, the two operations and the scope; the operations have those parameters with `message` required; the scope `loggerCategory`, `level`, `message`, `eventName`, `processStage`, `peer`, `payload`, `messageAttributes` and `attributes`, none required; none has another besides the `target` and `targetValue` Mule adds to `log-to-target` and the scope
 
 #### Scenario: Visible parameters
 - **WHEN** a flow writes only `tracePoint` and `message`
 - **THEN** the XML is valid and `payload`, `messageAttributes`, `error` and `status` take their defaults
 
 ### Requirement: Expressions and public function names
-Every parameter SHALL accept an expression, and the scope's `attributes` only an expression. The extension SHALL give the DataWeave functions `TenavuLogger::businessHeaders` and `TenavuLogger::businessProperties`.
+Every parameter but `loggerCategory` SHALL accept an expression, and the scope's `attributes` only an expression. The extension SHALL give the DataWeave functions `TenavuLogger::businessHeaders` and `TenavuLogger::businessProperties`.
 
 #### Scenario: Called from a flow
 - **WHEN** an expression calls each function by that name
@@ -173,7 +173,7 @@ Every value a caller supplies or the flow name fills SHALL be masked once, as co
 - **THEN** the event has no stack trace
 
 ### Requirement: Writing the event
-Both operations SHALL write the event to the logger `tenavu.logger` at `level`, as the one JSON line `event-rendering` states, so the application's log configuration decides level and destination. When the level is not enabled, `log` SHALL do no masking work and write nothing; only the start map of `trace-point-context` is touched.
+Both operations SHALL write the event to the logger of its category (`log-categories`) at `level`, as the one JSON line `event-rendering` states, so the application's log configuration decides level and destination. When the level is not enabled, `log` SHALL do no masking work and write nothing; only the start map of `trace-point-context` is touched.
 
 #### Scenario: Application log configuration
 - **WHEN** the application routes `tenavu.logger` to a file at `INFO`

@@ -49,6 +49,8 @@ public class EventBenchmark {
   private final LogEvent events = new LogEvent(Trace.POLICY, WARNINGS);
   private final DiscardingLogger info = new DiscardingLogger(false);
   private final DiscardingLogger debug = new DiscardingLogger(true);
+  /** The factory answers the same dropping logger: what is measured is the connector's lookup. */
+  private final Categories categories = new Categories(name -> info);
   private Object attributes;
   private ContentReader.Source body;
 
@@ -80,6 +82,21 @@ public class EventBenchmark {
     LogEvent.Fields fields = new LogEvent.Fields("Order received", "orders.order_received", point, null, null,
         null, withBody ? body : null, null, null, derived);
     return events.build(CONTEXT, severity, fields, NOW);
+  }
+
+  /**
+   * What every call of an operation does before it knows whether to write: find the logger of the
+   * category and check its level, here for server.start.
+   */
+  @Benchmark
+  public boolean loggerOfTheCategory() {
+    return Severity.INFO.isEnabled(categories.operation("server.start", null, WARNINGS));
+  }
+
+  /** The same with the application's own category, which is checked against the rule. */
+  @Benchmark
+  public boolean loggerOfTheApplication() {
+    return Severity.INFO.isEnabled(categories.operation("internal", "orders.payment", WARNINGS));
   }
 
   /** The event only, at INFO with a trace point that fills nothing: the floor of the cost. */

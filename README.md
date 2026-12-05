@@ -5,8 +5,8 @@ one event per log record, masked before it is written, as one line of JSON or as
 Each trace point of a flow fills its own context from the Mule event, so you write the trace point
 and the message. A business key finds the events of one record across applications
 ([business trail](#the-business-trail)). It follows the
-[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/48b8371/docs/contract.md)
-(commit `48b8371`, the pin of the files copied here; see [Build](#build)).
+[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/729932e/docs/contract.md)
+(commit `729932e`, the pin of the files copied here; see [Build](#build)).
 
 **Status: nothing is published.** Build it from source.
 
@@ -81,6 +81,7 @@ A flow writes the trace point and the message; the rest comes from the Mule even
 | `tracePoint` | `tenavu.trace_point` | one of the nine [trace points](#trace-points). `log` leaves `client.start`, `client.end` and `producer.send` out, with a warning: the scope writes them. Any other value is left out, with a warning |
 | `processStage` | `tenavu.process.stage` | lowercase snake_case: `CARD_AUTHORISATION` and `Card Authorisation` become `card_authorisation` (contract section 1, "Process stage"); pass ASCII: any other letter becomes `_`, and a value with no ASCII letter or digit left is dropped, with a warning |
 | `outcome` | `tenavu.outcome` | lowercase snake_case. `server.end` and `consumer.end` compute it when you give none (contract section 1, "Outcome"); yours wins |
+| `loggerCategory` | no field | the logger of the event, `tenavu.logger.<loggerCategory>`, in place of the one of its trace point: see [categories](#categories). A text or a `${property}`, never an expression |
 | `outcomeCategory` | `tenavu.outcome_category` | `business` or `technical`, only on `server.end` and `consumer.end`; computed when you give none; see [outcome category](#outcome-category). Any other value or trace point is ignored, with a warning |
 | `businessKey` | `tenavu.business.key` | the record the execution is about, only on `server.start` and `consumer.start`; a literal or an expression; see [business key](#business-key) |
 | `content` | `tenavu.content` | read by its media type, see below. An expression |
@@ -95,8 +96,9 @@ The event also holds `timestamp`, `service.name` (the application name), `servic
 `deployment.environment.name`, `tenavu.contract.version`, `tenavu.correlation_id`,
 `tenavu.api.layer` and `tenavu.business.key` (see [business trail](#the-business-trail)),
 `tenavu.flow.name` (in a sub-flow, the sub-flow's name), `tenavu.masked_fields` and
-`tenavu.truncated`. It is written to the logger `tenavu.logger` at its level, as the whole log
-message, so the application's `log4j2.xml` decides level and destination. The operations' own
+`tenavu.truncated`. It is written to the logger of its [category](#categories), a child of
+`tenavu.logger`, at its level, as the whole log message, so the application's `log4j2.xml` decides
+level and destination. The operations' own
 warnings go to the logger `com.tenavu.logger`, once per operation element, field and rule.
 
 ### Trace points
@@ -157,11 +159,52 @@ independent.
 
 ### One line of JSON
 
-Every event goes to `tenavu.logger` as one line of JSON, after masking and the size limit (contract
-section 1, "One line of JSON"); there is no other rendering. To read a line, copy it and
+Every event goes to `tenavu.logger` or a child of it as one line of JSON, after masking and the
+size limit (contract section 1, "One line of JSON"); there is no other rendering. To read a line, copy it and
 pretty-print it (`jq .`). The connector never writes to the log4j2 thread context (MDC): CloudHub
 2.0 appends the thread context to every line, so fields there would repeat the whole event. Mule's
 own `correlationId` stays there, as the runtime puts it.
+
+### Categories
+
+Each event goes to a child of `tenavu.logger` (contract section 1, "Categories"), so a level can be
+set for one kind of event:
+
+| Trace point | Logger |
+|---|---|
+| `server.start`, `server.end` | `tenavu.logger.server` |
+| `consumer.start`, `consumer.end` | `tenavu.logger.consumer` |
+| `client.start`, `client.end` | `tenavu.logger.client.<connector>`, such as `tenavu.logger.client.http` |
+| `producer.send` | `tenavu.logger.producer.<connector>`, such as `tenavu.logger.producer.jms` |
+| `internal` | `tenavu.logger.internal` |
+| `error` | `tenavu.logger.error` |
+| none, or one the event does not keep | `tenavu.logger` |
+
+`<connector>` is the event's `tenavu.connector`; a scope that wraps no connector operation uses
+`tenavu.logger.client`. A level on `tenavu.logger` still sets them all, and a child's own level
+wins:
+
+```xml
+<Loggers>
+    <AsyncLogger name="tenavu.logger" level="INFO"/>
+    <!-- Headers and, where enabled, payloads of the HTTP calls only, masked. -->
+    <AsyncLogger name="tenavu.logger.client.http" level="DEBUG"/>
+</Loggers>
+```
+
+A level in the configuration only lets an event through: the event's own `level` still says how it
+is written, so `DEBUG` extras need a call or an operation written at `level="DEBUG"`. Whether an
+event is written, and what is read only for `DEBUG` and `TRACE`, follows the level of the event's
+own logger. `log-to-target` returns the event whatever that level is.
+
+**Your own category.** `loggerCategory="orders.payment"` on `log`, `log-to-target` or `log-request`
+replaces the whole suffix: `tenavu.logger.orders.payment`, for both events of the scope. It is words
+of `a-z`, `0-9`, `_` and `-` joined by `.`, at most 64 characters; another value is ignored, with a
+warning that does not repeat it, and the event goes to the logger of its trace point. It takes a
+text or a `${property}`: an expression stops the deployment, because a log pattern writes the logger
+name and no masking reaches it. A text that only holds `#[` further on (`orders.#[...]`) is not an
+expression to Mule: it deploys, is never evaluated and is ignored like any other invalid value. The event has no field for it, and it is not `outcomeCategory`. A
+pattern with `%c` shows the child's name.
 
 ### DEBUG headers
 
@@ -181,7 +224,7 @@ text around it:
 </AsyncLogger>
 ```
 
-In an application on CloudHub 2.0 (Mule 4.9.17 LTS, 2026-12-04) this configuration lost every
+In an application on CloudHub 2.0 (Mule 4.9.17 LTS, 2026-12-04, before the categories) this configuration lost every
 event: none reached the application's logs and nothing reported an error. Without the appender and
 without `additivity`, the events went to the root logger (there, a console appender on
 `SYSTEM_OUT`), all of them arrived, and the message of each log entry was the JSON alone. No other
@@ -190,6 +233,8 @@ appender type or combination was tried. Set only the level of `tenavu.logger`:
 ```xml
 <AsyncLogger name="tenavu.logger" level="INFO"/>
 ```
+
+The same goes for a child: give a category its level, with no appender and no `additivity="false"`.
 
 The [example application](https://github.com/tenavu/tenavu-examples) has a
 [`log4j2.xml`](https://github.com/tenavu/tenavu-examples/blob/main/payments-app/src/main/resources/log4j2.xml)
@@ -222,6 +267,7 @@ configuration the call's location. A scope that wraps only `set-payload` has nei
 | Parameter | Note |
 |---|---|
 | `level` | the level of a call that succeeds; `INFO` by default |
+| `loggerCategory` | the logger of both events, in place of the connector's: see [categories](#categories) |
 | `message` | the `body` of both events; absent or empty: `Request started`, then `Request finished` or `Request failed` (`Message sent` or `Message not sent` for a publish) |
 | `eventName`, `processStage` | as in the operations |
 | `peer` | `server.service.name`: the logical name of what is called, given by you |
@@ -433,13 +479,16 @@ was loaded, or that none was found.
 
 | Runtime | How |
 |---|---|
-| Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit and the applications of `src/it`; the fields per connector with HTTP 1.11.3, Web Service Consumer 2.1.4, DB 1.16.0 on H2 2.2, JMS 1.10.3 on ActiveMQ 5.19 (`vm://`), File 1.5.5 and SFTP 2.7.3 on Apache MINA SSHD; the business trail: the key across private flows, sub-flows, `scatter-gather`, `choice`, `try`, `foreach`, `parallel-foreach`, `until-successful`, `async`, error handlers and the scope, an HTTP and a JMS hop, no key over VM, and the two DataWeave functions |
+| Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit and the applications of `src/it`; the fields per connector with HTTP 1.11.3, Web Service Consumer 2.1.4, DB 1.16.0 on H2 2.2, JMS 1.10.3 on ActiveMQ 5.19 (`vm://`), File 1.5.5 and SFTP 2.7.3 on Apache MINA SSHD; the business trail: the key across private flows, sub-flows, `scatter-gather`, `choice`, `try`, `foreach`, `parallel-foreach`, `until-successful`, `async`, error handlers and the scope, an HTTP and a JMS hop, no key over VM, and the two DataWeave functions; the logger of each event and a level set for one [category](#categories) |
 | CloudHub 2.0, Mule 4.9.17 LTS, Java 17 | The two operations, with a throwaway application on 2026-12-03: the event as one line, a company policy from a jar, the hash key as a protected property, and a deployment stopped by an invalid policy. The scope on 2026-12-04, with the [payments example](https://github.com/tenavu/tenavu-examples) and the trace point names of that day (`BEFORE_REQUEST` and `AFTER_REQUEST` are today's `client.start` and `client.end`): 21 events of its requests, all valid against the contract's event schema |
 
 Not verified: the business trail on any runtime but Mule CE 4.9.0 in this build (on 4.11.0 only the
 function call form ran, in the SW-327 spike) and on CloudHub; the key through an APIkit router; the
 key over AMQP, Anypoint MQ, IBM MQ, Kafka and batch, whose connectors or modules cannot be run here
-without an enterprise licence or were not measured (SW-341). Also not verified: the trace points on CloudHub 2.0 (they run on Mule CE 4.9.0 only); the fields per
+without an enterprise licence or were not measured (SW-341). Not verified either: a level set for one
+[category](#categories) on CloudHub 2.0, whether in the `log4j2.xml` or in Runtime Manager (the tests
+set it on Mule CE 4.9.0 through log4j's Configurator, not in a configuration file). Also not verified:
+the trace points on CloudHub 2.0 (they run on Mule CE 4.9.0 only); the fields per
 connector on Mule 4.10 and 4.11, on CloudHub, on EE, with other databases, brokers or JMS 2.x, and
 with DB 1.16.3 or WSC 2.2.4 and later (they do not deploy on CE 4.9.0); the OpenTelemetry
 export of the JSON line (Mule 4.11 and later, which this build does not run; the contract records a
@@ -527,7 +576,8 @@ It runs, in order: the JUnit tests, the MUnit suites of `src/test/munit` on Mule
 the generated schema and of every line the suites wrote (`SchemaIT`, `EmittedLineIT`), and the
 applications of `src/it` against the installed connector (it installs the snapshot, and the
 applications of `src/it`, into the local repository). The ones that need a property of their own
-(an own header list, the logger at `DEBUG`, a wrong property that must fail the deployment) are
+(an own header list, the logger at `DEBUG`, a wrong property or an expression in `loggerCategory`
+that must fail the deployment) are
 applications there, because all the suites of the connector's own build are one application.
 
 The cost of an event is measured by `mvn -Pbench verify`, which is not part of the build or of CI:
@@ -544,8 +594,8 @@ CI runs `mvn clean verify`, the contract copies check below, `openspec validate`
 every pull request. CI accepts only a pinned commit that is on `tenavu-contract`'s `main`. It holds no credential.
 
 The files copied from `tenavu-contract` (the `uk` pack, the schemas, and the masking, pack, trace
-point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `48b8371`
-(the merge of [tenavu-contract#17](https://github.com/tenavu/tenavu-contract/pull/17)). To check the
+point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `729932e`
+(the merge of [tenavu-contract#18](https://github.com/tenavu/tenavu-contract/pull/18)). To check the
 copies, with a checkout of that repository:
 
 ```bash
