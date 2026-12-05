@@ -47,9 +47,10 @@ class BusinessKeysTest {
     assertEquals("ORD-1", keys.end("uuid_6869009"));
     assertEquals(1, keys.endedSize());
     // A new start of the same event takes it out of the ended ones.
-    keys.put("uuid_6869009", null, sink);
-    assertNull(keys.find("uuid_6869009"));
+    keys.put("uuid_6869009", "ORD-2", sink);
+    assertEquals("ORD-2", keys.find("uuid_6869009"));
     assertEquals(0, keys.endedSize());
+    assertEquals(1, keys.size());
   }
 
   @Test

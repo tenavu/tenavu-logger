@@ -79,10 +79,27 @@ class TracePointFieldsTest {
     // Its own key replaces only what is held under its own id.
     assertEquals("ORD-2", start("e_12", "ORD-2", request("X")));
     assertEquals("ORD-1", keys.find("e"));
-    // A second start of the same event replaces the key, or removes it when it has none.
+    // A second start of the same event with a usable key replaces it.
     assertEquals("ORD-3", start("e", "ORD-3", request()));
-    assertNull(start("e", null, request("X")));
-    assertNull(keys.find("e"));
+    assertEquals("ORD-3", keys.find("e"));
+  }
+
+  @Test
+  @DisplayName("Second start without a key")
+  void secondStartWithoutAKey() {
+    assertEquals("ORD-1", start("e", "ORD-1", request()));
+    // No key, one the value rule leaves out, one the data policy would change: none removes it.
+    for (Object unusable : new Object[] {null, Map.of("id", 1), "4111111111111111"}) {
+      TracePointFields.Trail second =
+          context.trail("e", "server.start", given(unusable), request("X"), true, keys, Trace.POLICY, sink);
+      assertEquals("ORD-1", second.businessKey(), String.valueOf(unusable));
+      assertFalse(second.masked());
+      assertEquals("ORD-1", keys.find("e"));
+    }
+    assertEquals("ORD-1", start("e", "consumer.start", null, message(Map.of()), true));
+    // An adopted key stays too.
+    assertEquals("A", start("f", null, request("A")));
+    assertEquals("A", start("f", null, request("B")));
   }
 
   @Test

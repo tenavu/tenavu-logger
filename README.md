@@ -312,7 +312,8 @@ and the scope. An execution is one Mule event received by one source, inside one
 **Log the start in the flow that owns the source, once.** A key taken in a flow reached by `flow-ref`
 (an APIkit implementation flow too, expected to behave the same; not verified) is not given to its
 caller. A second `server.start` or `consumer.start` of the same Mule event (in a sub-flow, a `try` or
-the same flow) replaces the key, or removes it when it has none.
+the same flow) replaces the key when it has a usable `businessKey`; without one, the key already held
+stays.
 
 - **Value:** a string, a boolean or a whole number (`1042.0` is `1042`), with spaces, tabs and line
   breaks removed from both ends, of 1 to 128 characters (code points). Anything else is left out,

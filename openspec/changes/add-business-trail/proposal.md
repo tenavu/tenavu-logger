@@ -41,7 +41,7 @@ Events of one record cannot be found across applications: nothing says which API
 
 - Errors and invalid input: a layer outside the three values fails the deployment; a key outside the value rule is left out with a warning that never holds it; an unknown `outcomeCategory` is ignored with a warning; a failure reading an inbound header or property follows "Context never fails the flow"; the two functions never raise an error and return an empty object.
 - Limits: a key is at most 128 code points; keys are held for at most 10,000 executions with no end and the last 1,000 ended ones.
-- Repetition and idempotency: a second `server.start` or `consumer.start` of the same Mule event replaces the key, or removes it when it has none.
+- Repetition and idempotency: a second `server.start` or `consumer.start` of the same Mule event replaces the key when it has a usable one, and keeps it when it has none.
 - Concurrency: the map of keys is synchronized, as the map of flow starts is.
 - Security: a key the floor or a detector would change is left out; adoption is off by default on the `experience` layer; the functions send only printable ASCII that no floor or neutral detector matches; a received key is untrusted and follows the same rules.
 - Logs and observability: this is the product.

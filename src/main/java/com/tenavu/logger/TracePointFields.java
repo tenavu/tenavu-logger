@@ -157,8 +157,9 @@ final class TracePointFields {
 
   /**
    * The key of the execution at this event. A start takes the application's key, or else adopts
-   * the one received when {@code adopt} is on and the execution holds none, and replaces or
-   * removes what is held under its own event id; an end counts the key as ended. Run also for a
+   * the one received when {@code adopt} is on and the execution holds none; a usable key replaces
+   * what is held under its own event id, and a start without one removes nothing. An end counts
+   * the key as ended. Run also for a
    * level that is not enabled: later events need the key.
    */
   Trail trail(String eventId, String tracePoint, ContentReader.Source given, Object messageAttributes,
@@ -185,8 +186,11 @@ final class TracePointFields {
       key = received(tracePoint, messageAttributes, warnings);
     }
     boolean masked = key != null && !BusinessKey.passes(policy, key);
-    keys.put(eventId, masked ? null : key, warnings);
-    // The event's own, or, in a referenced flow that took none, its caller's.
+    // Without a usable key what is held stays: every later event of the execution carries it.
+    if (key != null && !masked) {
+      keys.put(eventId, key, warnings);
+    }
+    // The one just taken, or the one the execution already held.
     String held = keys.find(eventId);
     return new Trail(held, masked && held == null);
   }

@@ -36,7 +36,7 @@ final class BusinessKeys {
     };
   }
 
-  /** Holds the key under this event id, replacing what it held; null removes it. */
+  /** Holds the key under this event id, as an execution in progress, replacing what it held. */
   void put(String eventId, String key, Warnings warnings) {
     if (eventId == null) {
       return;
@@ -44,14 +44,10 @@ final class BusinessKeys {
     boolean first = false;
     synchronized (this) {
       ended.remove(eventId);
-      if (key == null) {
-        live.remove(eventId);
-      } else {
-        live.put(eventId, key);
-        if (dropped && !warned) {
-          warned = true;
-          first = true;
-        }
+      live.put(eventId, key);
+      if (dropped && !warned) {
+        warned = true;
+        first = true;
       }
     }
     if (first) {

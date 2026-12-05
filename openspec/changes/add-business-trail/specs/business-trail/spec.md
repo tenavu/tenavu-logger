@@ -42,11 +42,15 @@ The floor and detectors in effect SHALL run on the key as on a top-level value. 
 - **THEN** no event holds it, in clear or masked, and `server.start` names `tenavu.business.key` in `tenavu.masked_fields`
 
 ### Requirement: Where a key is given
-`businessKey` on any other trace point, or without one, SHALL be ignored with a warning. An entry of `attributes` named `tenavu.business.key` SHALL be left out on every point. A start SHALL replace or remove only what is held under its own Mule event id.
+`businessKey` on any other trace point, or without one, SHALL be ignored with a warning. An entry of `attributes` named `tenavu.business.key` SHALL be left out on every point. A start with a usable key SHALL replace only what is held under its own Mule event id; a start without one SHALL keep what is held and SHALL NOT remove it.
 
 #### Scenario: Given too late
 - **WHEN** an `internal` event passes `businessKey`
 - **THEN** that event and the later ones have no key from it, and a warning names `server.start` and `consumer.start`
+
+#### Scenario: Second start without a key
+- **WHEN** `server.start` has `businessKey` `ORD-1` and a second start of the same Mule event has none
+- **THEN** the second start and the later events still hold `ORD-1`
 
 #### Scenario: Start without a key in a referenced flow
 - **WHEN** the source flow holds `ORD-1` and a private flow logs `consumer.start` without a key
