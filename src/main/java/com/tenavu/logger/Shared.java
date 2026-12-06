@@ -8,8 +8,8 @@
  */
 package com.tenavu.logger;
 
-import com.tenavu.logger.policy.DataPolicy;
-import com.tenavu.logger.policy.PolicyException;
+import com.tenavu.logger.internal.policy.DataPolicy;
+import com.tenavu.logger.internal.policy.PolicyException;
 
 import java.time.Instant;
 import java.util.Optional;

@@ -18,8 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import com.tenavu.logger.policy.CapturingLogs;
-import com.tenavu.logger.policy.DataPolicy;
+import com.tenavu.logger.internal.policy.CapturingLogs;
+import com.tenavu.logger.internal.policy.DataPolicy;
 
 import java.net.URL;
 import java.net.URLClassLoader;
