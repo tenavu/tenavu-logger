@@ -15,8 +15,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The JUnit tests alone, about a minute: the quick answer to a change, while the build below runs
+  # the rest (MUnit, the checks of the lines).
+  unit:
+    uses: tenavu/.github/.github/workflows/mule-extension.yml@ae0ab77252671d9527f2c96f3fea00d9927b787e # v0.2.0
+    permissions:
+      contents: read
+    with:
+      maven-profiles: unit
+
   build:
-    uses: tenavu/.github/.github/workflows/mule-extension.yml@e41887efdcc4dc48f763a4919c5315d23f42f56e # v0.2.0
+    uses: tenavu/.github/.github/workflows/mule-extension.yml@ae0ab77252671d9527f2c96f3fea00d9927b787e # v0.2.0
     permissions:
       contents: read
     with:
@@ -27,7 +36,7 @@ jobs:
   # release workflow runs them again before it publishes. Locally: mvn clean verify -Pintegration.
   integration:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-please--')
-    uses: tenavu/.github/.github/workflows/mule-extension.yml@e41887efdcc4dc48f763a4919c5315d23f42f56e # v0.2.0
+    uses: tenavu/.github/.github/workflows/mule-extension.yml@ae0ab77252671d9527f2c96f3fea00d9927b787e # v0.2.0
     permissions:
       contents: read
     with:

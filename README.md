@@ -826,14 +826,16 @@ Java 17 and Maven 3.9. Public repositories only (Maven Central and MuleSoft's re
 
 ```bash
 mvn clean verify
+mvn clean verify -Punit
 mvn clean verify -Pintegration
 ```
 
 The first runs, in order, the JUnit tests, the MUnit suites of `src/test/munit` on Mule CE, and the
 checks of the generated schema and of every line the suites wrote (`SchemaIT`, `EmittedLineIT`). The
 second runs only the applications of `src/it` against the installed connector (it installs the
-snapshot, and the applications, into the local repository); it takes about three minutes. CI runs
-the first on every pull request (`build / verify`) and the second (`integration / verify`) on the
+snapshot, and the applications, into the local repository); it takes about three minutes. `-Punit` runs
+only the JUnit tests (about ten seconds). CI runs `unit / verify` and the first on every pull
+request (`build / verify`) and the second (`integration / verify`) on the
 release pull request and on a manual run, since a version is decided there. The ones that need a
 property of their own are applications there, because all the suites of the connector's own build
 are one application. Each runs once for each set of properties (an invocation), since MUnit runs
