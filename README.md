@@ -478,6 +478,78 @@ What it does not say:
 - **Only the calls the connector sees.** A call outside `log-request`, with automatic calls off or
   its connector not traced, is not listed.
 
+## Debug one request
+
+The detail of `DEBUG` for one request, for a limited time, without lowering the level of the whole
+application (contract section 1, "Debug session", which owns the behaviour). For each event of a
+request that matches, the connector writes one more event: the same trace point and fields, severity
+`DEBUG`, `tenavu.debug_session` `true`, and what `DEBUG` adds at that trace point (the headers of
+[`tenavu.log.headers`](#debug-headers), `url.query`, the stack trace of an error and, with
+`tenavu.payload.enabled=true`, the payload). The original event is the one it was: same level, same
+logger, same duration and same [summary](#execution-summary); the extra line has none of them.
+
+```properties
+tenavu.debug.correlation_ids=3f6c1c7a-0b1a-4d52-9d4d-1f0e5e6a7b21
+tenavu.debug.until=2026-12-06T18:30:00Z
+```
+
+| Property | What |
+|---|---|
+| `tenavu.debug.client_ids` | the `client_id` header of the request, read at its `server.start` |
+| `tenavu.debug.business_keys` | the [business key](#business-key) the event carries |
+| `tenavu.debug.correlation_ids` | the `tenavu.correlation_id` |
+| `tenavu.debug.until` | when the session ends: `YYYY-MM-DDThh:mm:ss`, an optional fraction, `Z` or `+hh:mm` up to 18:00; at most 24 hours ahead |
+
+The first three are comma-separated lists (at most 10 values together; trimmed, empty entries
+ignored, a repeat counted once). A session is on when one of them has a value and `until` is a later
+instant. With no value nothing changes, and `until` alone is off. A value without `until`, an `until`
+that is malformed or more than 24 hours ahead, or more than 10 values fails the deployment (the
+message names the property, never a value); an `until` in the past leaves the session off with one
+warning, so an application that restarts after the end of its session starts as it was.
+
+- **The logger.** The extra lines go to `tenavu.logger.debug` and are written only when that logger
+  has `DEBUG` enabled. Raise it at the same time as the properties, in the `log4j2.xml` (or, where the
+  platform allows, in Runtime Manager): `<Logger name="tenavu.logger.debug" level="DEBUG"/>`. With a
+  session on and the logger below `DEBUG` the deployment warns once and nothing is read or counted.
+  The word `debug` (and `debug.*`) is reserved: as `loggerCategory` it is ignored, with a warning.
+  With no session this is one check of a flag.
+- **What matches.** The correlation id; the business key the event carries (from the event that
+  takes it on, as in the [business trail](#the-business-trail): the events before it do not match);
+  or the `client_id` read at the `server.start`, written by hand or automatic, also when that start is
+  not written because its category is below `INFO`, or is held. The client is compared as the
+  header holds it, before the data policy; a header sent twice gives no match. A request to a flow
+  with no `server.start` does not match by client. A matched execution keeps its match across
+  `flow-ref` and `async`; the mark is held in the memory of the business keys and goes with its
+  [limits](#limits).
+- **No empty line.** None for an original written at `DEBUG` or `TRACE`, and none when `DEBUG` adds
+  no field (an `internal` event with no headers and no payload).
+- **It takes nothing.** It starts, records and releases nothing: not the duration, not the summary
+  and not the business key. `log-to-target` never returns it.
+- **Automatic events.** The extra line of an automatic `client.start` has the payload only when the
+  sending parameter in the XML is written as the literal `#[payload]` (`<http:body>#[payload]</http:body>`:
+  `#[ payload ]`, an expression, or a body left out has none, whatever the default); the payload of
+  a call is read only for a connector that is not `db` and that the connector knows (`tenavu.connector`
+  present); a failed `client.end` has its response headers and no payload; no automatic event has a
+  stack trace.
+- **Data.** Masked and sized as any `DEBUG` event; the payload is the first field dropped for size.
+  A stream that is not repeatable is not read. A failure while matching or writing leaves the extra
+  line out, with a warning that names only the class; the flow and the original are unchanged.
+- **Cap.** At most 1,000 extra lines for each value in a running instance (a line counts for each
+  matched value below its cap, and is refused only when all of them are stopped). A value that
+  reaches it warns once, and the others go on. A line a filter drops afterwards still counts. A held
+  start asks for the gate and the cap again when it is written.
+
+### What is not verified
+
+- A level set for `tenavu.logger.debug` in Runtime Manager on CloudHub 2.0 (the build changes the
+  category at run time on Mule CE 4.9.0 only).
+- A caller that chooses the correlation id, the `client_id` header or the business key turns the
+  session on for its own requests, within the cap of 1,000 lines for each value: the value comes in
+  the request and no authentication is added here. Keep `until` short and the list of values short.
+- The behaviour on a runtime other than Mule CE 4.9.0, across replicas (each instance counts its
+  own lines) and with the start an APIkit router holds (the start held for a flow that writes its own
+  was run in an application; no application ran a router with a session).
+
 ## Automatic events
 
 The dependency and one property give the start and end of flows, and the events of outbound calls,
@@ -577,6 +649,7 @@ What is written:
 | `tenavu.api.layer` | no | `experience`, `process` or `system`; any other value fails the deployment; see [API layer](#api-layer) |
 | `tenavu.summary.enabled` | no | `true` (default, also when empty) or `false`: whether ends carry the [execution summary](#execution-summary); any other value fails the deployment |
 | `tenavu.business_key.adopt` | no | `true` or `false`: whether a received [business key](#business-key) is adopted; default `true`, `false` on the `experience` layer; any other value fails the deployment |
+| `tenavu.debug.client_ids`, `tenavu.debug.business_keys`, `tenavu.debug.correlation_ids`, `tenavu.debug.until` | no | a [debug session](#debug-one-request): the values and its end, 24 hours ahead at most; a value with no `until`, or an invalid one, fails the deployment |
 | `tenavu.log.headers` | no | the headers `DEBUG` adds; default `content-type,accept,user-agent,x-correlation-id`; see [DEBUG headers](#debug-headers) |
 | `tenavu.policy.mode` | no | `default` or `strict`; anything else fails the deployment |
 | `tenavu.policy.hash_key` | no | the key of `hash`, read as `secure::tenavu.policy.hash_key` and, when that is absent, as the plain property (a platform's protected property); without it, values are redacted |
@@ -646,6 +719,10 @@ JMS 1.10.3, File 1.5.5 and APIkit 1.13.7). Not verified: their registration and 
 the registration there, not this code); the calls of WSC, SFTP and Anypoint MQ (their operations are
 in the table and its vectors, but no application ran them traced); the status of a targeted request
 with another HTTP connector version; API Manager autodiscovery.
+
+Not verified: the [debug session](#debug-one-request) on any runtime but Mule CE 4.9.0 in this build,
+a level set for `tenavu.logger.debug` in Runtime Manager on CloudHub 2.0, and what a caller can turn on
+with its own correlation id, client id or key (capped at 1,000 lines for each value).
 
 Not verified: the execution summary on any other runtime (a spike read the error of a failed flow's
 notification on 4.11.0 too, not this code) or CloudHub, from sources other than HTTP, and around
