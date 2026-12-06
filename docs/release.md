@@ -32,38 +32,43 @@ Locally, nothing needs a credential: `mvn clean verify`, `-Punit` and `-Pintegra
 
 ## One-time setup (owner)
 
-None of this is done by the pull request that adds the workflows.
+None of this is done by a pull request. State today (2026-12-06) is in the last column.
 
-1. **Namespace.** In the [Central Portal](https://central.sonatype.com), verify the namespace
-   `com.tenavu` (a DNS TXT record on `tenavu.com`) and generate a user token.
-2. **Signing key.** A key made for this project, its public part on `keys.openpgp.org`:
-   ```bash
-   gpg --full-generate-key
-   gpg --armor --export-secret-keys <KEY ID>   # the value of GPG_PRIVATE_KEY
-   gpg --keyserver keys.openpgp.org --send-keys <KEY ID>
-   ```
-3. **Release App.** A GitHub App installed on this repository alone, with Contents, Pull requests and
-   Issues read and write and no webhook (its key goes to the password manager). A pull request or a tag
-   made with `GITHUB_TOKEN` starts no workflow, so release-please needs it.
-4. **Environments, secrets and variables.**
-   ```bash
-   gh api -X PUT repos/tenavu/tenavu-logger/environments/release-please
-   gh variable set RELEASE_APP_CLIENT_ID --env release-please -R tenavu/tenavu-logger
-   gh secret set RELEASE_APP_PRIVATE_KEY --env release-please -R tenavu/tenavu-logger < app-key.pem
-   gh api -X PUT repos/tenavu/tenavu-logger/environments/maven-central \
-     -F 'reviewers[][type]=User' -F 'reviewers[][id]=<owner user id>' \
-     -f 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
-   gh api -X POST repos/tenavu/tenavu-logger/environments/maven-central/deployment-branch-policies -f name='v*' -f type=tag
-   gh secret set CENTRAL_USERNAME --env maven-central -R tenavu/tenavu-logger
-   gh secret set CENTRAL_PASSWORD --env maven-central -R tenavu/tenavu-logger
-   gh secret set GPG_PRIVATE_KEY --env maven-central -R tenavu/tenavu-logger
-   gh secret set GPG_PASSPHRASE --env maven-central -R tenavu/tenavu-logger
-   ```
-5. **Tag ruleset.** `v*` tags are created only by the release App (bypass) and cannot be deleted or
-   moved.
-6. **Switches**, only when everything above is done and the version is final:
-   ```bash
-   gh variable set RELEASE_PLEASE_ENABLED --body true -R tenavu/tenavu-logger
-   gh variable set MAVEN_CENTRAL_PUBLISH --body true -R tenavu/tenavu-logger
-   ```
-   Without `MAVEN_CENTRAL_PUBLISH`, a tag runs the gate and the integration job and publishes nothing.
+| # | Step | State |
+|---|---|---|
+| 1 | Namespace `com.tenavu` verified in the [Central Portal](https://central.sonatype.com) (a DNS TXT record on `tenavu.com`), and a user token | token in the vault `tenavu` (expires 2027-12-02); verification is shown only by the Portal |
+| 2 | Signing key, its public part on a keyserver Central reads (`keyserver.ubuntu.com`, `keys.openpgp.org` or `pgp.mit.edu`) | done: RSA 4096, no expiry, on `keyserver.ubuntu.com`; private key, passphrase and revocation certificate in the vault |
+| 3 | Release App `tenavu-logger-release`, owned by the organization `tenavu`, installed on this repository alone: Contents, Pull requests and Issues read and write, no webhook | done (App ID 6089991) |
+| 4 | Environment `release-please`: variable `RELEASE_APP_CLIENT_ID`, secret `RELEASE_APP_PRIVATE_KEY` | done |
+| 5 | Ruleset `tags: v*`: only the App creates the tags, nobody moves or deletes one | done |
+| 6 | Environment `maven-central` with a reviewer, and its four secrets | open |
+| 7 | The two switches | open, last |
+
+A pull request or a tag made with `GITHUB_TOKEN` starts no workflow, which is why release-please needs the App.
+
+Steps 4 and 6, with the values read from the vault so that none is typed or printed (the `set -o pipefail` stops the secret from being set empty when `op read` fails):
+
+```bash
+gh api -X PUT repos/tenavu/tenavu-logger/environments/release-please
+gh variable set RELEASE_APP_CLIENT_ID --env release-please -R tenavu/tenavu-logger   # the Client ID, from the App's page
+set -o pipefail; op read 'op://tenavu/GitHub App - tenavu-logger-release/<the .pem file of the item>' | gh secret set RELEASE_APP_PRIVATE_KEY --env release-please -R tenavu/tenavu-logger
+```
+
+```bash
+gh api -X PUT repos/tenavu/tenavu-logger/environments/maven-central \
+  -F 'reviewers[][type]=User' -F 'reviewers[][id]=<owner user id>' \
+  -f 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST repos/tenavu/tenavu-logger/environments/maven-central/deployment-branch-policies -f name='v*' -f type=tag
+# CENTRAL_USERNAME, CENTRAL_PASSWORD, GPG_PRIVATE_KEY and GPG_PASSPHRASE: `op read ... | gh secret set <NAME> --env maven-central -R tenavu/tenavu-logger`, one for each, from the items of the vault
+```
+
+Step 7, only when everything above is done and the version is final:
+
+```bash
+gh variable set RELEASE_PLEASE_ENABLED --body true -R tenavu/tenavu-logger
+gh variable set MAVEN_CENTRAL_PUBLISH --body true -R tenavu/tenavu-logger
+```
+
+`RELEASE_PLEASE_ENABLED` alone is safe to turn on first: it opens the release pull request to read and
+publishes nothing. Without `MAVEN_CENTRAL_PUBLISH`, a tag runs the gate and the integration job and
+publishes nothing.
