@@ -827,8 +827,7 @@ It runs, in order: the JUnit tests, the MUnit suites of `src/test/munit` on Mule
 the generated schema and of every line the suites wrote (`SchemaIT`, `EmittedLineIT`), and the
 applications of `src/it` against the installed connector (it installs the snapshot, and the
 applications of `src/it`, into the local repository). The ones that need a property of their own
-(an own header list, the logger at `DEBUG`, a wrong property or an expression in `loggerCategory`
-that must fail the deployment, and the automatic events, whose properties are read at deployment) are
+(an own header list, the logger at `DEBUG`, a deployment that must fail, and the automatic events, whose properties are read at deployment) are
 applications there, because all the suites of the connector's own build are one application.
 
 The cost of an event is measured by `mvn -Pbench verify`, which is not part of the build or of CI:
