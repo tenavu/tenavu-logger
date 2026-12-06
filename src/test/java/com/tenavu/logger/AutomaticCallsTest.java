@@ -124,6 +124,82 @@ class AutomaticCallsTest {
     assertEquals(0, calls.waiting());
   }
 
+  /** The fallback timers the calls under test scheduled, to run by hand. */
+  private final List<Runnable> timers = new java.util.ArrayList<>();
+  private final AutomaticCalls timed = new AutomaticCalls(
+      new Shared.Loaded(POLICY, Settings.of(name -> Optional.empty()), "orders", null, "test", false),
+      Set.of("http", "vm"), name -> Optional.empty(), List::of, location -> sent, location -> sent,
+      new BusinessKeys(), new Categories(name -> logger), new FlowStarts(System::nanoTime), DebugSession.NONE,
+      timers::add);
+
+  @Test
+  @DisplayName("Target (automatic-events): completion before the notification, the end carries the status")
+  void targetCompletesFirst() {
+    InterceptionEvent before = event("a", Fakes.message("p", new Attributes.Response(999)));
+    CompletableFuture<InterceptionEvent> pending = new CompletableFuture<>();
+    timed.around(request, parameters("target", "answer"), before, action(pending));
+    pending.complete(before);
+    // Nothing is written until the status comes, and the call is still waited for.
+    assertEquals(1, logger.messages.size(), "only client.start");
+    assertEquals(1, timed.waiting());
+    timed.response("a", "f/processors/0", new Attributes.Response(201));
+    assertEquals(2, logger.messages.size());
+    assertEquals("client.end", line(1).get("tenavu.trace_point").asText());
+    assertEquals(201, line(1).get("http.response.status_code").asInt());
+    assertEquals(0, timed.waiting());
+    // A second notification and the fallback write nothing more.
+    timed.response("a", "f/processors/0", new Attributes.Response(500));
+    timers.forEach(Runnable::run);
+    assertEquals(2, logger.messages.size());
+  }
+
+  @Test
+  @DisplayName("Target (automatic-events): notification before completion, nothing waits")
+  void targetNotifiedFirst() {
+    InterceptionEvent before = event("a", Fakes.message("p", new Attributes.Response(999)));
+    CompletableFuture<InterceptionEvent> pending = new CompletableFuture<>();
+    timed.around(request, parameters("target", "answer"), before, action(pending));
+    timed.response("a", "f/processors/0", new Attributes.Response(201));
+    assertEquals(1, logger.messages.size());
+    pending.complete(before);
+    assertEquals(2, logger.messages.size());
+    assertEquals(201, line(1).get("http.response.status_code").asInt());
+    assertEquals(0, timed.waiting());
+    assertEquals(List.of(), timers, "no fallback needed");
+  }
+
+  @Test
+  @DisplayName("Target (automatic-events): no notification, the end is written after the fallback without status")
+  void targetNeverNotified() {
+    InterceptionEvent before = event("a", Fakes.message("p", new Attributes.Response(999)));
+    CompletableFuture<InterceptionEvent> pending = new CompletableFuture<>();
+    timed.around(request, parameters("target", "answer"), before, action(pending));
+    pending.complete(before);
+    assertEquals(1, logger.messages.size());
+    assertEquals(1, timers.size());
+    timers.get(0).run();
+    assertEquals(2, logger.messages.size());
+    assertEquals("client.end", line(1).get("tenavu.trace_point").asText());
+    assertFalse(line(1).has("http.response.status_code"));
+    assertEquals(0, timed.waiting());
+    // A notification that comes too late writes nothing.
+    timed.response("a", "f/processors/0", new Attributes.Response(201));
+    assertEquals(2, logger.messages.size());
+  }
+
+  @Test
+  @DisplayName("Target (automatic-events): a failed targeted call writes at once and waits for nothing")
+  void targetFailed() {
+    InterceptionEvent before = event("a", Fakes.message("p", new Attributes.Response(999)));
+    CompletableFuture<InterceptionEvent> failing = new CompletableFuture<>();
+    timed.around(request, parameters("target", "answer"), before, action(failing));
+    failing.completeExceptionally(new IllegalStateException("synthetic"));
+    assertEquals(2, logger.messages.size());
+    assertEquals("ERROR", line(1).get("severity_text").asText());
+    assertEquals(0, timed.waiting());
+    assertEquals(List.of(), timers);
+  }
+
   @Test
   @DisplayName("Inside the scope: the ids a log-request's processors run under, and their children")
   void insideTheScope() {

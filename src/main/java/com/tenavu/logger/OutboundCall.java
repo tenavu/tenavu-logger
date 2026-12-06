@@ -208,18 +208,50 @@ final class OutboundCall {
    * the call's own, and {@code status} the HTTP status the connector notified, or null.
    */
   void succeeded(Result<?, ?> result, Object payloadBefore, Integer status, long start) {
-    CallFields.Target target = parameters.target();
+    succeeded(result, payloadBefore, status, since(start), true);
+  }
+
+  /**
+   * For an HTTP call whose status the connector has not notified yet: records it in the summary now,
+   * as the call ended and without a status, so that the end of the execution finds it whatever
+   * happens to the event; returns the duration to give {@link #succeededLater}.
+   */
+  Long recorded(Result<?, ?> result, Object payloadBefore, long start) {
     Long duration = since(start);
+    try {
+      if (calls.recording()) {
+        calls.record(Summary.entry(end(result, payloadBefore, null).apply(Severity.INFO).fields(), duration, null));
+      }
+    } catch (RuntimeException | StackOverflowError | LinkageError e) {
+      calls.failed(e);
+    }
+    return duration;
+  }
+
+  /** The event of a call {@link #recorded} already put in the summary, with the status that arrived (or null). */
+  void succeededLater(Result<?, ?> result, Object payloadBefore, Integer status, Long duration) {
+    succeeded(result, payloadBefore, status, duration, false);
+  }
+
+  private Function<Severity, TracePointFields.Derived> end(Result<?, ?> result, Object payloadBefore,
+      Integer status) {
+    return read -> CallFields.notified(callFields.end(parameters.target(), parameters.peer(), result, read,
+        parameters.headers(), warnings, parameters.messageAttributes(), payloadBefore), status);
+  }
+
+  private void succeeded(Result<?, ?> result, Object payloadBefore, Integer status, Long duration,
+      boolean record) {
+    CallFields.Target target = parameters.target();
     if (target.publish()) {
       finished(level, TracePoints.PRODUCER_SEND, "Message sent", duration, null,
-          read -> callFields.end(target, parameters.peer(), null, read, parameters.headers(), warnings, null), null);
+          read -> callFields.end(target, parameters.peer(), null, read, parameters.headers(), warnings, null), null,
+          null, record);
     } else {
       finished(level, TracePoints.CLIENT_END, "Request finished", duration, null,
-          read -> CallFields.notified(callFields.end(target, parameters.peer(), result, read, parameters.headers(),
-              warnings, parameters.messageAttributes(), payloadBefore), status),
+          end(result, payloadBefore, status),
           () -> body(result),
           // The payload the call left as it was (a target) is not the response: the extra line has none.
-          () -> payloadBefore != null && result.getOutput() == payloadBefore ? null : body(result));
+          () -> payloadBefore != null && result.getOutput() == payloadBefore ? null : body(result), record);
     }
   }
 
@@ -249,6 +281,13 @@ final class OutboundCall {
   private void finished(Severity severity, String tracePoint, String defaultMessage, Long durationMs,
       String errorType, Function<Severity, TracePointFields.Derived> derived,
       Supplier<ContentReader.Source> payload, Supplier<ContentReader.Source> debugPayload) {
+    finished(severity, tracePoint, defaultMessage, durationMs, errorType, derived, payload, debugPayload, true);
+  }
+
+  /** As above; {@code record} false when the summary already has the call. */
+  private void finished(Severity severity, String tracePoint, String defaultMessage, Long durationMs,
+      String errorType, Function<Severity, TracePointFields.Derived> derived,
+      Supplier<ContentReader.Source> payload, Supplier<ContentReader.Source> debugPayload, boolean record) {
     TracePointFields.Derived[] once = new TracePointFields.Derived[1];
     Supplier<TracePointFields.Derived> fields = () -> {
       if (once[0] == null) {
@@ -257,7 +296,7 @@ final class OutboundCall {
       return once[0];
     };
     try {
-      if (calls.recording()) {
+      if (record && calls.recording()) {
         calls.record(Summary.entry(fields.get().fields(), durationMs, errorType));
       }
     } catch (RuntimeException | StackOverflowError | LinkageError e) {
