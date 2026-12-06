@@ -181,6 +181,10 @@ A traced call SHALL leave out a field it does not hold, SHALL keep the contract'
 - **WHEN** a traced `http:request` has a `target`
 - **THEN** `client.end` has the status of that call and the payload is unchanged
 
+#### Scenario: Target, status late
+- **WHEN** a traced `http:request` with a `target` completes before the HTTP connector notifies its status
+- **THEN** `client.end` is written once when the status arrives, with the time of that moment (possibly after later events of the flow), and `tenavu.duration_ms` is that of the call; after one second without a notification it is written without the status; the call's `tenavu.summary` entry is recorded at completion and has no status (SW-362)
+
 ### Requirement: Name of what is called
 `tenavu.trace.peers.<config-ref>` SHALL give `server.service.name` of the calls that use that configuration; absent or empty, the field SHALL be left out.
 

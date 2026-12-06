@@ -9,6 +9,7 @@ package com.tenavu.logger;
 import static com.tenavu.logger.Fakes.proxy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -198,6 +199,140 @@ class AutomaticCallsTest {
     assertEquals("ERROR", line(1).get("severity_text").asText());
     assertEquals(0, timed.waiting());
     assertEquals(List.of(), timers);
+  }
+
+  private AutomaticCalls timedWith(FlowStarts starts, java.util.function.Consumer<Runnable> later) {
+    return new AutomaticCalls(
+        new Shared.Loaded(POLICY, Settings.of(name -> Optional.empty()), "orders", null, "test", false),
+        Set.of("http", "vm"), name -> Optional.empty(), List::of, location -> sent, location -> sent,
+        new BusinessKeys(), new Categories(name -> logger), starts, DebugSession.NONE, later);
+  }
+
+  @Test
+  @DisplayName("Target (automatic-events): one place twice under one event, each end has its own status")
+  void targetSamePlaceTwice() {
+    InterceptionEvent before = event("a", Fakes.message("p", new Attributes.Response(999)));
+    CompletableFuture<InterceptionEvent> first = new CompletableFuture<>();
+    CompletableFuture<InterceptionEvent> second = new CompletableFuture<>();
+    timed.around(request, parameters("target", "answer"), before, action(first));
+    first.complete(before);
+    timed.around(request, parameters("target", "answer"), before, action(second));
+    assertEquals(2, timed.waiting());
+    timed.response("a", "f/processors/0", new Attributes.Response(201));
+    assertEquals(3, logger.messages.size(), "the first call's end");
+    assertEquals(201, line(2).get("http.response.status_code").asInt());
+    assertEquals(1, timed.waiting());
+    timed.response("a", "f/processors/0", new Attributes.Response(404));
+    second.complete(before);
+    assertEquals(4, logger.messages.size());
+    assertEquals(404, line(3).get("http.response.status_code").asInt());
+    assertEquals(0, timed.waiting());
+  }
+
+  @Test
+  @DisplayName("Target (automatic-events): the fallback of the first call leaves the second one's entry")
+  void targetFallbackKeepsTheNewerCall() {
+    InterceptionEvent before = event("a", Fakes.message("p", new Attributes.Response(999)));
+    CompletableFuture<InterceptionEvent> first = new CompletableFuture<>();
+    CompletableFuture<InterceptionEvent> second = new CompletableFuture<>();
+    timed.around(request, parameters("target", "answer"), before, action(first));
+    first.complete(before);
+    timed.around(request, parameters("target", "answer"), before, action(second));
+    timers.get(0).run();
+    assertEquals(3, logger.messages.size());
+    assertFalse(line(2).has("http.response.status_code"));
+    assertEquals(1, timed.waiting(), "the second call is still waited for");
+    timed.response("a", "f/processors/0", new Attributes.Response(202));
+    second.complete(before);
+    assertEquals(202, line(3).get("http.response.status_code").asInt());
+    assertEquals(0, timed.waiting());
+  }
+
+  @Test
+  @DisplayName("Target (automatic-events): a timer that cannot be scheduled writes the end at once, without status")
+  void targetNoTimer() {
+    AutomaticCalls broken = timedWith(new FlowStarts(System::nanoTime), task -> {
+      throw new java.util.concurrent.RejectedExecutionException("synthetic");
+    });
+    InterceptionEvent before = event("a", Fakes.message("p", new Attributes.Response(999)));
+    CompletableFuture<InterceptionEvent> pending = new CompletableFuture<>();
+    broken.around(request, parameters("target", "answer"), before, action(pending));
+    pending.complete(before);
+    assertEquals(2, logger.messages.size());
+    assertFalse(line(1).has("http.response.status_code"));
+    assertEquals(0, broken.waiting());
+  }
+
+  @Test
+  @DisplayName("Target (automatic-events): a log that fails in the late end is contained and nothing stays waiting")
+  void targetLateEndFails() {
+    InterceptionEvent before = event("a", Fakes.message("p", new Attributes.Response(999)));
+    CompletableFuture<InterceptionEvent> pending = new CompletableFuture<>();
+    timed.around(request, parameters("target", "answer"), before, action(pending));
+    pending.complete(before);
+    logger.failing = true;
+    timed.response("a", "f/processors/0", new Attributes.Response(201));
+    assertEquals(0, timed.waiting());
+    int attempted = logger.messages.size();
+    timers.forEach(Runnable::run);
+    assertEquals(attempted, logger.messages.size(), "the fallback finds nothing to write");
+  }
+
+  @Test
+  @DisplayName("Target (automatic-events): a waiting status the bounded map dropped is written by the fallback once")
+  void targetEvicted() {
+    InterceptionEvent before = event("first", Fakes.message("p", new Attributes.Response(999)));
+    CompletableFuture<InterceptionEvent> pending = new CompletableFuture<>();
+    timed.around(request, parameters("target", "answer"), before, action(pending));
+    pending.complete(before);
+    for (int i = 0; i < AutomaticCalls.LIMIT; i++) {
+      InterceptionEvent other = event("o" + i, Fakes.message("p", null));
+      timed.around(request, parameters("target", "answer"), other, action(new CompletableFuture<>()));
+    }
+    int written = logger.messages.size();
+    timed.response("first", "f/processors/0", new Attributes.Response(201));
+    assertEquals(written, logger.messages.size(), "its entry is gone: the notification finds nothing");
+    timers.get(0).run();
+    assertEquals(written + 1, logger.messages.size());
+    assertFalse(logger.messages.get(written).contains("http.response.status_code"));
+    timers.get(0).run();
+    assertEquals(written + 1, logger.messages.size(), "once");
+    // A call that completes after its entry was dropped is written at once.
+    InterceptionEvent late = event("o0", Fakes.message("p", new Attributes.Response(999)));
+    CompletableFuture<InterceptionEvent> done = new CompletableFuture<>();
+    int before2 = logger.messages.size();
+    timed.around(request, parameters("target", "answer"), late, action(done));
+    for (int i = 0; i < AutomaticCalls.LIMIT; i++) {
+      timed.around(request, parameters("target", "answer"), event("p" + i, Fakes.message("p", null)),
+          action(new CompletableFuture<>()));
+    }
+    int mid = logger.messages.size();
+    done.complete(late);
+    assertEquals(mid + 1, logger.messages.size());
+    assertTrue(before2 < mid);
+  }
+
+  @Test
+  @DisplayName("Target (automatic-events): the call is in the summary once, at completion, without status")
+  void targetSummary() {
+    FlowStarts starts = new FlowStarts(System::nanoTime);
+    AutomaticCalls summed = timedWith(starts, timers::add);
+    Warnings none = (field, rule, message) -> { };
+    starts.start("a", none);
+    InterceptionEvent before = event("a", Fakes.message("p", new Attributes.Response(999)));
+    CompletableFuture<InterceptionEvent> pending = new CompletableFuture<>();
+    summed.around(request, parameters("target", "answer"), before, action(pending));
+    pending.complete(before);
+    // The flow ends before the notification: its summary already has the call.
+    FlowStarts.Ended ended = starts.take("a");
+    Map<String, Object> summary = Summary.of(ended.summary(), null, path -> null);
+    List<?> recorded = (List<?>) summary.get("calls");
+    assertEquals(1, recorded.size());
+    assertFalse(((Map<?, ?>) recorded.get(0)).containsKey("http.response.status_code"));
+    summed.response("a", "f/processors/0", new Attributes.Response(201));
+    assertEquals(201, line(1).get("http.response.status_code").asInt());
+    assertEquals(0, summed.waiting());
+    assertNull(starts.take("a").summary(), "nothing was recorded again");
   }
 
   @Test
