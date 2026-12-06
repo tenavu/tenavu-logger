@@ -1,0 +1,36 @@
+name: release-please
+
+# The release pull request (Maven strategy: the version of the pom and CHANGELOG.md) and, when it is
+# merged, the tag vX.Y.Z and the GitHub release. The tag starts release.yml, which publishes.
+# The pull request and the tag are made as the repository's release App, because a pull request or a
+# tag made with GITHUB_TOKEN starts no workflow. Setup: docs/release.md.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    # Off until the repository variable is true: the release App and its environment come first.
+    if: ${{ vars.RELEASE_PLEASE_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release-please
+    permissions:
+      contents: read
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ steps.app.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

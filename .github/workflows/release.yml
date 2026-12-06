@@ -1,0 +1,138 @@
+name: release
+
+# Publishes to Maven Central when release-please makes the tag vX.Y.Z, and only then: a pull request,
+# a branch or a push to main never publishes. A published version cannot be removed, so the order is:
+#   gate        the tag is a release version, equals the pom, is on main, and the checks required on main
+#               are green on this very commit;
+#   integration the applications of src/it (profile integration), which no other run has to wait for;
+#   publish     signs and uploads, in the environment maven-central, which waits for its reviewer.
+# The tests ran in the two jobs above, so the build of the upload skips them. Setup: docs/release.md.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is a release of the pom, made on main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG is not vX.Y.Z"; exit 1; }
+          version="$(sed -n 's|^  <version>\(.*\)</version>$|\1|p' pom.xml | head -n 1)"
+          [[ $version == "${TAG#v}" ]] ||
+            { echo "::error::the pom says $version, the tag says ${TAG#v}"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "::error::the tagged commit is not on main"; exit 1; }
+      - name: The checks required on main are green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          required='["build / verify","openspec / validate","workflows / lint"]'
+          # The push to main that merged the release pull request may still be running.
+          for attempt in $(seq 1 40); do
+            runs="$(gh api "repos/$REPO/commits/$GITHUB_SHA/check-runs?per_page=100" --jq '.check_runs')"
+            state="$(jq -r --argjson required "$required" '
+              [ $required[] as $name
+                | ([ .[] | select(.name == $name) ] | first) as $run
+                | if $run == null or $run.status != "completed" then "wait"
+                  elif $run.conclusion == "success" then "ok"
+                  else "fail" end ] | if any(. == "fail") then "fail" elif all(. == "ok") then "ok" else "wait" end
+            ' <<<"$runs")"
+            echo "attempt $attempt: $state"
+            [[ $state == ok ]] && exit 0
+            [[ $state == fail ]] && { echo "::error::a required check is not green on $GITHUB_SHA"; exit 1; }
+            sleep 30
+          done
+          echo "::error::the required checks did not finish in 20 minutes"
+          exit 1
+
+  integration:
+    needs: gate
+    uses: tenavu/.github/.github/workflows/mule-extension.yml@ae0ab77252671d9527f2c96f3fea00d9927b787e # v0.2.0
+    permissions:
+      contents: read
+    with:
+      maven-profiles: integration
+
+  publish:
+    needs: [gate, integration]
+    # Off until the repository variable is true: nothing is published before Bruno turns it on,
+    # whatever tag exists.
+    if: ${{ vars.MAVEN_CENTRAL_PUBLISH == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: maven-central
+    permissions:
+      contents: read
+    env:
+      MAVEN_VERSION: 3.9.11
+      MAVEN_SHA512: bcfe4fe305c962ace56ac7b5fc7a08b87d5abd8b7e89027ab251069faebee516b0ded8961445d6d91ec1985dfe30f8153268843c89aa392733d1a3ec956c9978
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The server id, the token and the key are the environment's secrets; setup-java writes
+      # settings.xml with the first and imports the second. Nothing else is in that settings file.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+      - name: Maven repository cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-default-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-default-
+            maven-${{ runner.os }}-
+      - name: Maven ${{ env.MAVEN_VERSION }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/maven.tar.gz"
+          curl -fsSL --retry 3 --connect-timeout 30 --max-time 300 -o "$archive" \
+            "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
+          echo "${MAVEN_SHA512}  ${archive}" | sha512sum -c -
+          mkdir -p "$RUNNER_TEMP/maven"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/maven" --strip-components=1
+          echo "$RUNNER_TEMP/maven/bin" >>"$GITHUB_PATH"
+      - name: Sign and publish to Maven Central
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: mvn -B -ntp clean deploy -Prelease -DskipTests -DskipMunitTests -DskipITs
+      - name: The version is on Maven Central
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The Portal reports it published; the public repository may take a while to show it.
+          url="https://repo.maven.apache.org/maven2/com/tenavu/tenavu-logger-connector/${TAG#v}/tenavu-logger-connector-${TAG#v}.pom"
+          for attempt in $(seq 1 20); do
+            curl -fsSI --max-time 30 "$url" >/dev/null && { echo "found: $url"; exit 0; }
+            sleep 60
+          done
+          echo "::warning::$url is not on repo.maven.apache.org yet; check again later"

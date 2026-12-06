@@ -29,7 +29,9 @@ Article: none
 - Required checks on `main`: `build / verify`, `openspec / validate`, `workflows / lint`. Renaming a
   job changes the ruleset
 - Run locally: not applicable
-- Deliver and verify: not applicable until the release workflow exists
+- Deliver and verify: docs/release.md. release-please opens the release pull request, its merge makes
+  the tag, `release.yml` publishes to Maven Central only when the repository variable
+  `MAVEN_CENTRAL_PUBLISH` is true (off until the owner turns it on)
 
 ## Rules for this repository
 
