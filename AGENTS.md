@@ -46,7 +46,9 @@ Article: none
   passed on the command line has no server either.
 - The version stays `1.0.0-SNAPSHOT` until the release process removes it, tags and deploys to
   Maven Central. The first official version is 1.0.0; no version, tag or release is made to try
-  something out.
+  something out. The one exception is `snapshot.yml`: it publishes that SNAPSHOT to the Central
+  Portal's snapshot repository by hand, to try the path, and is off until the owner sets
+  `MAVEN_SNAPSHOT_PUBLISH`.
 - Libraries bundled with the connector (compile and runtime scope, transitive ones included) stay at their latest versions, and the
   README's "Dependencies" table lists them. What the minimum runtime fixes is ignored in
   `.github/dependabot.yml`, with the reason.
