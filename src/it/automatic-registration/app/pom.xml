@@ -35,7 +35,7 @@
     <dependency>
       <groupId>com.tenavu.it</groupId>
       <artifactId>acme-client-policy</artifactId>
-      <version>1.0.0</version>
+      <version>${project.version}</version>
     </dependency>
     <dependency>
       <groupId>com.mulesoft.munit</groupId>
