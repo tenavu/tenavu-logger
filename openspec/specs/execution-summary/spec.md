@@ -62,6 +62,10 @@ An entry SHALL hold `tenavu.connector`, `server.service.name`, `tenavu.duration_
 - **WHEN** an HTTP call answers 201 and an insert fails with a SQLSTATE
 - **THEN** the first entry has the status, the second `error.type` and `db.response.status_code`
 
+#### Scenario: Status notified after the call completed
+- **WHEN** an `http:request` with a `target` completes before the HTTP connector notifies its status
+- **THEN** its entry is recorded at completion, once, without `http.response.status_code` (SW-362)
+
 #### Scenario: Same system twice
 - **WHEN** two HTTP calls go to the same peer
 - **THEN** each entry has its own `code.line.number`

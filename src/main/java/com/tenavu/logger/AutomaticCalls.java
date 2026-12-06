@@ -17,6 +17,8 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -66,13 +68,51 @@ final class AutomaticCalls {
    * run under, which are children of that id. Removed when the scope ends.
    */
   private final Map<String, Set<String>> scopes = bounded();
-  /** The status of each targeted http:request in progress, by event id and location. */
-  private final Map<String, Status> targeted = bounded();
+  /**
+   * The status of each targeted http:request in progress, by event id and location, oldest first: a
+   * location can run again under one event id (a foreach, a sub-flow called twice).
+   */
+  private final Map<String, java.util.ArrayDeque<Status>> targeted = bounded();
+  /** Runs a task once after the fallback time, on the JDK's own scheduler. */
+  private final Consumer<Runnable> later;
 
   /** What the HTTP connector notifies of one response. */
   private static final class Status {
-    private volatile Integer code;
+    private Integer code;
+    /** What writes the end of a call that completed before the notification; taken once. */
+    private Consumer<Integer> pending;
+
+    synchronized Integer code() {
+      return code;
+    }
+
+    /** The notification: gives the writer waiting for it, if any, to the caller, which must run it. */
+    synchronized Consumer<Integer> arrive(Integer notified) {
+      code = notified;
+      Consumer<Integer> writer = pending;
+      pending = null;
+      return writer;
+    }
+
+    /** The call completed: waits for the notification, unless it already came (then false). */
+    synchronized boolean await(Consumer<Integer> writer) {
+      if (code != null) {
+        return false;
+      }
+      pending = writer;
+      return true;
+    }
+
+    /** The time is up: the writer still waiting, if any, to be run by the caller. */
+    synchronized Consumer<Integer> expire() {
+      Consumer<Integer> writer = pending;
+      pending = null;
+      return writer;
+    }
   }
+
+  /** How long a completed targeted call waits for the status before its end is written without it. */
+  static final long FALLBACK_MILLIS = 1_000;
 
   AutomaticCalls(Shared.Loaded loaded, Set<String> connectors, Function<String, java.util.Optional<String>> property,
       Supplier<? extends Iterable<ExtensionModel>> extensions, Function<ComponentLocation, Map<?, ?>> configured,
@@ -95,6 +135,16 @@ final class AutomaticCalls {
       Supplier<? extends Iterable<ExtensionModel>> extensions, Function<ComponentLocation, Map<?, ?>> configured,
       Function<ComponentLocation, Map<?, ?>> written, BusinessKeys keys, Categories categories, FlowStarts starts,
       DebugSession debug) {
+    this(loaded, connectors, property, extensions, configured, written, keys, categories, starts, debug,
+        task -> CompletableFuture.delayedExecutor(FALLBACK_MILLIS, TimeUnit.MILLISECONDS).execute(task));
+  }
+
+  /** {@code later} runs a task once, after the fallback time (a hook for tests). */
+  AutomaticCalls(Shared.Loaded loaded, Set<String> connectors, Function<String, java.util.Optional<String>> property,
+      Supplier<? extends Iterable<ExtensionModel>> extensions, Function<ComponentLocation, Map<?, ?>> configured,
+      Function<ComponentLocation, Map<?, ?>> written, BusinessKeys keys, Categories categories, FlowStarts starts,
+      DebugSession debug, Consumer<Runnable> later) {
+    this.later = later;
     this.debug = debug;
     this.written = written;
     this.starts = starts;
@@ -203,13 +253,26 @@ final class AutomaticCalls {
 
   /** The HTTP connector's notification of a response; {@code data} has getStatusCode. */
   void response(String eventId, String location, Object data) {
-    Status status;
+    Status status = null;
     synchronized (targeted) {
-      status = targeted.isEmpty() ? null : targeted.get(eventId + ' ' + location);
+      java.util.ArrayDeque<Status> running = targeted.isEmpty() ? null : targeted.get(eventId + ' ' + location);
+      if (running != null) {
+        // The oldest call of that place still without its notification.
+        for (Status candidate : running) {
+          if (candidate.code() == null) {
+            status = candidate;
+            break;
+          }
+        }
+      }
     }
     if (status != null && new ContextReader().read(data, "getStatusCode", "http.response.status_code",
         Shared.warnings(warned, location)) instanceof Integer code) {
-      status.code = code;
+      // The call may have completed already and wait for this: then its end is written here, once.
+      Consumer<Integer> writer = status.arrive(code);
+      if (writer != null) {
+        writer.accept(code);
+      }
     }
   }
 
@@ -223,6 +286,8 @@ final class AutomaticCalls {
     private final Object payloadBefore;
     private final boolean target;
     private final String waiting;
+    /** This call's own entry in targeted; null without one. */
+    private final Status mine;
 
     private Call(ComponentLocation location, Map<String, ProcessorParameterValue> parameters,
         InterceptionEvent event) {
@@ -238,11 +303,13 @@ final class AutomaticCalls {
       this.target = provided(parameters, TARGET) != null;
       if (target && "http".equals(connector)) {
         waiting = event.getContext().getId() + ' ' + location.getLocation();
+        mine = new Status();
         synchronized (targeted) {
-          targeted.put(waiting, new Status());
+          targeted.computeIfAbsent(waiting, key -> new java.util.ArrayDeque<>(2)).addLast(mine);
         }
       } else {
         waiting = null;
+        mine = null;
       }
       CallFields.Target called = new CallFields.Target(connector, operation,
           new TracePointFields.Place(location.getFileName().orElse(null), location.getLineInFile().orElse(null),
@@ -287,24 +354,87 @@ final class AutomaticCalls {
     }
 
     private void complete(InterceptionEvent result, Throwable thrown) {
+      boolean handed = false;
       try {
-        Integer status = null;
-        if (waiting != null) {
-          Status notified;
-          synchronized (targeted) {
-            notified = targeted.remove(waiting);
-          }
-          status = notified == null ? null : notified.code;
-        }
         // A failed operation can complete with neither a result nor an error (CE 4.9.0).
-        if (thrown != null || result == null) {
+        boolean failure = thrown != null || result == null;
+        Status notified = null;
+        if (waiting != null) {
+          // An entry the bounded map dropped can no longer be notified: it is not waited for.
+          notified = registered() && !failure ? mine : null;
+          if (failure) {
+            unregister();
+          }
+        }
+        if (failure) {
           events.failed(thrown instanceof CompletionException && thrown.getCause() != null ? thrown.getCause()
               : thrown, start);
+          return;
+        }
+        Result<Object, Object> output = result(result.getMessage());
+        Integer code = notified == null ? null : notified.code();
+        if (notified == null || code != null) {
+          unregister();
+          events.succeeded(output, payloadBefore, code, start);
+          return;
+        }
+        // The notification can come after the operation completes: the end waits for it, once.
+        Long duration = events.recorded(output, payloadBefore, start);
+        Status waited = notified;
+        Consumer<Integer> end = status -> {
+          try {
+            events.succeededLater(output, payloadBefore, status, duration);
+          } catch (RuntimeException | StackOverflowError | LinkageError e) {
+            failed(location, e);
+          } finally {
+            unregister();
+          }
+        };
+        handed = true;
+        if (waited.await(end)) {
+          Runnable fallback = () -> {
+            Consumer<Integer> writer = waited.expire();
+            if (writer != null) {
+              writer.accept(null);
+            }
+          };
+          try {
+            later.accept(fallback);
+          } catch (RuntimeException | StackOverflowError | LinkageError e) {
+            // No timer: the end is written now, without status, rather than never.
+            failed(location, e);
+            fallback.run();
+          }
         } else {
-          events.succeeded(result(result.getMessage()), payloadBefore, status, start);
+          end.accept(waited.code());
         }
       } catch (RuntimeException | StackOverflowError | LinkageError e) {
         failed(location, e);
+        if (!handed) {
+          unregister();
+        }
+      }
+    }
+
+    private void unregister() {
+      if (waiting != null) {
+        synchronized (targeted) {
+          java.util.ArrayDeque<Status> running = targeted.get(waiting);
+          if (running != null) {
+            // Only this call's own entry, never another call's of the same place.
+            running.removeIf(status -> status == mine);
+            if (running.isEmpty()) {
+              targeted.remove(waiting);
+            }
+          }
+        }
+      }
+    }
+
+    private boolean registered() {
+      synchronized (targeted) {
+        java.util.ArrayDeque<Status> running = targeted.get(waiting);
+        return running != null && running.stream().anyMatch(status -> status == mine);
       }
     }
 
@@ -386,7 +516,7 @@ final class AutomaticCalls {
   /** For tests: how many targeted requests are waited for. */
   int waiting() {
     synchronized (targeted) {
-      return targeted.size();
+      return targeted.values().stream().mapToInt(java.util.ArrayDeque::size).sum();
     }
   }
 }
