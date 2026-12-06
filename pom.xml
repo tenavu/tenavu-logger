@@ -483,6 +483,7 @@
       <properties>
         <skipTests>true</skipTests>
         <skipITs>true</skipITs>
+        <skipMunitTests>true</skipMunitTests>
       </properties>
       <build>
         <plugins>
