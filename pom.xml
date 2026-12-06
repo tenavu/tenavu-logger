@@ -473,6 +473,18 @@
 
   <profiles>
     <!--
+      mvn -Punit verify: the JUnit tests alone (compile, test, package), the answer to a change in
+      about a minute. The MUnit suites and the checks of the lines are the default build's; CI runs
+      this as a job of its own, beside the default build.
+    -->
+    <profile>
+      <id>unit</id>
+      <properties>
+        <skipITs>true</skipITs>
+        <skipMunitTests>true</skipMunitTests>
+      </properties>
+    </profile>
+    <!--
       mvn -Pintegration verify: the applications of src/it against the installed connector, what
       only a deployed application shows, and nothing else (JUnit, MUnit and the checks of the lines
       are the default build's). Not in the default build: that one is what a change to the
