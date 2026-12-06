@@ -68,7 +68,7 @@ class CallVectorsTest {
     if (tracePoint.equals("error")) {
       String[] type = error.get("type").asText().split(":", 2);
       Trace trace = new Trace("error").at(Severity.ERROR);
-      trace.error = Errors.of(type[0], type[1], text(error, "description"), null, null);
+      trace.error = Errors.of(type[0], type[1], text(error, "description"), null, null, children(error));
       trace.run();
       line = trace.line;
       warnings.addAll(trace.warnings);
@@ -194,7 +194,7 @@ class CallVectorsTest {
     if (error != null) {
       values.add(text(error, "fault_reason"));
       values.add(text(error, "fault_detail"));
-      if (text(error, "type").startsWith("DB:")) {
+      if (repeatsData(error)) {
         values.add(text(error, "description"));
       }
     }
@@ -205,6 +205,34 @@ class CallVectorsTest {
       }
     }
     return values.stream().filter(value -> value != null && !value.isEmpty()).toList();
+  }
+
+  /** The child errors of a composite error, as the vector names them. */
+  private static List<org.mule.runtime.api.message.Error> children(JsonNode error) {
+    List<org.mule.runtime.api.message.Error> out = new ArrayList<>();
+    if (error.has("children")) {
+      for (JsonNode child : error.get("children")) {
+        String[] type = child.get("type").asText().split(":", 2);
+        out.add(Errors.of(type[0], type[1], "child " + type[1], null, null, children(child)));
+      }
+    }
+    return out;
+  }
+
+  /** A DB error, a SOAP fault or a composite error holding one (the contract's check.py). */
+  private static boolean repeatsData(JsonNode error) {
+    String type = text(error, "type");
+    if (type.startsWith("DB:") || type.equals("WSC:SOAP_FAULT")) {
+      return true;
+    }
+    if (error.has("children")) {
+      for (JsonNode child : error.get("children")) {
+        if (repeatsData(child)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   private static String text(JsonNode node, String key) {

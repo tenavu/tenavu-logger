@@ -195,6 +195,17 @@ class TracePointFieldsTest {
   }
 
   @Test
+  @DisplayName("A received key holding a comma is not adopted")
+  void foldedKey() {
+    // An intermediary folded a repeated header into one line (RFC 9110), or a broker joined values.
+    assertNull(start("e-6", null, request("A-1, B-2")));
+    assertNull(start("e-7", "consumer.start", null, message(Map.of("tenavu_business_key", "A-1,B-2")), true));
+    assertEquals(List.of("tenavu.business.key|received", "tenavu.business.key|received"), rules());
+    // The application's own value may hold a comma.
+    assertEquals("A,B", start("e-8", "A,B", request("C-3")));
+  }
+
+  @Test
   @DisplayName("Experience layer")
   void experienceLayer() {
     // Adopting off, as Settings gives it by default on the experience layer (SettingsTest).

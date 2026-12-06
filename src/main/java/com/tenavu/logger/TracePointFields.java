@@ -17,6 +17,8 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -248,10 +250,10 @@ final class TracePointFields {
     if (value == null) {
       return null;
     }
-    String key = BusinessKey.value(value);
+    String key = BusinessKey.received(value);
     if (key == null) {
       warnings.warn(BusinessKey.FIELD, "received", "the received business key is not adopted: "
-          + "not a value of 1 to " + BusinessKey.MAX_CODE_POINTS + " characters");
+          + "not a value of 1 to " + BusinessKey.MAX_CODE_POINTS + " characters without a comma");
     }
     return key;
   }
@@ -342,7 +344,7 @@ final class TracePointFields {
       }
       // A database's message repeats the row and the statement, a fault's is its reason, and a
       // stack trace prints every message of its causes (contract section 1, "The fields").
-      boolean quiet = repeatsData(type);
+      boolean quiet = repeatsData(error);
       if (!quiet) {
         put(fields, "exception.message", error.getDescription());
       }
@@ -358,7 +360,40 @@ final class TracePointFields {
     }
   }
 
-  /** Whether the error's description and stack trace repeat data: a DB error or a SOAP fault. */
+  /** How deep the child errors are followed; a composite error nests a few levels at most. */
+  private static final int MAX_CHILD_DEPTH = 32;
+
+  /**
+   * Whether the error's description and stack trace repeat data: a DB error, a SOAP fault, or a
+   * composite error (scatter-gather, parallel foreach) with one among its child errors, at any
+   * depth: its description repeats the message of each route. Each error is looked at once, so a
+   * graph that shares children is not walked again; past the depth limit it cannot tell, and it
+   * keeps the data out.
+   */
+  static boolean repeatsData(Error error) {
+    return repeatsData(error, 0, Collections.newSetFromMap(new IdentityHashMap<>()));
+  }
+
+  private static boolean repeatsData(Error error, int depth, Set<Error> seen) {
+    if (repeatsData(error.getErrorType())) {
+      return true;
+    }
+    List<Error> children = error.getChildErrors();
+    if (children == null || children.isEmpty()) {
+      return false;
+    }
+    if (depth >= MAX_CHILD_DEPTH) {
+      return true;
+    }
+    for (Error child : children) {
+      if (child != null && seen.add(child) && repeatsData(child, depth + 1, seen)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether the type is a DB type or a SOAP fault. */
   static boolean repeatsData(ErrorType type) {
     return type != null && ("DB".equals(type.getNamespace())
         || ("WSC".equals(type.getNamespace()) && "SOAP_FAULT".equals(type.getIdentifier())));

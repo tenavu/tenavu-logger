@@ -23,6 +23,12 @@ final class Errors {
 
   static Error of(String namespace, String identifier, String description, String failingComponent,
       Throwable cause) {
+    return of(namespace, identifier, description, failingComponent, cause, List.of());
+  }
+
+  /** An error with child errors, as a scatter-gather or a parallel foreach raises it. */
+  static Error of(String namespace, String identifier, String description, String failingComponent,
+      Throwable cause, List<Error> children) {
     ErrorType type = namespace == null ? null : new ErrorType() {
       private static final long serialVersionUID = 1L;
 
@@ -76,7 +82,7 @@ final class Errors {
 
       @Override
       public List<Error> getChildErrors() {
-        return List.of();
+        return children;
       }
     };
   }

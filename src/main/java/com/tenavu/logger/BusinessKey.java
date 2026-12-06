@@ -69,6 +69,15 @@ final class BusinessKey {
     return trimmed.isEmpty() || trimmed.codePointCount(0, trimmed.length()) > MAX_CODE_POINTS ? null : trimmed;
   }
 
+  /**
+   * A value received in a header or a property: the value rule, and no comma, because an
+   * intermediary may fold a repeated header into one line "A, B" (RFC 9110). Null otherwise.
+   */
+  static String received(Object value) {
+    String key = value(value);
+    return key == null || key.indexOf(',') >= 0 ? null : key;
+  }
+
   /** U+0009, U+000A, U+000C, U+000D and U+0020, and no other. */
   private static boolean isSpace(char c) {
     return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r';
@@ -150,11 +159,13 @@ final class BusinessKey {
   }
 
   /**
-   * The value a call may carry: the value rule, printable ASCII only (so that it cannot add a
-   * header line) and nothing a detector of {@code core} matches; null otherwise.
+   * The value a call may carry: the value rule, no comma (a receiver does not adopt one),
+   * printable ASCII only (so that it cannot add a header line) and nothing a detector of
+   * {@code core} matches; null otherwise.
    */
   static String sent(DataPolicy core, Object value) {
     String key = value(value);
-    return key != null && key.chars().allMatch(c -> c >= ' ' && c <= '~') && passes(core, key) ? key : null;
+    return key != null && key.indexOf(',') < 0 && key.chars().allMatch(c -> c >= ' ' && c <= '~')
+        && passes(core, key) ? key : null;
   }
 }

@@ -46,6 +46,7 @@ class TracePointVectorsTest {
           case "outcome_category" -> outcomeCategory(vector);
           case "business_key" -> businessKey(vector);
           case "business_key_sent" -> businessKeySent(vector);
+          case "business_key_received" -> businessKeyReceived(vector);
           default -> throw new AssertionError("unknown rule " + rule);
         }
       } catch (AssertionError e) {
@@ -56,7 +57,7 @@ class TracePointVectorsTest {
     assertEquals(List.of(), failures);
     // Every rule of the file ran; a rule added to the contract fails here until it is run.
     assertEquals(Set.of("outcome", "query", "message", "media_type", "process_stage", "outcome_category",
-        "business_key", "business_key_sent"), executed.keySet());
+        "business_key", "business_key_sent", "business_key_received"), executed.keySet());
     assertTrue(executed.values().stream().allMatch(count -> count > 0));
   }
 
@@ -106,6 +107,12 @@ class TracePointVectorsTest {
     Object scalar = BusinessKey.scalar(
         new ContentReader.Source(input.toString(), "application/json", StandardCharsets.UTF_8));
     assertEquals(key, BusinessKey.value(scalar));
+  }
+
+  private static void businessKeyReceived(JsonNode vector) {
+    JsonNode expected = vector.get("expected").get("adopted");
+    assertEquals(expected.isNull() ? null : expected.asText(),
+        BusinessKey.received(value(vector.get("input").get("business_key"))));
   }
 
   private static void businessKeySent(JsonNode vector) {

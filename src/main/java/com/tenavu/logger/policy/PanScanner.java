@@ -24,7 +24,7 @@ final class PanScanner {
         i++;
         continue;
       }
-      // One run: groups of digits with a single space or hyphen between them.
+      // One run: groups of digits with a single separator between them (see isSeparator).
       List<Detector.Range> groups = new ArrayList<>();
       int start = i;
       while (true) {
@@ -34,8 +34,7 @@ final class PanScanner {
         }
         groups.add(new Detector.Range(start, end));
         i = end;
-        if (end < text.length() && (text.charAt(end) == ' ' || text.charAt(end) == '-')
-            && isDigit(text, end + 1)) {
+        if (end < text.length() && isSeparator(text.charAt(end)) && isDigit(text, end + 1)) {
           start = end + 1;
         } else {
           break;
@@ -69,6 +68,11 @@ final class PanScanner {
       }
     }
     return from < 0 ? null : new Detector.Range(from, to);
+  }
+
+  /** A single space, hyphen, tab, no-break space (U+00A0) or narrow no-break space (U+202F). */
+  private static boolean isSeparator(char c) {
+    return c == ' ' || c == '-' || c == '\t' || c == '\u00A0' || c == '\u202F';
   }
 
   private static boolean isDigit(String text, int index) {

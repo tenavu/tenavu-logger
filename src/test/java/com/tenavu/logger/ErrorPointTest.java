@@ -155,6 +155,59 @@ class ErrorPointTest {
   }
 
   @Test
+  @DisplayName("Composite error that holds a database error or a SOAP fault")
+  void compositeError() {
+    String leak = "Unique index violation: VALUES ( 42, 'Jane Doe' )";
+    org.mule.runtime.api.message.Error db = Errors.of("DB", "QUERY_EXECUTION", leak, null, Errors.cause());
+    org.mule.runtime.api.message.Error fault = Errors.of("WSC", "SOAP_FAULT", leak, null, Errors.cause());
+    org.mule.runtime.api.message.Error http = Errors.of("HTTP", "NOT_FOUND", "not found", null, Errors.cause());
+    // The scatter-gather and the parallel foreach raise the same type; the fault sits two levels down.
+    List<org.mule.runtime.api.message.Error> nested = List.of(http,
+        Errors.of("MULE", "COMPOSITE_ROUTING", leak, null, null, List.of(fault)));
+    for (List<org.mule.runtime.api.message.Error> children : List.of(List.of(db), List.of(http, db), nested)) {
+      Trace trace = new Trace("error").at(Severity.DEBUG);
+      trace.error = Errors.of("MULE", "COMPOSITE_ROUTING", "Exception(s) were found for route(s): 0: " + leak, null,
+          Errors.cause(), children);
+      JsonNode event = trace.run();
+      assertEquals("MULE:COMPOSITE_ROUTING", event.get("error.type").asText());
+      assertFalse(event.has("exception.message"), children.toString());
+      assertFalse(event.has("exception.stacktrace"), children.toString());
+      assertFalse(trace.line.contains("Jane Doe"), trace.line);
+    }
+    // Children that repeat no data: the description and the stack trace stay.
+    Trace trace = new Trace("error").at(Severity.DEBUG);
+    trace.error = Errors.of("MULE", "COMPOSITE_ROUTING", "Exception(s) were found for route(s): 0: not found", null,
+        Errors.cause(), List.of(http, http));
+    JsonNode event = trace.run();
+    assertTrue(event.has("exception.message"));
+    assertTrue(event.has("exception.stacktrace"));
+  }
+
+  @Test
+  @DisplayName("Composite error nested past the depth limit, and one that shares its children")
+  void compositeErrorLimits() {
+    org.mule.runtime.api.message.Error chain =
+        Errors.of("HTTP", "NOT_FOUND", "not found", null, Errors.cause());
+    // 40 levels of composite errors over a child that repeats no data: past 32 it cannot tell.
+    for (int i = 0; i < 40; i++) {
+      chain = Errors.of("MULE", "COMPOSITE_ROUTING", "route " + i, null, Errors.cause(), List.of(chain));
+    }
+    Trace trace = new Trace("error").at(Severity.DEBUG);
+    trace.error = chain;
+    JsonNode event = trace.run();
+    assertFalse(event.has("exception.message"));
+    assertFalse(event.has("exception.stacktrace"));
+    // 40 levels that each list the next one twice: every error is looked at once, so it ends.
+    org.mule.runtime.api.message.Error shared = Errors.of("HTTP", "NOT_FOUND", "not found", null, null);
+    for (int i = 0; i < 20; i++) {
+      shared = Errors.of("MULE", "COMPOSITE_ROUTING", "route " + i, null, null, List.of(shared, shared));
+    }
+    org.mule.runtime.api.message.Error top = shared;
+    assertTrue(org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(5),
+        () -> !TracePointFields.repeatsData(top)));
+  }
+
+  @Test
   @DisplayName("Unknown failing component")
   void unknownFailingComponent() {
     for (String failing : new String[] {null, "", " @ x", "other-flow/processors/9 @ app:x.xml:1", "@@"}) {

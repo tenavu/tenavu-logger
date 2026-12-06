@@ -44,7 +44,8 @@ final class Checksums {
   }
 
   /** The IBAN check: first four characters moved to the end, letters as 10 to 35, mod 97 is 1. */
-  static boolean mod97(String match) {
+  static boolean mod97(String text) {
+    String match = text.indexOf(' ') < 0 ? text : text.replace(" ", "");
     if (match.length() < 5) {
       return false;
     }
