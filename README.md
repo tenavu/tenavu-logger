@@ -620,6 +620,11 @@ What is written:
   response status; the fields that come from the result (response size, affected rows, a consumed
   message's identifiers) are left out. The status comes from the HTTP connector's own notification
   (verified with 1.11.3): where it is not sent, the status is left out.
+  When the operation completes before that notification (a loaded runtime), `client.end` waits: it
+  is written when the status arrives, with the time of that moment and so possibly after later events
+  of the flow (even after its `server.end`), or, after one second without a notification, without
+  the status. `tenavu.duration_ms` is the call's, measured when it completed. The `tenavu.summary`
+  entry of such a call is recorded at completion and has no status (a decided limitation, SW-362).
 - A size and media type of what is sent are written only for the operations that send something
   (`http:request`, `wsc:consume`, `jms`, `vm` and `anypoint-mq` publishes and publish-consumes,
   `file:write`, `sftp:write`), and only when their `body` or `content` is `#[payload]`, the default.
