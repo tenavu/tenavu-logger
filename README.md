@@ -833,7 +833,8 @@ The first runs, in order, the JUnit tests, the MUnit suites of `src/test/munit` 
 checks of the generated schema and of every line the suites wrote (`SchemaIT`, `EmittedLineIT`). The
 second runs only the applications of `src/it` against the installed connector (it installs the
 snapshot, and the applications, into the local repository); it takes about three minutes. CI runs
-the two as two jobs, `build / verify` and `integration / verify`. The ones that need a
+the first on every pull request (`build / verify`) and the second (`integration / verify`) on the
+release pull request and on a manual run, since a version is decided there. The ones that need a
 property of their own are applications there, because all the suites of the connector's own build
 are one application. Each runs once for each set of properties (an invocation), since MUnit runs
 once in a Maven session:
