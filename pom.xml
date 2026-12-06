@@ -319,7 +319,7 @@
           <failIfNoTests>true</failIfNoTests>
           <systemPropertyVariables>
             <!-- mule-core can bring another SLF4J provider; the tests capture the log. -->
-            <slf4j.provider>com.tenavu.logger.policy.CapturingLogs</slf4j.provider>
+            <slf4j.provider>com.tenavu.logger.internal.policy.CapturingLogs</slf4j.provider>
           </systemPropertyVariables>
         </configuration>
       </plugin>
@@ -461,7 +461,7 @@
         <configuration>
           <failIfNoTests>true</failIfNoTests>
           <systemPropertyVariables>
-            <slf4j.provider>com.tenavu.logger.policy.CapturingLogs</slf4j.provider>
+            <slf4j.provider>com.tenavu.logger.internal.policy.CapturingLogs</slf4j.provider>
             <tenavu.logger.lines>${tenavu.logger.lines}</tenavu.logger.lines>
             <tenavu.logger.targets>${tenavu.logger.targets}</tenavu.logger.targets>
             <tenavu.build.directory>${project.build.directory}</tenavu.build.directory>
@@ -737,7 +737,7 @@
                     <argument>org.openjdk.jmh.Main</argument>
                     <!-- mule-core can bring another SLF4J provider; the forks use the tests' own. -->
                     <argument>-jvmArgsAppend</argument>
-                    <argument>-Dslf4j.provider=com.tenavu.logger.policy.CapturingLogs</argument>
+                    <argument>-Dslf4j.provider=com.tenavu.logger.internal.policy.CapturingLogs</argument>
                   </arguments>
                 </configuration>
               </execution>

@@ -11,7 +11,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.util.JsonRecyclerPools;
 
-import com.tenavu.logger.policy.DataPolicy;
+import com.tenavu.logger.internal.policy.DataPolicy;
 
 import java.io.IOException;
 import java.math.BigDecimal;

@@ -5,7 +5,7 @@
  */
 package com.tenavu.logger;
 
-import com.tenavu.logger.policy.DataPolicy;
+import com.tenavu.logger.internal.policy.DataPolicy;
 
 import java.net.URL;
 import java.util.Map;

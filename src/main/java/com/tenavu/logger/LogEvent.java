@@ -13,9 +13,9 @@ import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.StreamWriteFeature;
 import com.fasterxml.jackson.core.util.JsonRecyclerPools;
 
-import com.tenavu.logger.policy.DataPolicy;
-import com.tenavu.logger.policy.Masked;
-import com.tenavu.logger.policy.Section;
+import com.tenavu.logger.internal.policy.DataPolicy;
+import com.tenavu.logger.internal.policy.Masked;
+import com.tenavu.logger.internal.policy.Section;
 
 import java.io.IOException;
 import java.io.StringWriter;

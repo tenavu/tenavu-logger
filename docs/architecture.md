@@ -296,11 +296,11 @@ sequenceDiagram
 | `Policies` | one loaded policy per application; the names of the hash key |
 | `Severity`, `Warnings` | levels; where warnings go |
 
-`src/main/java/com/tenavu/logger/policy/`:
+`src/main/java/com/tenavu/logger/internal/policy/`:
 
 | File | What it does |
 |---|---|
-| `DataPolicy`, `Section`, `Masked`, `PolicyException` | the public API |
+| `DataPolicy`, `Section`, `Masked`, `PolicyException` | what the connector's own package calls; internal, not an API of the connector |
 | `PolicyLoader`, `PolicyFile` | reads the layers, validates each file by hand, merges them |
 | `Rules` | the immutable result of loading |
 | `Masking` | one call: walks the tree, applies rules, modes and paths; top-level attributes |
