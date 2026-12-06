@@ -1,1 +1,1 @@
-com.tenavu.logger.policy.CapturingLogs
+com.tenavu.logger.internal.policy.CapturingLogs

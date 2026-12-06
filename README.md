@@ -752,22 +752,14 @@ mechanism uses an internal runtime API
 
 ## The data policy engine
 
-Package `com.tenavu.logger.policy`. It implements contract section 2, and the operations call it.
+It implements contract section 2, and the operations call it. The Java classes are internal
+(`com.tenavu.logger.internal.policy`) and are not an API of the connector: an application does not call
+them, it configures the policy with the files and properties below.
 
-```java
-// Load once. A PolicyException must stop the deployment.
-DataPolicy policy = DataPolicy.load(applicationClassLoader, name -> lookUpProperty(name));
-
-Masked content = policy.mask(Section.CONTENT, map);       // maps, lists, strings, numbers, booleans, null
-Masked payload = policy.maskJson(Section.PAYLOAD, json);  // JSON text, masked by structure
-Masked others  = policy.maskAttributes(topLevelValues);   // body, exception.*, user.id, attributes
-
-content.value();  // a new masked copy; numbers are BigDecimal
-content.paths();  // for tenavu.masked_fields: paths, never values, at most 50 per call
-```
-
-Masking runs in the calling thread, never changes its input, never throws, and is not
-idempotent: do not feed an output through it again. What it cannot mask becomes `"[REDACTED]"`.
+Masking runs in the calling thread, never changes its input, never throws, and is not idempotent.
+What it cannot mask becomes `"[REDACTED]"`; `tenavu.masked_fields` lists the paths that were
+masked, never the values, at most 50 for one call. A policy that cannot be loaded stops the
+deployment.
 
 Configuration, all optional:
 

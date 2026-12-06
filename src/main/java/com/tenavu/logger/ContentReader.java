@@ -5,9 +5,9 @@
  */
 package com.tenavu.logger;
 
-import com.tenavu.logger.policy.DataPolicy;
-import com.tenavu.logger.policy.Masked;
-import com.tenavu.logger.policy.Section;
+import com.tenavu.logger.internal.policy.DataPolicy;
+import com.tenavu.logger.internal.policy.Masked;
+import com.tenavu.logger.internal.policy.Section;
 
 import java.io.IOException;
 import java.io.InputStream;

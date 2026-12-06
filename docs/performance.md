@@ -244,7 +244,7 @@ starts for each application), and the JMH run about five minutes.
 # only the debug session cases: JMH takes a pattern, so run it from the classpath of the profile
 (JAVA_HOME=$(mise where java@temurin-17) && export JAVA_HOME && mvn -Pbench test-compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt -Dmdep.includeScope=test \
   && java -classpath "target/classes:target/test-classes:$(cat target/cp.txt)" org.openjdk.jmh.Main \
-  -jvmArgsAppend -Dslf4j.provider=com.tenavu.logger.policy.CapturingLogs 'EventBenchmark.(infoContextJson|infoContextJsonNoSession|infoContextJsonSessionNoMatch|gateAndMatchNoMatch|markClientNoMatch)$')
+  -jvmArgsAppend -Dslf4j.provider=com.tenavu.logger.internal.policy.CapturingLogs 'EventBenchmark.(infoContextJson|infoContextJsonNoSession|infoContextJsonSessionNoMatch|gateAndMatchNoMatch|markClientNoMatch)$')
 
 # only the loops, after a build that installed the connector
 (JAVA_HOME=$(mise where java@temurin-17) && export JAVA_HOME && mvn -Pbench invoker:run@loops)

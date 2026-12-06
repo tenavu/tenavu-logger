@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.tenavu.logger.policy.DataPolicy;
+import com.tenavu.logger.internal.policy.DataPolicy;
 
 import java.net.URL;
 import java.net.URLClassLoader;
