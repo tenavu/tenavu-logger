@@ -309,6 +309,11 @@
     <set-variable variableName="levelBack" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "INFO")]' doc:name="INFO"/>
   </munit:after-test>
 
+  <flow name="bodies-service">
+    <http:listener config-ref="listener" path="/bodies" allowedMethods="POST" doc:name="The called system"/>
+    <set-payload value='#[output application/json --- {answer: "ok", password: "synthetic-password"}]' doc:name="Its answer"/>
+  </flow>
+
   <flow name="run-two-http-calls">
     <try doc:name="Handle">
       <tenavu-logger:log-request eventName="http.two" doc:name="Wrap two calls">
@@ -359,6 +364,56 @@
       <flow-ref name="find-http-events" doc:name="Find the events"/>
       <munit-tools:assert-that doc:name="At DEBUG" expression="#[vars.events[1].severity_text]" is="#[MunitTools::equalTo('DEBUG')]"/>
       <munit-tools:assert-that doc:name="Nothing of either answer" expression="#[keysOf(vars.events[1]) map ($ as String) filter ($ startsWith 'http.response.')]" is="#[MunitTools::equalTo([])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- outbound-request-logging: DEBUG in the scope, with tenavu.payload.enabled true (the build's system property) -->
+
+  <munit:test name="bodies-at-debug" description="Bodies at DEBUG">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="bodies-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "DEBUG")]' doc:name="tenavu.logger at DEBUG"/>
+      <set-payload value='#[output application/json --- {user: "u-1", password: "synthetic-password"}]' doc:name="The request body"/>
+      <tenavu-logger:log-request level="DEBUG" eventName="http.bodies" doc:name="Wrap the call">
+        <http:request config-ref="self" method="POST" path="/bodies" doc:name="Call"/>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="DEBUG was set" expression="#[vars.debug]" is="#[MunitTools::equalTo('set')]"/>
+      <munit-tools:assert-that doc:name="The flow reads the whole response" expression="#[payload.answer ++ payload.password]" is="#[MunitTools::equalTo('oksynthetic-password')]"/>
+      <set-variable variableName="marker" value="http.bodies" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Both events" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['client.start', 'client.end'])]"/>
+      <munit-tools:assert-that doc:name="Masked request" expression="#[vars.events[0].'tenavu.payload' == {user: 'u-1'}]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Masked response" expression="#[vars.events[1].'tenavu.payload' == {answer: 'ok'}]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Response header" expression="#[vars.events[1].'http.response.header.content-type'[0] startsWith 'application/json']" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="Nothing of the secret" expression="#[write(vars.events, 'application/json') contains 'synthetic-password']" is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="non-repeatable-response" description="Non-repeatable response">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="bodies-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "DEBUG")]' doc:name="tenavu.logger at DEBUG"/>
+      <set-payload value="no body of interest" doc:name="The request body"/>
+      <tenavu-logger:log-request level="DEBUG" eventName="http.stream" doc:name="Wrap the call">
+        <http:request config-ref="self" method="POST" path="/bodies" doc:name="Call">
+          <non-repeatable-stream/>
+        </http:request>
+      </tenavu-logger:log-request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="DEBUG was set" expression="#[vars.debug]" is="#[MunitTools::equalTo('set')]"/>
+      <munit-tools:assert-that doc:name="The flow reads the whole response" expression="#[payload.answer]" is="#[MunitTools::equalTo('ok')]"/>
+      <set-variable variableName="marker" value="http.stream" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Redacted" expression="#[vars.events[1].'tenavu.payload']" is="#[MunitTools::equalTo('[REDACTED]')]"/>
+      <munit-tools:assert-that doc:name="With a warning" expression='#[readUrl("file://" ++ p("tenavu.warnings"), "text/plain")]'
+        is='#[MunitTools::containsString("payload is a stream that is not repeatable")]'/>
     </munit:validation>
   </munit:test>
 </mule>

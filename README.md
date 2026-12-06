@@ -826,15 +826,26 @@ Java 17 and Maven 3.9. Public repositories only (Maven Central and MuleSoft's re
 
 ```bash
 mvn clean verify
+mvn clean verify -Pintegration
 ```
 
-It runs, in order: the JUnit tests, the MUnit suites of `src/test/munit` on Mule CE, the checks of
-the generated schema and of every line the suites wrote (`SchemaIT`, `EmittedLineIT`), and the
-applications of `src/it` against the installed connector (it installs the snapshot, and the
-applications of `src/it`, into the local repository). The ones that need a property of their own
-(an own header list, the logger at `DEBUG`, a wrong property or an expression in `loggerCategory`
-that must fail the deployment, and the automatic events, whose properties are read at deployment) are
-applications there, because all the suites of the connector's own build are one application.
+The first runs, in order, the JUnit tests, the MUnit suites of `src/test/munit` on Mule CE, and the
+checks of the generated schema and of every line the suites wrote (`SchemaIT`, `EmittedLineIT`). The
+second runs only the applications of `src/it` against the installed connector (it installs the
+snapshot, and the applications, into the local repository); it takes about three minutes. CI runs
+the two as two jobs, `build / verify` and `integration / verify`. The ones that need a
+property of their own are applications there, because all the suites of the connector's own build
+are one application. Each runs once for each set of properties (an invocation), since MUnit runs
+once in a Maven session:
+
+| Application | What only an application proves |
+| --- | --- |
+| `header-list` | an own header list and a hash key as a plain property, with the payload off |
+| `debug-session` | the debug session, with and without the payload |
+| `automatic-calls`, `automatic-flows`, `automatic-registration` | the automatic events, whose properties are read at deployment |
+| `summary` | the execution summary on, and off |
+| `company-policy` | a company jar of the policy |
+| `fail-automatic-switch`, `fail-debug-session` | a deployment that must fail |
 
 The cost of an event is measured by `mvn -Pbench verify`, which is not part of the build or of CI:
 [Performance](docs/performance.md) has the figures and says how to rerun them. JMH is in test scope

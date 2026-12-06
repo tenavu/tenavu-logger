@@ -2,7 +2,8 @@
 <!--
   The debug session (debug-session): hand-written events of an application whose session holds a
   client id, a business key and correlation ids, once with the payload enabled and once without.
-  The until of the session is written by setup.groovy: the contract allows 24 hours ahead at most.
+  The until of the session is computed by the build (build-helper timestamp-property): the contract
+  allows 24 hours ahead at most.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -52,6 +53,30 @@
 
   <build>
     <plugins>
+      <!-- The end of the session: 12 hours from now, in the form the contract names. The contract
+           allows 24 hours at most, so the application cannot hold a fixed date. The profiles pass it
+           as tenavu.debug.until. -->
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <version>3.6.1</version>
+        <executions>
+          <execution>
+            <id>debug-until</id>
+            <phase>initialize</phase>
+            <goals>
+              <goal>timestamp-property</goal>
+            </goals>
+            <configuration>
+              <name>tenavu.debug.until</name>
+              <pattern>yyyy-MM-dd'T'HH:mm:ss'Z'</pattern>
+              <timeZone>UTC</timeZone>
+              <unit>hour</unit>
+              <offset>12</offset>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.mule.tools.maven</groupId>
         <artifactId>mule-maven-plugin</artifactId>
@@ -103,6 +128,7 @@
                 <tenavu.debug.client_ids>client-1</tenavu.debug.client_ids>
                 <tenavu.debug.business_keys>ORDER-8841</tenavu.debug.business_keys>
                 <tenavu.debug.correlation_ids>corr-1,corr-caller,corr-floor,corr-big</tenavu.debug.correlation_ids>
+                <tenavu.debug.until>${tenavu.debug.until}</tenavu.debug.until>
               </systemPropertyVariables>
             </configuration>
           </plugin>
@@ -124,6 +150,7 @@
                 <tenavu.warnings>${project.build.directory}/debug-session-off-warnings.log</tenavu.warnings>
                 <tenavu.log.headers>content-type,accept,authorization,x-correlation-id</tenavu.log.headers>
                 <tenavu.debug.correlation_ids>corr-1</tenavu.debug.correlation_ids>
+                <tenavu.debug.until>${tenavu.debug.until}</tenavu.debug.until>
               </systemPropertyVariables>
             </configuration>
           </plugin>
