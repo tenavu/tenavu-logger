@@ -563,6 +563,9 @@ class LogEventTest {
     Call call = new Call();
     call.content = source("{\"orderId\":\"synthetic\"}", "text/plain");
     assertEquals("{\"orderId\":\"synthetic\"}", log(call).get("tenavu.content").asText());
+    // A secret held as text in text content is replaced as well (contract section 2).
+    call.content = source("{\"password\":\"synthetic\"}", "text/plain");
+    assertEquals("{\"[REDACTED]}", log(call).get("tenavu.content").asText());
     for (String type : List.of("text/xml", "application/xml", "text/json", "application/csv", "*/*")) {
       call.content = source("<a/>", type);
       assertEquals("[REDACTED]", log(call).get("tenavu.content").asText(), type);

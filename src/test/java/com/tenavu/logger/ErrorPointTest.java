@@ -184,6 +184,30 @@ class ErrorPointTest {
   }
 
   @Test
+  @DisplayName("Composite error nested past the depth limit, and one that shares its children")
+  void compositeErrorLimits() {
+    org.mule.runtime.api.message.Error chain =
+        Errors.of("HTTP", "NOT_FOUND", "not found", null, Errors.cause());
+    // 40 levels of composite errors over a child that repeats no data: past 32 it cannot tell.
+    for (int i = 0; i < 40; i++) {
+      chain = Errors.of("MULE", "COMPOSITE_ROUTING", "route " + i, null, Errors.cause(), List.of(chain));
+    }
+    Trace trace = new Trace("error").at(Severity.DEBUG);
+    trace.error = chain;
+    JsonNode event = trace.run();
+    assertFalse(event.has("exception.message"));
+    assertFalse(event.has("exception.stacktrace"));
+    // 40 levels that each list the next one twice: every error is looked at once, so it ends.
+    org.mule.runtime.api.message.Error shared = Errors.of("HTTP", "NOT_FOUND", "not found", null, null);
+    for (int i = 0; i < 20; i++) {
+      shared = Errors.of("MULE", "COMPOSITE_ROUTING", "route " + i, null, null, List.of(shared, shared));
+    }
+    org.mule.runtime.api.message.Error top = shared;
+    assertTrue(org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(5),
+        () -> !TracePointFields.repeatsData(top)));
+  }
+
+  @Test
   @DisplayName("Unknown failing component")
   void unknownFailingComponent() {
     for (String failing : new String[] {null, "", " @ x", "other-flow/processors/9 @ app:x.xml:1", "@@"}) {

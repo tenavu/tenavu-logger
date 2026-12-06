@@ -17,6 +17,8 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -342,7 +344,7 @@ final class TracePointFields {
       }
       // A database's message repeats the row and the statement, a fault's is its reason, and a
       // stack trace prints every message of its causes (contract section 1, "The fields").
-      boolean quiet = repeatsData(error, 0);
+      boolean quiet = repeatsData(error);
       if (!quiet) {
         put(fields, "exception.message", error.getDescription());
       }
@@ -364,19 +366,27 @@ final class TracePointFields {
   /**
    * Whether the error's description and stack trace repeat data: a DB error, a SOAP fault, or a
    * composite error (scatter-gather, parallel foreach) with one among its child errors, at any
-   * depth: its description repeats the message of each route.
+   * depth: its description repeats the message of each route. Each error is looked at once, so a
+   * graph that shares children is not walked again; past the depth limit it cannot tell, and it
+   * keeps the data out.
    */
-  static boolean repeatsData(Error error, int depth) {
+  static boolean repeatsData(Error error) {
+    return repeatsData(error, 0, Collections.newSetFromMap(new IdentityHashMap<>()));
+  }
+
+  private static boolean repeatsData(Error error, int depth, Set<Error> seen) {
     if (repeatsData(error.getErrorType())) {
       return true;
     }
     List<Error> children = error.getChildErrors();
-    if (children == null || depth >= MAX_CHILD_DEPTH) {
-      // Past the limit it cannot tell: it keeps the data out.
-      return children != null && !children.isEmpty();
+    if (children == null || children.isEmpty()) {
+      return false;
+    }
+    if (depth >= MAX_CHILD_DEPTH) {
+      return true;
     }
     for (Error child : children) {
-      if (child != null && repeatsData(child, depth + 1)) {
+      if (child != null && seen.add(child) && repeatsData(child, depth + 1, seen)) {
         return true;
       }
     }

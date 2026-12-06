@@ -81,9 +81,16 @@ class OutsideContentTest {
   }
 
   @Test
+  @DisplayName("Several segments")
+  void floorNameOverSeveralSegments() {
+    assertMasked(policy(""), map("com.acme.api.key", "k", "app.client.secret", "s", "x.track.data", "t"),
+        map(), "com.acme.api.key", "app.client.secret", "x.track.data");
+  }
+
+  @Test
   @DisplayName("Floor name elsewhere in the key")
   void floorNameElsewhereInTheKey() {
-    Map<String, Object> input = map("app.token.type", "opaque", "app.tokenizer", "opaque");
+    Map<String, Object> input = map("app.token.type", "opaque", "app.tokenizer", "opaque", "app.api.key.id", "1");
 
     assertMasked(policy(""), input, input);
   }

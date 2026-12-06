@@ -5,7 +5,7 @@
 ## 2. Detectors
 
 - [x] 2.1 `secret_assignment` in `CoreDetectors`, the single separators in `PanScanner`, the spaced IBAN and phone patterns, mod 97 without spaces. "Secret held as text", "Spaced IBAN and phone", "Single separators in a card number": `ContractVectorsTest` (floor and default vectors) and `MaskingTest` (unit, boundary cases).
-- [x] 2.2 A run of last segments as a floor name in the attribute rule. "Floor names over several segments": `ContractVectorsTest` (attributes vectors) and `OutsideContentTest`.
+- [x] 2.2 A run of last segments as a floor name in the attribute rule. "Floor names over several segments": `ContractVectorsTest` (attributes vectors) and `OutsideContentTest` (`floorNameOverSeveralSegments`).
 
 ## 3. Trace points
 
