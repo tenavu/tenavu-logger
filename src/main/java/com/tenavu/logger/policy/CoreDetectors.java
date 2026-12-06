@@ -27,9 +27,9 @@ final class CoreDetectors {
           "(?i)(?<![A-Za-z0-9_])Basic(?:[ \\t\\u00A0:+]|%20){1,8}[A-Za-z0-9+/=]{4,}"),
       detector("secret_assignment", DataClass.SECRET,
           text -> text.indexOf('=') >= 0 || text.indexOf(':') >= 0 || text.indexOf('>') >= 0, ANY,
-          "(?i)(?<![A-Za-z0-9_-])(?:client[_.-]?secret|secret|(?:access|refresh|id)[_.-]?token|token|(?:proxy[_.-]?)?authorization|(?:set[_.-]?)?cookie|(?:x[_.-]?)?api[_.-]?key|private[_.-]?key|passwd|password|pwd|cvv|cvc|pin|track[_.-]?data)\\\\?[\\\"']?[ \\t]{0,8}[=:][ \\t]{0,8}(?!REDACTED(?![^ \\t\\r\\n\\f\\\"'&<>]))(?:\\\\?\\\"[^\\\"\\r\\n]{1,256}\\\"|'[^'\\r\\n]{1,256}'|[^ \\t\\r\\n\\f\\\"'&<>]{1,256})",
+          "(?i)(?<![A-Za-z0-9_-])(?:client[_.-]?secret|secret|(?:access|refresh|id)[_.-]?token|token|(?:proxy[_.-]?)?authorization|(?:set[_.-]?)?cookie|(?:x[_.-]?)?api[_.-]?key|private[_.-]?key|passwd|password|pwd|cvv|cvc|pin|track[_.-]?data)\\\\?[\\\"']?[ \\t]{0,8}[=:][ \\t]{0,8}(?!(?-i:REDACTED)(?![^ \\t\\r\\n\\f\\\"'&<>]))(?:\\\\?\\\"[^\\\"\\r\\n]{1,256}\\\"|'[^'\\r\\n]{1,256}'|[^ \\t\\r\\n\\f\\\"'&<>]{1,256})",
           "(?i)(?<![A-Za-z0-9_-])(?:(?:proxy[_.-]?)?authorization|(?:set[_.-]?)?cookie)[ \\t]{0,8}:[ \\t]{0,8}[^\\r\\n]{1,512}",
-          "(?i)<(?:[A-Za-z][A-Za-z0-9_-]{0,31}:)?(?:client[_.-]?secret|secret|(?:access|refresh|id)[_.-]?token|token|(?:proxy[_.-]?)?authorization|(?:set[_.-]?)?cookie|(?:x[_.-]?)?api[_.-]?key|private[_.-]?key|passwd|password|pwd|cvv|cvc|pin|track[_.-]?data)(?:[ \\t][^<>]{0,256})?>[ \\t\\r\\n]{0,8}(?:<!\\[CDATA\\[)?[^<]{1,256}"),
+          "(?i)<(?:[A-Za-z][A-Za-z0-9._-]{0,31}:)?(?:client[_.-]?secret|secret|(?:access|refresh|id)[_.-]?token|token|(?:proxy[_.-]?)?authorization|(?:set[_.-]?)?cookie|(?:x[_.-]?)?api[_.-]?key|private[_.-]?key|passwd|password|pwd|cvv|cvc|pin|track[_.-]?data)(?:[ \\t\\r\\n][^<>]{0,256})?>[ \\t\\r\\n]{0,8}(?:<!\\[CDATA\\[)?[^<]{1,256}"),
       detector("pem_private_key", DataClass.SECRET, text -> text.indexOf('-') >= 0, ANY,
           "-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
               + "(?:[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|[\\s\\S]*)"));
@@ -38,9 +38,10 @@ final class CoreDetectors {
   static final List<Detector> NEUTRAL = List.of(
       detector("iban", DataClass.PERSONAL, CoreDetectors::hasDigit, Checksums::mod97,
           "(?<![A-Za-z0-9_])[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}(?![A-Za-z0-9_])",
-          "(?<![A-Za-z0-9_])[A-Z]{2}[0-9]{2}(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})(?![A-Za-z0-9_])"),
+          "(?<![A-Za-z0-9_])[A-Z]{2}[0-9]{2}(?: [A-Z0-9]{4}){2,8}(?![A-Za-z0-9_])",
+          "(?<![A-Za-z0-9_])[A-Z]{2}[0-9]{2}(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,3})(?![A-Za-z0-9_])"),
       detector("phone_e164", DataClass.PERSONAL, text -> text.indexOf('+') >= 0, ANY,
-          "\\+[1-9](?:[ .-]?[0-9]){7,14}(?![ .-]?[0-9])"),
+          "\\+[1-9](?:[ .-]?[0-9]){7,14}(?![0-9])"),
       detector("email", DataClass.PERSONAL, text -> text.indexOf('@') >= 0, ANY,
           "(?<![A-Za-z0-9._%+\\u0080-\\uFFFF-])[A-Za-z0-9._%+\\u0080-\\uFFFF-]{1,254}"
               + "@[A-Za-z0-9\\u0080-\\uFFFF-]{1,63}(?:\\.[A-Za-z0-9\\u0080-\\uFFFF-]{1,63}){1,126}"),

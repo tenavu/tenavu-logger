@@ -159,11 +159,13 @@ final class BusinessKey {
   }
 
   /**
-   * The value a call may carry: the value rule, printable ASCII only (so that it cannot add a
-   * header line) and nothing a detector of {@code core} matches; null otherwise.
+   * The value a call may carry: the value rule, no comma (a receiver does not adopt one),
+   * printable ASCII only (so that it cannot add a header line) and nothing a detector of
+   * {@code core} matches; null otherwise.
    */
   static String sent(DataPolicy core, Object value) {
     String key = value(value);
-    return key != null && key.chars().allMatch(c -> c >= ' ' && c <= '~') && passes(core, key) ? key : null;
+    return key != null && key.indexOf(',') < 0 && key.chars().allMatch(c -> c >= ' ' && c <= '~')
+        && passes(core, key) ? key : null;
   }
 }

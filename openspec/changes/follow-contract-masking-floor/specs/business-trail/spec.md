@@ -14,3 +14,10 @@ A received value that holds a comma SHALL NOT be adopted, as an intermediary may
 #### Scenario: Comma in the application's value
 - **WHEN** `businessKey` is `A,B`
 - **THEN** the events hold `A,B`
+
+### Requirement: Key with a comma is not sent on
+The expressions that give a business key to an outbound call SHALL give an empty map for a value that holds a comma, because a receiver does not adopt one (contract §1 "Business key", sending it on).
+
+#### Scenario: Comma in the key
+- **WHEN** the key held is `ORD,1`
+- **THEN** both expressions return an empty map
