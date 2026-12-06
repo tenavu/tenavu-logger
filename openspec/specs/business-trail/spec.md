@@ -77,7 +77,7 @@ The extension SHALL hold the keys of at most 10,000 executions with no end, drop
 - **THEN** the least recently used key is no longer held and one warning says the map is full
 
 ### Requirement: Business key received
-Without a usable `businessKey`, `server.start` SHALL adopt the request header `x-tenavu-business-key`, whatever its case, and `consumer.start` the JMS user property `tenavu_business_key`, from `messageAttributes`, under the same value rule and data policy. A header that arrives more than once SHALL NOT be adopted. A usable `businessKey` SHALL win. A start SHALL adopt only when the execution holds no key.
+Without a usable `businessKey`, `server.start` SHALL adopt the request header `x-tenavu-business-key`, whatever its case, and `consumer.start` the JMS user property `tenavu_business_key`, from `messageAttributes`, under the same value rule and data policy. A header that arrives more than once, or a received value that holds a comma, SHALL NOT be adopted (contract §1 "Business key"). A usable `businessKey` SHALL win. A start SHALL adopt only when the execution holds no key.
 
 #### Scenario: HTTP hop
 - **WHEN** a request carries `X-Tenavu-Business-Key: ORD-1` and `server.start` has no `businessKey`
@@ -103,6 +103,18 @@ Without a usable `businessKey`, `server.start` SHALL adopt the request header `x
 - **WHEN** the header is 5,000 characters long, or arrives twice
 - **THEN** no event has the field and the flow continues
 
+#### Scenario: Folded header
+- **WHEN** the request header is `A-1, B-2` and `server.start` has no `businessKey`
+- **THEN** no event has the field and the flow continues
+
+#### Scenario: Folded property
+- **WHEN** the JMS property `tenavu_business_key` is `A-1,B-2`
+- **THEN** no event has the field
+
+#### Scenario: Comma in the application's value
+- **WHEN** `businessKey` is `A,B`
+- **THEN** the events hold `A,B`
+
 ### Requirement: Adopting can be switched
 The property `tenavu.business_key.adopt` (`true` or `false`) SHALL say whether a received key is adopted. Absent or empty, the extension SHALL adopt unless `tenavu.api.layer` is `experience`. Another value SHALL fail the deployment, naming the property.
 
@@ -115,14 +127,14 @@ The property `tenavu.business_key.adopt` (`true` or `false`) SHALL say whether a
 - **THEN** the deployment fails and the message names `tenavu.business_key.adopt`
 
 ### Requirement: Business key sent
-`TenavuLogger::businessHeaders(value)` SHALL return `{"x-tenavu-business-key": v}` and `TenavuLogger::businessProperties(value)` `{"tenavu_business_key": v}`, `v` being the value after the value rule, as a string. Each SHALL return `{}`, never an error, when the rule leaves the value out, it holds a character outside printable ASCII or it matches a floor or neutral detector.
+`TenavuLogger::businessHeaders(value)` SHALL return `{"x-tenavu-business-key": v}` and `TenavuLogger::businessProperties(value)` `{"tenavu_business_key": v}`, `v` being the value after the value rule, as a string. Each SHALL return `{}`, never an error, when the rule leaves the value out, it holds a comma, it holds a character outside printable ASCII or it matches a floor or neutral detector.
 
 #### Scenario: Sent
 - **WHEN** an `http:request` has `TenavuLogger::businessHeaders(vars.key)` in its headers, `vars.key` being read from the target of `log-to-target` at `server.start`
 - **THEN** the receiver gets the header `x-tenavu-business-key` with the key the events hold
 
 #### Scenario: Nothing to send
-- **WHEN** the value is null, `jane@example.com`, a card number or holds a line break between characters
+- **WHEN** the value is null, `jane@example.com`, a card number, `ORD,1` or holds a line break between characters
 - **THEN** the function returns `{}` and the call runs without the header
 
 ### Requirement: Outcome category
