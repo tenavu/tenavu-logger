@@ -53,8 +53,12 @@ final class AutomaticCalls {
   private final Set<String> warned = ConcurrentHashMap.newKeySet();
   /** A component's parameters as the configuration has them, defaults included; empty when unreadable. */
   private final Function<ComponentLocation, Map<?, ?>> configured;
-  /** Whether what the operation at a location sends is the payload. */
+  /** What a component's XML writes, without the defaults; empty when unreadable. */
+  private final Function<ComponentLocation, Map<?, ?>> written;
+  /** Whether what the operation at a location sends is the payload, as the configuration has it (defaults too). */
   private final Map<String, Boolean> sendsPayload = new ConcurrentHashMap<>();
+  /** Whether the sending parameter of the operation at a location is written as the literal #[payload]. */
+  private final Map<String, Boolean> writesPayload = new ConcurrentHashMap<>();
   /** One rule per operation the configuration uses. */
   private final Map<String, AttributesRule> rules = new ConcurrentHashMap<>();
   /**
@@ -76,11 +80,23 @@ final class AutomaticCalls {
     this(loaded, connectors, property, extensions, configured, keys, categories, starts, DebugSession.NONE);
   }
 
-  /** {@code debug} is the application's debug session: its extra lines for the executions it matches. */
   AutomaticCalls(Shared.Loaded loaded, Set<String> connectors, Function<String, java.util.Optional<String>> property,
       Supplier<? extends Iterable<ExtensionModel>> extensions, Function<ComponentLocation, Map<?, ?>> configured,
       BusinessKeys keys, Categories categories, FlowStarts starts, DebugSession debug) {
+    this(loaded, connectors, property, extensions, configured, configured, keys, categories, starts, debug);
+  }
+
+  /**
+   * {@code debug} is the application's debug session: its extra lines for the executions it matches;
+   * {@code written} is what the XML of a component writes, which decides the payload of an automatic
+   * client.start.
+   */
+  AutomaticCalls(Shared.Loaded loaded, Set<String> connectors, Function<String, java.util.Optional<String>> property,
+      Supplier<? extends Iterable<ExtensionModel>> extensions, Function<ComponentLocation, Map<?, ?>> configured,
+      Function<ComponentLocation, Map<?, ?>> written, BusinessKeys keys, Categories categories, FlowStarts starts,
+      DebugSession debug) {
     this.debug = debug;
+    this.written = written;
     this.starts = starts;
     this.loaded = loaded;
     this.connectors = connectors;
@@ -241,8 +257,8 @@ final class AutomaticCalls {
       DebugSession.Probe probe = debug.probe(event.getCorrelationId(), key, keys, event.getContext().getId());
       // Only for the extra line of a matched execution, and only when what is sent is the literal
       // #[payload]; the connector's own events never read it, as no level of theirs is DEBUG.
-      ContentReader.Source sent = sends && probe != DebugSession.Probe.OFF ? LogOperations.source(message.getPayload())
-          : null;
+      ContentReader.Source sent = probe != DebugSession.Probe.OFF && writesPayload(location, connector, operation)
+          ? LogOperations.source(message.getPayload()) : null;
       Logger logger = categories.call(publish, connector, null, warnings);
       this.events = new OutboundCall(new LogEvent(loaded.policy(), warnings), context, warnings,
           new OutboundCall.Sink() {
@@ -315,8 +331,21 @@ final class AutomaticCalls {
     String parameter = AutomaticEvents.sent(connector, operation);
     return parameter != null && sendsPayload.computeIfAbsent(location.getLocation(), key -> {
       try {
-        Object written = configured.apply(location).get(parameter);
-        return AutomaticEvents.sendsPayload(connector, operation, written == null ? null : written.toString());
+        Object value = configured.apply(location).get(parameter);
+        return value != null && "#[payload]".equals(value.toString());
+      } catch (RuntimeException | LinkageError e) {
+        return false;
+      }
+    });
+  }
+
+  /** The parameter is written, as the literal expression and not as its default (the debug session's rule). */
+  private boolean writesPayload(ComponentLocation location, String connector, String operation) {
+    String parameter = AutomaticEvents.sent(connector, operation);
+    return parameter != null && writesPayload.computeIfAbsent(location.getLocation(), key -> {
+      try {
+        Object value = written.apply(location).get(parameter);
+        return AutomaticEvents.sendsPayload(connector, operation, value == null ? null : value.toString());
       } catch (RuntimeException | LinkageError e) {
         return false;
       }

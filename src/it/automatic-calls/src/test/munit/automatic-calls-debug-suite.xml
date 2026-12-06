@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The debug session over the automatic events: each test is described by the scenario of the
+  debug-session spec it proves. The events the application writes are in one file, the extra lines of
+  the session in another.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+  <munit:config name="automatic-calls-debug-suite.xml"/>
+
+  <sub-flow name="read-events">
+    <set-variable variableName="settled" value="#[%dw 2.0 import * from dw::Runtime --- true wait 700]" doc:name="An end may follow the answer"/>
+    <set-variable variableName="events" doc:name="The events the application wrote"
+      value='#[output application/java --- (((readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") default "") as String) splitBy "\n") filter ((line) -> line startsWith "{") map ((line) -> read(line, "application/json"))]'/>
+    <set-variable variableName="extras" doc:name="The extra lines of the session"
+      value='#[output application/java --- (((readUrl("file://" ++ p("tenavu.logger.extra.lines"), "text/plain") default "") as String) splitBy "\n") filter ((line) -> line startsWith "{") map ((line) -> read(line, "application/json"))]'/>
+  </sub-flow>
+
+
+  <munit:test name="proves-automatic-start" description="Automatic start">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="debug-payload"/>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="POST" path="/debug-payload" doc:name="Request /debug-payload">
+        <http:body>#[output application/json --- {order: "A-1"}]</http:body>
+        <http:headers>#[{"x-correlation-id": "dbg-start", "accept": "application/json"}]</http:headers>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The automatic start's extra line has the header and the payload" expression='#[(vars.extras filter ((e) -> e."tenavu.correlation_id" == "dbg-start") filter ((e) -> e."tenavu.trace_point" == "server.start")) map ((e) -> [e."http.request.header.accept", e."tenavu.payload".order])]' is='#[MunitTools::equalTo([[["application/json"], "A-1"]])]'/>
+      <munit-tools:assert-that doc:name="The original start has neither" expression='#[(vars.events filter ((e) -> e."tenavu.correlation_id" == "dbg-start") filter ((e) -> e."tenavu.trace_point" == "server.start")) map ((e) -> [e."http.request.header.accept"?, e."tenavu.payload"?])]' is='#[MunitTools::equalTo([[false, false]])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-payload-parameter" description="Payload parameter">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="debug-payload"/>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="POST" path="/debug-payload" doc:name="Request /debug-payload">
+        <http:body>#[output application/json --- {order: "A-1"}]</http:body>
+        <http:headers>#[{"x-correlation-id": "dbg-param"}]</http:headers>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="Four calls, and only the body written as #[payload] has a payload at its start" expression='#[(vars.extras filter ((e) -> e."tenavu.correlation_id" == "dbg-param") filter ((e) -> e."tenavu.trace_point" == "client.start")) map ((e) -> e."tenavu.payload".order)]' is='#[MunitTools::equalTo(["A-1"])]'/>
+      <munit-tools:assert-that doc:name="Each call's end has the response body" expression='#[(vars.extras filter ((e) -> e."tenavu.correlation_id" == "dbg-param") filter ((e) -> e."tenavu.trace_point" == "client.end")) map ((e) -> e."tenavu.payload"?)]' is='#[MunitTools::equalTo([true, true, true, true])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-payload-of-a-db-call" description="Payload of a db call">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="debug-db"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/debug-db" doc:name="Request /debug-db">
+        <http:headers>#[{"x-correlation-id": "dbg-db"}]</http:headers>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The call's events are written" expression='#[sizeOf(vars.events filter ((e) -> e."tenavu.correlation_id" == "dbg-db") filter ((e) -> e."tenavu.connector" == "db"))]' is='#[MunitTools::equalTo(2)]'/>
+      <munit-tools:assert-that doc:name="Neither has an extra line" expression='#[sizeOf(vars.extras filter ((e) -> e."tenavu.correlation_id" == "dbg-db") filter ((e) -> e."tenavu.connector" == "db"))]' is='#[MunitTools::equalTo(0)]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-unknown-connector" description="Unknown connector">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="debug-unknown"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/debug-unknown" doc:name="Request /debug-unknown">
+        <http:headers>#[{"x-correlation-id": "dbg-unknown"}]</http:headers>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The scope's events are written" expression='#[(vars.events filter ((e) -> e."tenavu.correlation_id" == "dbg-unknown") filter ((e) -> e."otel.event.name" == "debug.unknown")) map ((e) -> e."tenavu.trace_point")]' is='#[MunitTools::equalTo(["client.start", "client.end"])]'/>
+      <munit-tools:assert-that doc:name="Neither has an extra line, so no payload" expression='#[sizeOf(vars.extras filter ((e) -> e."tenavu.correlation_id" == "dbg-unknown") filter ((e) -> e."tenavu.trace_point" startsWith "client."))]' is='#[MunitTools::equalTo(0)]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-failed-call" description="Failed call">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="debug-fails"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/debug-fails" doc:name="Request /debug-fails">
+        <http:headers>#[{"x-correlation-id": "dbg-fails"}]</http:headers>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The end has the error and the response headers, and no payload" expression='#[(vars.extras filter ((e) -> e."tenavu.correlation_id" == "dbg-fails") filter ((e) -> e."tenavu.trace_point" == "client.end")) map ((e) -> [e."error.type", e."http.response.header.content-type", e."tenavu.payload"?])]' is='#[MunitTools::equalTo([["HTTP:NOT_FOUND", ["text/plain"], false]])]'/>
+      <munit-tools:assert-that doc:name="Its start has none either" expression='#[sizeOf((vars.extras filter ((e) -> e."tenavu.correlation_id" == "dbg-fails") filter ((e) -> e."tenavu.trace_point" == "client.start")) filter ((e) -> e."tenavu.payload"?))]' is='#[MunitTools::equalTo(0)]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-file-payload" description="Payload of a call of another connector">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="debug-file"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/debug-file" doc:name="Request /debug-file">
+        <http:headers>#[{"x-correlation-id": "dbg-file"}]</http:headers>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The write's start and the read's end have the content" expression='#[(vars.extras filter ((e) -> e."tenavu.correlation_id" == "dbg-file") filter ((e) -> e."tenavu.connector" == "file")) map ((e) -> [e."tenavu.trace_point", e."tenavu.payload"])]' is='#[MunitTools::equalTo([["client.start", "synthetic-file-content"], ["client.end", "synthetic-file-content"]])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-held-start" description="Held start">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="summary-own-start"/>
+      <munit:enable-flow-source value="service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/summary-own-start" doc:name="Request /summary-own-start">
+        <http:headers>#[{"x-correlation-id": "dbg-held", "client_id": "client-1"}]</http:headers>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="Only the hand-written start has an extra line" expression='#[(vars.extras filter ((e) -> e."tenavu.correlation_id" == "dbg-held") filter ((e) -> e."tenavu.trace_point" == "server.start")) map ((e) -> e.body)]' is='#[MunitTools::equalTo(["own start"])]'/>
+      <munit-tools:assert-that doc:name="The call matches by the client read at the held start" expression='#[(vars.extras filter ((e) -> e."tenavu.correlation_id" == "dbg-held") filter ((e) -> e."tenavu.trace_point" == "client.end")) map ((e) -> e."tenavu.connector")]' is='#[MunitTools::equalTo(["http"])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-payload-not-read" description="Payload not read">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="debug-nothing"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/debug-nothing" doc:name="Request /debug-nothing">
+        <http:headers>#[{"x-correlation-id": "dbg-other"}]</http:headers>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="A request that matches nothing has no extra line" expression='#[sizeOf(vars.extras filter ((e) -> e."tenavu.correlation_id" == "dbg-other"))]' is='#[MunitTools::equalTo(0)]'/>
+      <munit-tools:assert-that doc:name="Its automatic events carry no payload" expression='#[(vars.events filter ((e) -> e."tenavu.correlation_id" == "dbg-other")) map ((e) -> e."tenavu.payload"?)]' is='#[MunitTools::equalTo([false, false])]'/>
+    </munit:validation>
+  </munit:test>
+</mule>

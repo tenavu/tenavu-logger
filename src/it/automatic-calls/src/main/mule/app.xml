@@ -20,6 +20,9 @@
         http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
         http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
 
+  <!-- The end of the debug session (prebuild.groovy): the contract allows 24 hours ahead at most. -->
+  <configuration-properties file="debug-until.properties" doc:name="The end of the session"/>
+
   <http:listener-config name="listener" doc:name="Listener">
     <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
   </http:listener-config>
@@ -273,5 +276,66 @@
   <flow name="summary-own-start">
     <http:listener config-ref="listener" path="/summary-own-start" doc:name="Source"><http:error-response statusCode="500"/></http:listener>
     <flow-ref name="summary-referenced" doc:name="The referenced flow"/>
+  </flow>
+
+  <!-- debug-session: flows with a listener, so that their automatic events are matched. -->
+  <flow name="debug-payload">
+    <http:listener config-ref="listener" path="/debug-payload" doc:name="Source"/>
+    <http:request config-ref="self" method="POST" path="/service" doc:name="Body is the payload">
+      <http:body>#[payload]</http:body>
+    </http:request>
+    <http:request config-ref="self" method="POST" path="/service" doc:name="No body written"/>
+    <http:request config-ref="self" method="POST" path="/service" doc:name="Body with spaces">
+      <http:body>#[ payload ]</http:body>
+    </http:request>
+    <http:request config-ref="self" method="POST" path="/service" doc:name="Body is something else">
+      <http:body>#["fixed"]</http:body>
+    </http:request>
+  </flow>
+
+  <flow name="debug-db">
+    <http:listener config-ref="listener" path="/debug-db" doc:name="Source"/>
+    <db:select config-ref="h2" doc:name="Select">
+      <db:sql>SELECT 1</db:sql>
+    </db:select>
+    <set-payload value="done" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="debug-file">
+    <http:listener config-ref="listener" path="/debug-file" doc:name="Source"/>
+    <set-payload value="synthetic-file-content" mimeType="text/plain" doc:name="The content"/>
+    <file:write config-ref="files" path="#[p('tenavu.test.output') ++ '/debug-file.txt']" doc:name="Writes the payload">
+      <file:content>#[payload]</file:content>
+    </file:write>
+    <file:read config-ref="files" path="#[p('tenavu.test.output') ++ '/debug-file.txt']" doc:name="Read"/>
+  </flow>
+
+  <flow name="debug-fails">
+    <http:listener config-ref="listener" path="/debug-fails" doc:name="Source"/>
+    <try doc:name="Keep the error">
+      <http:request config-ref="self" method="GET" path="/nothing-listens-here" doc:name="Not found"/>
+      <error-handler>
+        <on-error-continue doc:name="Caught"/>
+      </error-handler>
+    </try>
+  </flow>
+
+  <flow name="debug-unknown">
+    <http:listener config-ref="listener" path="/debug-unknown" doc:name="Source"/>
+    <tenavu-logger:log-request eventName="debug.unknown" doc:name="Wrap">
+      <flow-ref name="debug-selects" doc:name="A flow that calls db:select"/>
+    </tenavu-logger:log-request>
+    <set-payload value="done" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="debug-selects">
+    <db:select config-ref="h2" doc:name="Select">
+      <db:sql>SELECT 1</db:sql>
+    </db:select>
+  </flow>
+
+  <flow name="debug-nothing">
+    <http:listener config-ref="listener" path="/debug-nothing" doc:name="Source"/>
+    <set-payload value="mine" mimeType="text/plain" doc:name="Payload"/>
   </flow>
 </mule>

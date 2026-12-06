@@ -542,4 +542,20 @@ class DebugSessionTest {
     assertFalse(extra.has("tenavu.summary"));
     assertEquals(0, starts.size());
   }
+
+  @Test
+  @DisplayName("Payload not read: with no session no automatic event has it, and a matched request's extra line does")
+  void payloadNotRead() {
+    Map<String, String> payload = properties("tenavu.payload.enabled", "true");
+    run(deploy(payload), event("p", new Request("ORD-1")));
+    assertEquals(2, logger.messages.size());
+    logger.messages.forEach(message -> assertFalse(message.contains("\"tenavu.payload\""), message));
+    assertEquals(0, debugLogger.messages.size());
+
+    Map<String, String> matched = correlation("c-q");
+    matched.put("tenavu.payload.enabled", "true");
+    run(deploy(matched), event("q", new Request("ORD-2")));
+    assertTrue(line(debugLogger, 0).has("tenavu.payload"));
+    assertFalse(line(logger, 2).has("tenavu.payload"));
+  }
 }

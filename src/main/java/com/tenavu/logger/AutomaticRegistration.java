@@ -87,7 +87,8 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
     }
     if (automatic.calls()) {
       calls = new AutomaticCalls(loaded, automatic.connectors(), properties::resolveStringProperty,
-          this::extensions, location -> FlowModel.parameters(locator, location.getLocation()), Shared.KEYS,
+          this::extensions, location -> FlowModel.parameters(locator, location.getLocation()),
+          location -> FlowModel.written(locator, location.getLocation()), Shared.KEYS,
           Shared.CATEGORIES, Shared.STARTS, Shared.DEBUG);
       if (automatic.connectors().contains("http")) {
         responseListener = listener(calls);

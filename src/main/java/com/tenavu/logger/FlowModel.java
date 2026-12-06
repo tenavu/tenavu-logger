@@ -3,8 +3,9 @@
  * start"). Why: it only chooses how early the automatic start is written; the cancellation itself
  * happens at run time. It follows flow-ref and referenced error handlers. What cannot be read, an
  * expression as tracePoint and a dynamic flow-ref count as able to log a start. The parameters of
- * a component come from an internal annotation key, read here only (the call events read what an
- * operation sends through parameters()). What can go wrong: nothing is
+ * a component come from an internal annotation key, read here only (defaults included). Whether a
+ * call's sending parameter is written, for the debug session, is read from the component's own XML
+ * (written()), which holds no default. What can go wrong: nothing is
  * thrown; a configuration that cannot be read holds every start to the end.
  */
 package com.tenavu.logger;
@@ -80,6 +81,64 @@ final class FlowModel {
     Object parameters = locator.find(Location.builderFromStringRepresentation(path).build())
         .map(component -> component.getAnnotation(PARAMETERS)).orElse(null);
     return parameters instanceof Map<?, ?> map ? map : Map.of();
+  }
+
+  /**
+   * What the XML of the component at this path writes, by name and without the defaults the runtime
+   * adds: its attributes and the text of its leaf elements (a body or a content is one), by local
+   * name. Empty when the source cannot be read. Why not the parameters of the annotation: they hold
+   * the defaults, and a body left unwritten would read as the literal payload.
+   */
+  static Map<String, String> written(ConfigurationComponentLocator locator, String path) {
+    try {
+      String xml = locator.find(Location.builderFromStringRepresentation(path).build())
+          .map(Component::getDslSource).orElse(null);
+      return xml == null ? Map.of() : written(xml);
+    } catch (RuntimeException | LinkageError e) {
+      return Map.of();
+    }
+  }
+
+  static Map<String, String> written(String xml) {
+    try {
+      javax.xml.parsers.DocumentBuilderFactory factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+      factory.setNamespaceAware(false);
+      factory.setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true);
+      factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+      factory.setXIncludeAware(false);
+      factory.setExpandEntityReferences(false);
+      org.w3c.dom.Element root = factory.newDocumentBuilder()
+          .parse(new org.xml.sax.InputSource(new java.io.StringReader(xml))).getDocumentElement();
+      Map<String, String> written = new HashMap<>();
+      collect(root, written, true);
+      return written;
+    } catch (java.io.IOException | javax.xml.parsers.ParserConfigurationException | org.xml.sax.SAXException
+        | RuntimeException e) {
+      return Map.of();
+    }
+  }
+
+  private static void collect(org.w3c.dom.Element element, Map<String, String> written, boolean root) {
+    if (root) {
+      org.w3c.dom.NamedNodeMap attributes = element.getAttributes();
+      for (int i = 0; i < attributes.getLength(); i++) {
+        written.put(local(attributes.item(i).getNodeName()), attributes.item(i).getNodeValue());
+      }
+    }
+    boolean leaf = true;
+    for (org.w3c.dom.Node child = element.getFirstChild(); child != null; child = child.getNextSibling()) {
+      if (child instanceof org.w3c.dom.Element nested) {
+        leaf = false;
+        collect(nested, written, false);
+      }
+    }
+    if (leaf && !root) {
+      written.put(local(element.getNodeName()), element.getTextContent());
+    }
+  }
+
+  private static String local(String name) {
+    return name.substring(name.indexOf(':') + 1);
   }
 
   /** The model of the deployed configuration. */
