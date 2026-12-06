@@ -453,6 +453,9 @@
         <configuration>
           <projectsDirectory>src/it</projectsDirectory>
           <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
+          <!-- The applications are independent and take most of the build (12 of 13.5 minutes in CI
+               when run one by one); measured 7:03 serial and 3:25 on 4 threads (SW-359). -->
+          <parallelThreads>4</parallelThreads>
           <pomIncludes>
             <pomInclude>*/pom.xml</pomInclude>
           </pomIncludes>
