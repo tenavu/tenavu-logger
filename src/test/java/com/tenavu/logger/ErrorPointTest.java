@@ -155,6 +155,35 @@ class ErrorPointTest {
   }
 
   @Test
+  @DisplayName("Composite error that holds a database error or a SOAP fault")
+  void compositeError() {
+    String leak = "Unique index violation: VALUES ( 42, 'Jane Doe' )";
+    org.mule.runtime.api.message.Error db = Errors.of("DB", "QUERY_EXECUTION", leak, null, Errors.cause());
+    org.mule.runtime.api.message.Error fault = Errors.of("WSC", "SOAP_FAULT", leak, null, Errors.cause());
+    org.mule.runtime.api.message.Error http = Errors.of("HTTP", "NOT_FOUND", "not found", null, Errors.cause());
+    // The scatter-gather and the parallel foreach raise the same type; the fault sits two levels down.
+    List<org.mule.runtime.api.message.Error> nested = List.of(http,
+        Errors.of("MULE", "COMPOSITE_ROUTING", leak, null, null, List.of(fault)));
+    for (List<org.mule.runtime.api.message.Error> children : List.of(List.of(db), List.of(http, db), nested)) {
+      Trace trace = new Trace("error").at(Severity.DEBUG);
+      trace.error = Errors.of("MULE", "COMPOSITE_ROUTING", "Exception(s) were found for route(s): 0: " + leak, null,
+          Errors.cause(), children);
+      JsonNode event = trace.run();
+      assertEquals("MULE:COMPOSITE_ROUTING", event.get("error.type").asText());
+      assertFalse(event.has("exception.message"), children.toString());
+      assertFalse(event.has("exception.stacktrace"), children.toString());
+      assertFalse(trace.line.contains("Jane Doe"), trace.line);
+    }
+    // Children that repeat no data: the description and the stack trace stay.
+    Trace trace = new Trace("error").at(Severity.DEBUG);
+    trace.error = Errors.of("MULE", "COMPOSITE_ROUTING", "Exception(s) were found for route(s): 0: not found", null,
+        Errors.cause(), List.of(http, http));
+    JsonNode event = trace.run();
+    assertTrue(event.has("exception.message"));
+    assertTrue(event.has("exception.stacktrace"));
+  }
+
+  @Test
   @DisplayName("Unknown failing component")
   void unknownFailingComponent() {
     for (String failing : new String[] {null, "", " @ x", "other-flow/processors/9 @ app:x.xml:1", "@@"}) {

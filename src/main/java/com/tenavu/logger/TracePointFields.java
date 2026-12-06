@@ -248,10 +248,10 @@ final class TracePointFields {
     if (value == null) {
       return null;
     }
-    String key = BusinessKey.value(value);
+    String key = BusinessKey.received(value);
     if (key == null) {
       warnings.warn(BusinessKey.FIELD, "received", "the received business key is not adopted: "
-          + "not a value of 1 to " + BusinessKey.MAX_CODE_POINTS + " characters");
+          + "not a value of 1 to " + BusinessKey.MAX_CODE_POINTS + " characters without a comma");
     }
     return key;
   }
@@ -342,7 +342,7 @@ final class TracePointFields {
       }
       // A database's message repeats the row and the statement, a fault's is its reason, and a
       // stack trace prints every message of its causes (contract section 1, "The fields").
-      boolean quiet = repeatsData(type);
+      boolean quiet = repeatsData(error, 0);
       if (!quiet) {
         put(fields, "exception.message", error.getDescription());
       }
@@ -358,7 +358,32 @@ final class TracePointFields {
     }
   }
 
-  /** Whether the error's description and stack trace repeat data: a DB error or a SOAP fault. */
+  /** How deep the child errors are followed; a composite error nests a few levels at most. */
+  private static final int MAX_CHILD_DEPTH = 32;
+
+  /**
+   * Whether the error's description and stack trace repeat data: a DB error, a SOAP fault, or a
+   * composite error (scatter-gather, parallel foreach) with one among its child errors, at any
+   * depth: its description repeats the message of each route.
+   */
+  static boolean repeatsData(Error error, int depth) {
+    if (repeatsData(error.getErrorType())) {
+      return true;
+    }
+    List<Error> children = error.getChildErrors();
+    if (children == null || depth >= MAX_CHILD_DEPTH) {
+      // Past the limit it cannot tell: it keeps the data out.
+      return children != null && !children.isEmpty();
+    }
+    for (Error child : children) {
+      if (child != null && repeatsData(child, depth + 1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether the type is a DB type or a SOAP fault. */
   static boolean repeatsData(ErrorType type) {
     return type != null && ("DB".equals(type.getNamespace())
         || ("WSC".equals(type.getNamespace()) && "SOAP_FAULT".equals(type.getIdentifier())));

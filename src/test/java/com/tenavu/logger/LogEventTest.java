@@ -561,8 +561,8 @@ class LogEventTest {
   @DisplayName("JSON and Java values, XML content, No content: the media type decides")
   void mediaTypeDecides() {
     Call call = new Call();
-    call.content = source("{\"password\":\"synthetic\"}", "text/plain");
-    assertEquals("{\"password\":\"synthetic\"}", log(call).get("tenavu.content").asText());
+    call.content = source("{\"orderId\":\"synthetic\"}", "text/plain");
+    assertEquals("{\"orderId\":\"synthetic\"}", log(call).get("tenavu.content").asText());
     for (String type : List.of("text/xml", "application/xml", "text/json", "application/csv", "*/*")) {
       call.content = source("<a/>", type);
       assertEquals("[REDACTED]", log(call).get("tenavu.content").asText(), type);

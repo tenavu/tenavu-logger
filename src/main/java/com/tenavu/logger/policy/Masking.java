@@ -296,8 +296,9 @@ final class Masking {
         out.put(key, envelope(key, value));
         continue;
       }
-      // The whole key or its last segment: "client.secret" and "service.token" alike.
-      if (Names.isFloor(key) || Names.isFloor(key.substring(key.lastIndexOf('.') + 1))) {
+      // The whole key or any run of its last segments: "client.secret", "service.token" and
+      // "com.acme.api.key" alike.
+      if (endsInFloorName(key)) {
         paths.add(key);
         continue;
       }
@@ -316,6 +317,19 @@ final class Masking {
       out.put(key, guarded(key, () -> attribute(value, key)));
     }
     return out;
+  }
+
+  /** Whether the key, or a run of its last dot-separated segments, is a floor name. */
+  private static boolean endsInFloorName(String key) {
+    if (Names.isFloor(key)) {
+      return true;
+    }
+    for (int dot = key.indexOf('.'); dot >= 0; dot = key.indexOf('.', dot + 1)) {
+      if (Names.isFloor(key.substring(dot + 1))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** An envelope field is one value of an accepted type; only the masked paths are a list. */

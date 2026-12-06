@@ -34,7 +34,10 @@ class MaskingTest {
         Arguments.of("bearer", "bB", "bEARER abcdefgh12"),
         Arguments.of("basic", "bB", "BASIC dTpw"),
         Arguments.of("pem_private_key", "-", "-----BEGIN PRIVATE KEY-----\nMII"),
+        Arguments.of("secret_assignment", "=:>", "password=abc"),
+        Arguments.of("secret_assignment", "=:>", "<token>abc</token>"),
         Arguments.of("iban", "0123456789", "GB82WEST12345698765432"),
+        Arguments.of("iban", "0123456789", "GB82 WEST 1234 5698 7654 32"),
         Arguments.of("phone_e164", "+", "+447700900123"),
         Arguments.of("email", "@", "a@example.com"),
         Arguments.of("ip_address", ".:", "203.0.113.7"),
@@ -153,6 +156,30 @@ class MaskingTest {
     Object second = policy.mask(Section.CONTENT, map("h", "Bearer bbbbbbbbbbbb")).value();
 
     assertEquals(first, second);
+  }
+
+  @Test
+  void aSecretHeldAsTextIsReplacedWithinItsLimits() {
+    DataPolicy policy = new Fixture(root).load();
+    String longValue = "x".repeat(300);
+
+    Masked masked = policy.mask(Section.CONTENT, map(
+        "longer", "newPassword=abc db_password=x token_type=bearer",
+        "placeholder", "page=2&access_token=REDACTED",
+        "limit", "token=" + longValue,
+        "spaces", "pin  :  1234 ok",
+        "case", "CLIENTSECRET=abc",
+        "twoTabs", "4111\t\t1111\t\t1111\t\t1111"));
+
+    assertEquals(map(
+        "longer", "newPassword=abc db_password=x token_type=bearer",
+        "placeholder", "page=2&access_token=REDACTED",
+        // The value is read up to 256 characters; what is left of it stays (a documented limit).
+        "limit", "[REDACTED]" + "x".repeat(44),
+        "spaces", "[REDACTED] ok",
+        "case", "[REDACTED]",
+        "twoTabs", "4111\t\t1111\t\t1111\t\t1111"), masked.value());
+    assertEquals(List.of("content.limit", "content.spaces", "content.case"), masked.paths());
   }
 
   @Test

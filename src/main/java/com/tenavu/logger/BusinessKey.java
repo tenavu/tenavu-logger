@@ -69,6 +69,15 @@ final class BusinessKey {
     return trimmed.isEmpty() || trimmed.codePointCount(0, trimmed.length()) > MAX_CODE_POINTS ? null : trimmed;
   }
 
+  /**
+   * A value received in a header or a property: the value rule, and no comma, because an
+   * intermediary may fold a repeated header into one line "A, B" (RFC 9110). Null otherwise.
+   */
+  static String received(Object value) {
+    String key = value(value);
+    return key == null || key.indexOf(',') >= 0 ? null : key;
+  }
+
   /** U+0009, U+000A, U+000C, U+000D and U+0020, and no other. */
   private static boolean isSpace(char c) {
     return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r';
