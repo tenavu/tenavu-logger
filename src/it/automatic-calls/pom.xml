@@ -90,6 +90,30 @@
 
   <build>
     <plugins>
+      <!-- The end of the debug session: 12 hours from now, in the form the contract names. The contract
+           allows 24 hours at most, so the application cannot hold a fixed date. The profile that
+           has a session passes it as tenavu.debug.until. -->
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <version>3.6.1</version>
+        <executions>
+          <execution>
+            <id>debug-until</id>
+            <phase>initialize</phase>
+            <goals>
+              <goal>timestamp-property</goal>
+            </goals>
+            <configuration>
+              <name>tenavu.debug.until</name>
+              <pattern>yyyy-MM-dd'T'HH:mm:ss'Z'</pattern>
+              <timeZone>UTC</timeZone>
+              <unit>hour</unit>
+              <offset>12</offset>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.mule.tools.maven</groupId>
         <artifactId>mule-maven-plugin</artifactId>
@@ -210,6 +234,7 @@
                 <tenavu.log.headers>content-type,accept,x-correlation-id</tenavu.log.headers>
                 <tenavu.debug.client_ids>client-1</tenavu.debug.client_ids>
                 <tenavu.debug.correlation_ids>dbg-start,dbg-param,dbg-db,dbg-file,dbg-fails,dbg-unknown</tenavu.debug.correlation_ids>
+                <tenavu.debug.until>${tenavu.debug.until}</tenavu.debug.until>
               </systemPropertyVariables>
             </configuration>
           </plugin>
