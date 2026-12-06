@@ -30,6 +30,19 @@
     </license>
   </licenses>
 
+  <developers>
+    <developer>
+      <name>Bruno Souza</name>
+      <url>https://github.com/brunosouzas</url>
+    </developer>
+  </developers>
+
+  <scm>
+    <connection>scm:git:https://github.com/tenavu/tenavu-logger.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/tenavu/tenavu-logger.git</developerConnection>
+    <url>https://github.com/tenavu/tenavu-logger</url>
+  </scm>
+
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -472,6 +485,79 @@
   </pluginRepositories>
 
   <profiles>
+    <!--
+      mvn -Prelease deploy: what Maven Central asks of a release, and only then, so that the default
+      build stays light: the sources and the javadoc as jars, the signature (gpg) and the upload to
+      the Central Portal (server id "central", its token). The release workflow runs it on a tag,
+      with -DskipTests (the tests ran on the release pull request and in the workflow's gate).
+      -Dgpg.skip builds the same files without signing, to look at them.
+    -->
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-source-plugin</artifactId>
+            <version>3.4.0</version>
+            <executions>
+              <execution>
+                <id>attach-sources</id>
+                <goals>
+                  <goal>jar-no-fork</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-javadoc-plugin</artifactId>
+            <version>3.12.0</version>
+            <executions>
+              <execution>
+                <id>attach-javadocs</id>
+                <goals>
+                  <goal>jar</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.8</version>
+            <executions>
+              <execution>
+                <id>sign-artifacts</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+                <configuration>
+                  <!-- The key comes from the environment of the workflow, never a prompt. -->
+                  <gpgArguments>
+                    <arg>--pinentry-mode</arg>
+                    <arg>loopback</arg>
+                  </gpgArguments>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <!-- The bundle is validated and published by the workflow's own step, not by default. -->
+              <autoPublish>true</autoPublish>
+              <waitUntil>published</waitUntil>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
     <!--
       mvn -Punit verify: the JUnit tests alone (compile, test, package), the answer to a change in
       about a minute. The MUnit suites and the checks of the lines are the default build's; CI runs
