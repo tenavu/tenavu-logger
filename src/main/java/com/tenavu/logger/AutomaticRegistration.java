@@ -80,14 +80,16 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
     if (automatic.flows()) {
       flows = new AutomaticFlows(loaded, automatic.exclude(),
           () -> FlowModel.read(locator, muleContext.getConfiguration().getDefaultErrorHandlerName()),
-          Shared.EXECUTIONS, Shared.STARTS, Shared.KEYS, Shared.CATEGORIES, TracePointFields.places(() -> locator));
+          Shared.EXECUTIONS, Shared.STARTS, Shared.KEYS, Shared.CATEGORIES, TracePointFields.places(() -> locator),
+          Shared.DEBUG);
       flowListener = listener(flows);
       notifications.registerListener(flowListener);
     }
     if (automatic.calls()) {
       calls = new AutomaticCalls(loaded, automatic.connectors(), properties::resolveStringProperty,
-          this::extensions, location -> FlowModel.parameters(locator, location.getLocation()), Shared.KEYS,
-          Shared.CATEGORIES, Shared.STARTS);
+          this::extensions, location -> FlowModel.parameters(locator, location.getLocation()),
+          location -> FlowModel.written(locator, location.getLocation()), Shared.KEYS,
+          Shared.CATEGORIES, Shared.STARTS, Shared.DEBUG);
       if (automatic.connectors().contains("http")) {
         responseListener = listener(calls);
         notifications.registerListener(responseListener);

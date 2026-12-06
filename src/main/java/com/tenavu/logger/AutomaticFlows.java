@@ -39,12 +39,22 @@ final class AutomaticFlows {
   private final Categories categories;
   /** The location of a failing component, for the summary's error. */
   private final Function<String, TracePointFields.Place> places;
-  private final TracePointFields context = new TracePointFields(new ContextReader());
+  private final ContextReader contextReader = new ContextReader();
+  private final TracePointFields context = new TracePointFields(contextReader);
+  private final DebugSession debug;
   private final Set<String> warned = ConcurrentHashMap.newKeySet();
   private volatile FlowModel model;
 
   AutomaticFlows(Shared.Loaded loaded, Set<String> exclude, Supplier<FlowModel> reader, Executions executions,
       FlowStarts starts, BusinessKeys keys, Categories categories, Function<String, TracePointFields.Place> places) {
+    this(loaded, exclude, reader, executions, starts, keys, categories, places, DebugSession.NONE);
+  }
+
+  /** {@code debug} is the application's debug session: its extra lines for the executions it matches. */
+  AutomaticFlows(Shared.Loaded loaded, Set<String> exclude, Supplier<FlowModel> reader, Executions executions,
+      FlowStarts starts, BusinessKeys keys, Categories categories, Function<String, TracePointFields.Place> places,
+      DebugSession debug) {
+    this.debug = debug;
     this.places = places;
     this.loaded = loaded;
     this.exclude = exclude;
@@ -108,15 +118,65 @@ final class AutomaticFlows {
     // Also when the logger is off: later events need the key.
     TracePointFields.Trail trail = context.trail(id, point, null, messageAttributes,
         loaded.settings().adopt(), keys, loaded.policy(), warnings);
+    // Before the level check, like the key: the client is read whether or not the start is written.
+    Extra extra = extraOfStart(id, point, source, event, messageAttributes, trail, now, flow, warnings);
     Logger logger = categories.operation(point, null, warnings);
-    if (!Severity.INFO.isEnabled(logger)) {
+    Runnable original = null;
+    if (Severity.INFO.isEnabled(logger)) {
+      TracePointFields.Derived derived = context.derive(new TracePointFields.Inputs(point, Severity.INFO,
+          messageAttributes, LogOperations.held(event.getMessage().getPayload()), null, null, null,
+          Triggers.of(source.getNamespace(), source.getName()), List.of(), null), warnings);
+      LogEvent.Context of = loaded.context(event.getCorrelationId(), flow, trail);
+      original = () -> write(logger, Severity.INFO, of, STARTED, point, derived, null, now, flow);
+    }
+    if (extra == null) {
+      return original;
+    }
+    // Held with the start: written when it is, and dropped when a hand-written start replaces it.
+    Runnable first = original;
+    return () -> {
+      if (first != null) {
+        first.run();
+      }
+      debug.emitHeld(extra.match(), extra.line(), warnings);
+    };
+  }
+
+  /** The extra line of a matched start, built when the start is handled, and the match that asks it again. */
+  private record Extra(DebugSession.Match match, LogEvent.Built line) {
+  }
+
+  /**
+   * The debug session at a start: reads the client id (the mark holds from this event on, written
+   * or not, held or not), matches, and builds the extra line with what DEBUG adds, the payload
+   * included, before the flow reads the inbound stream. Null when nothing is to be written.
+   */
+  private Extra extraOfStart(String id, String point, ComponentIdentifier source, Event event,
+      Object messageAttributes, TracePointFields.Trail trail, Instant now, String flow, Warnings warnings) {
+    if (!debug.open()) {
       return null;
     }
-    TracePointFields.Derived derived = context.derive(new TracePointFields.Inputs(point, Severity.INFO,
-        messageAttributes, LogOperations.held(event.getMessage().getPayload()), null, null, null,
-        Triggers.of(source.getNamespace(), source.getName()), List.of(), null), warnings);
-    LogEvent.Context of = loaded.context(event.getCorrelationId(), flow, trail);
-    return () -> write(logger, Severity.INFO, of, STARTED, point, derived, null, now, flow);
+    try {
+      if (TracePoints.SERVER_START.equals(point)) {
+        debug.markClient(id, messageAttributes, contextReader, keys, warnings);
+      }
+      DebugSession.Match match = debug.match(event.getCorrelationId(), trail.businessKey(), keys, id);
+      if (match == null || debug.ask(match) == null) {
+        return null;
+      }
+      TracePointFields.Derived derived = context.derive(new TracePointFields.Inputs(point, Severity.DEBUG,
+          messageAttributes, LogOperations.held(event.getMessage().getPayload()), null, null, null,
+          Triggers.of(source.getNamespace(), source.getName()), loaded.settings().headers(), null), warnings);
+      LogEvent.Fields fields = new LogEvent.Fields(STARTED, null, point, null, null, null,
+          LogOperations.source(event.getMessage().getPayload()), null, null, derived, null);
+      LogEvent.Built line = new LogEvent(loaded.policy(), warnings)
+          .extra(loaded.context(event.getCorrelationId(), flow, trail), Severity.INFO, fields, now);
+      return line == null ? null : new Extra(match, line);
+    } catch (RuntimeException | StackOverflowError | LinkageError e) {
+      warnings.warn("debug", "start", "the extra line of the automatic start could not be built ("
+          + e.getClass().getName() + ")");
+      return null;
+    }
   }
 
   /** PROCESS_END, or PROCESS_COMPLETE with an exception: {@code error} is whether one left the flow. */
@@ -151,15 +211,47 @@ final class AutomaticFlows {
     }
     Severity severity = error ? Severity.ERROR : Severity.INFO;
     Logger logger = categories.operation(point, null, warnings);
-    if (!severity.isEnabled(logger)) {
-      return;
+    boolean debugging = debug.open();
+    boolean written = severity.isEnabled(logger);
+    Instant now = written || debugging ? Instant.now() : null;
+    if (written) {
+      TypedValue<?> status = event.getVariables().get("httpStatus");
+      TracePointFields.Derived derived = context.derive(new TracePointFields.Inputs(point, severity, null,
+          LogOperations.held(event.getMessage().getPayload()), error ? Boolean.TRUE : null,
+          status == null ? null : status.getValue(), ended.durationMs(), null, List.of(), null), warnings);
+      write(logger, severity, loaded.context(event.getCorrelationId(), flow, trail), error ? FAILED : FINISHED,
+          point, derived, summary(ended, event, error, warnings), now, flow);
     }
-    TypedValue<?> status = event.getVariables().get("httpStatus");
-    TracePointFields.Derived derived = context.derive(new TracePointFields.Inputs(point, severity, null,
-        LogOperations.held(event.getMessage().getPayload()), error ? Boolean.TRUE : null,
-        status == null ? null : status.getValue(), ended.durationMs(), null, List.of(), null), warnings);
-    write(logger, severity, loaded.context(event.getCorrelationId(), flow, trail), error ? FAILED : FINISHED,
-        point, derived, summary(ended, event, error, warnings), Instant.now(), flow);
+    if (debugging) {
+      extraOfEnd(execution, event, error, severity, point, trail, ended, now, warnings);
+    }
+  }
+
+  /** The extra line of a matched end: its payload, with the duration of the original and no summary. */
+  private void extraOfEnd(Executions.Execution execution, Event event, boolean error, Severity severity,
+      String point, TracePointFields.Trail trail, FlowStarts.Ended ended, Instant now, Warnings warnings) {
+    try {
+      DebugSession.Match match = debug.match(event.getCorrelationId(), trail.businessKey(), keys, execution.id);
+      DebugSession.Ticket ticket = match == null ? null : debug.ask(match);
+      if (ticket == null) {
+        return;
+      }
+      TypedValue<?> status = event.getVariables().get("httpStatus");
+      TracePointFields.Derived derived = context.derive(new TracePointFields.Inputs(point, Severity.DEBUG, null,
+          LogOperations.held(event.getMessage().getPayload()), error ? Boolean.TRUE : null,
+          status == null ? null : status.getValue(), ended.durationMs(), null, loaded.settings().headers(), null),
+          warnings);
+      LogEvent.Fields fields = new LogEvent.Fields(error ? FAILED : FINISHED, null, point, null, null, null,
+          LogOperations.source(event.getMessage().getPayload()), null, null, derived, null);
+      LogEvent.Built line = new LogEvent(loaded.policy(), warnings)
+          .extra(loaded.context(event.getCorrelationId(), execution.flow, trail), severity, fields, now);
+      if (line != null) {
+        debug.emit(ticket, line, warnings);
+      }
+    } catch (RuntimeException | StackOverflowError | LinkageError e) {
+      warnings.warn("debug", "end", "the extra line of the automatic end could not be written ("
+          + e.getClass().getName() + ")");
+    }
   }
 
   /** The summary the end carries, with the error that left the flow; null when it carries none. */

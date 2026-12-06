@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import javax.inject.Inject;
 
@@ -69,9 +70,11 @@ public class LogOperations implements Initialisable {
 
   private final ContextReader reader = new ContextReader();
   private final TracePointFields context = new TracePointFields(reader);
+  private final DebugLines debugLines = new DebugLines(DEBUG, KEYS, reader);
   /** Shared with every other component of the application (Shared). */
   private static final FlowStarts STARTS = Shared.STARTS;
   private static final BusinessKeys KEYS = Shared.KEYS;
+  private static final DebugSession DEBUG = Shared.DEBUG;
   /** The source of each flow that wrote consumer.start, read once. */
   /** The trace points whose row has a size or media type of the payload. */
   private static final Set<String> PAYLOAD_SIZE_POINTS =
@@ -140,6 +143,8 @@ public class LogOperations implements Initialisable {
       @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) Object status) {
     Warnings warnings = warnings(location);
     Severity severity = Severity.of(level, warnings);
+    // Asked first: with no session on this is one read, and nothing below looks at it.
+    boolean debug = DEBUG.open();
     // Before the level check: a disabled end still forgets its start, a disabled start still takes
     // the business key, and either replaces the automatic one.
     String execution = byHand(tracePoint, correlation.getEventId());
@@ -149,17 +154,33 @@ public class LogOperations implements Initialisable {
     TracePointFields.Trail taken = boundary
         ? trail(tracePoint, businessKey, messageAttributes, execution, warnings)
         : null;
+    if (debug) {
+      debugLines.markClient(tracePoint, execution, messageAttributes, warnings);
+    }
     Logger events = CATEGORIES.operation(tracePoint, loggerCategory, warnings);
     // Checked first: a disabled level costs no masking and reads nothing.
-    if (severity.isEnabled(events)) {
+    boolean written = severity.isEnabled(events);
+    Instant now = written || debug ? Instant.now() : null;
+    TracePointFields.Trail known = taken;
+    if (written) {
       // Any other point only looks the key up, and only for an event that is written.
       TracePointFields.Trail trail = boundary
           ? taken
           : trail(tracePoint, businessKey, messageAttributes, execution, warnings);
+      known = trail;
       LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
           processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
           ended.durationMs()).with(summary(ended, error, warnings));
-      EventWriter.write(events, severity, build(correlation, location, severity, trail, fields, warnings), warnings);
+      EventWriter.write(events, severity, build(correlation, location, severity, trail, fields, now, warnings),
+          warnings);
+    }
+    if (debug) {
+      debugLines.line(correlation.getCorrelationId(), correlation.getEventId(), severity, written, now, known,
+          () -> trail(tracePoint, businessKey, messageAttributes, execution, warnings),
+          trail -> context(correlation, location, trail),
+          () -> fields(location, Severity.DEBUG, warnings, message, eventName, tracePoint, processStage, outcome,
+              outcomeCategory, content, payload, attributes, messageAttributes, error, status, ended.durationMs()),
+          new LogEvent(loaded.policy(), warnings), warnings);
     }
   }
 
@@ -208,17 +229,31 @@ public class LogOperations implements Initialisable {
       @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) Object status) {
     Warnings warnings = warnings(location);
     Severity severity = Severity.of(level, warnings);
+    boolean debug = DEBUG.open();
     String execution = byHand(tracePoint, correlation.getEventId());
     FlowStarts.Ended ended = flowStart(tracePoint, execution, warnings);
     stage(tracePoint, processStage, correlation.getEventId(), warnings);
     TracePointFields.Trail trail = trail(tracePoint, businessKey, messageAttributes, execution, warnings);
+    if (debug) {
+      debugLines.markClient(tracePoint, execution, messageAttributes, warnings);
+    }
     LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
         processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
         ended.durationMs()).with(summary(ended, error, warnings));
-    LogEvent.Built event = build(correlation, location, severity, trail, fields, warnings);
+    Instant now = Instant.now();
+    LogEvent.Built event = build(correlation, location, severity, trail, fields, now, warnings);
     Logger events = CATEGORIES.operation(tracePoint, loggerCategory, warnings);
-    if (severity.isEnabled(events)) {
+    boolean written = severity.isEnabled(events);
+    if (written) {
       EventWriter.write(events, severity, event, warnings);
+    }
+    if (debug) {
+      // The extra line goes to the logger only: the target holds the original.
+      debugLines.line(correlation.getCorrelationId(), correlation.getEventId(), severity, written, now, trail, null,
+          known -> context(correlation, location, known),
+          () -> fields(location, Severity.DEBUG, warnings, message, eventName, tracePoint, processStage, outcome,
+              outcomeCategory, content, payload, attributes, messageAttributes, error, status, ended.durationMs()),
+          new LogEvent(loaded.policy(), warnings), warnings);
     }
     return event.json();
   }
@@ -267,8 +302,8 @@ public class LogOperations implements Initialisable {
     // One logger for both events of this execution, known once the wrapped connector is.
     Logger events = CATEGORIES.call(target.publish(), target.connector(), loggerCategory, warnings);
     // The key the execution holds before the call, for both events.
-    new OutboundCall(new LogEvent(loaded.policy(), warnings),
-        context(correlation, location, trail(null, null, null, correlation.getEventId(), warnings)), warnings,
+    TracePointFields.Trail held = trail(null, null, null, correlation.getEventId(), warnings);
+    new OutboundCall(new LogEvent(loaded.policy(), warnings), context(correlation, location, held), warnings,
         new OutboundCall.Sink() {
           @Override
           public boolean isEnabled(Severity severity) {
@@ -288,7 +323,8 @@ public class LogOperations implements Initialisable {
         callFields,
         loaded.settings().summary()
             ? OutboundCall.Calls.of(STARTS, correlation.getEventId(), warnings)
-            : OutboundCall.Calls.NONE)
+            : OutboundCall.Calls.NONE,
+        DEBUG.probe(correlation.getCorrelationId(), held.businessKey(), KEYS, correlation.getEventId()))
         .run(operations, callback);
   }
 
@@ -307,9 +343,9 @@ public class LogOperations implements Initialisable {
   }
 
   private LogEvent.Built build(CorrelationInfo correlation, ComponentLocation location, Severity severity,
-      TracePointFields.Trail trail, LogEvent.Fields fields, Warnings warnings) {
+      TracePointFields.Trail trail, LogEvent.Fields fields, Instant now, Warnings warnings) {
     return new LogEvent(loaded.policy(), warnings).build(context(correlation, location, trail), severity, fields,
-        Instant.now());
+        now);
   }
 
   /**
@@ -417,7 +453,7 @@ public class LogOperations implements Initialisable {
     });
   }
 
-  private static ContentReader.Source source(TypedValue<Object> typed) {
+  static ContentReader.Source source(TypedValue<Object> typed) {
     if (typed == null) {
       return null;
     }

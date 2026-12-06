@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The events to a file of their own and the extra lines of the debug session to another, apart
+  (the category is not additive). The category server is at WARN, so a start or an end written by
+  hand is not written and its extra line is; tenavu.logger.loud is at DEBUG.
+-->
+<Configuration>
+  <Appenders>
+    <Console name="Console" target="SYSTEM_OUT">
+      <PatternLayout pattern="%-5p %c: %m%n"/>
+    </Console>
+    <File name="Lines" fileName="${sys:tenavu.logger.lines}" append="false">
+      <PatternLayout pattern="%m%n" charset="UTF-8"/>
+    </File>
+    <File name="Extra" fileName="${sys:tenavu.logger.extra.lines}" append="false">
+      <PatternLayout pattern="%m%n" charset="UTF-8"/>
+    </File>
+    <File name="Everything" fileName="${sys:tenavu.warnings}" append="false">
+      <PatternLayout pattern="%-5p %c: %m%n" charset="UTF-8"/>
+    </File>
+  </Appenders>
+  <Loggers>
+    <Logger name="tenavu.logger" level="INFO">
+      <AppenderRef ref="Lines"/>
+    </Logger>
+    <Logger name="tenavu.logger.server" level="WARN"/>
+    <Logger name="tenavu.logger.loud" level="DEBUG"/>
+    <Logger name="tenavu.logger.debug" level="DEBUG" additivity="false">
+      <AppenderRef ref="Extra"/>
+    </Logger>
+    <Root level="INFO">
+      <AppenderRef ref="Console"/>
+      <AppenderRef ref="Everything"/>
+    </Root>
+  </Loggers>
+</Configuration>

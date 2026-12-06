@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -201,5 +202,57 @@ class AutomaticCallsTest {
     } finally {
       CapturingLogs.failing(false);
     }
+  }
+
+  /** A message whose payload counts how often it is asked for. */
+  private static Message counting(AtomicInteger payloadReads) {
+    return (Message) java.lang.reflect.Proxy.newProxyInstance(Message.class.getClassLoader(), new Class<?>[] {Message.class},
+        (proxy, method, args) -> switch (method.getName()) {
+          case "getPayload" -> {
+            payloadReads.incrementAndGet();
+            yield TypedValue.of("body");
+          }
+          case "getAttributes" -> TypedValue.of(null);
+          default -> throw new UnsupportedOperationException(method.getName());
+        });
+  }
+
+  /**
+   * One call of a session that holds the correlation id c-a: how often the XML of the component was
+   * asked what it writes, and how often the payload was asked for. The request is the event "a".
+   */
+  private int[] session(String correlationId, boolean debugEnabled) {
+    java.time.Instant now = java.time.Instant.parse("2026-12-06T12:00:00Z");
+    Map<String, String> properties = Map.of("tenavu.debug.correlation_ids", "c-a", "tenavu.debug.until",
+        "2026-12-06T13:00:00Z", "tenavu.payload.enabled", "true");
+    DebugSession debug = new DebugSession(() -> now, note -> { });
+    Settings settings = Settings.of(name -> Optional.ofNullable(properties.get(name)), now);
+    debug.configure(settings.debug(), new RecordingLogger(debugEnabled));
+    AtomicInteger written = new AtomicInteger();
+    AtomicInteger payloadReads = new AtomicInteger();
+    AutomaticCalls matched = new AutomaticCalls(new Shared.Loaded(POLICY, settings, "orders", null, "test", true),
+        Set.of("http"), name -> Optional.empty(), List::of, location -> sent, location -> {
+          written.incrementAndGet();
+          return sent;
+        }, new BusinessKeys(), new Categories(name -> logger), new FlowStarts(System::nanoTime), debug);
+    InterceptionEvent before = proxy(InterceptionEvent.class, Map.of("getContext",
+        proxy(EventContext.class, Map.of("getId", "a")), "getCorrelationId", correlationId, "getMessage",
+        counting(payloadReads)));
+    matched.around(request, Map.of(), before, action(CompletableFuture.completedFuture(before)));
+    return new int[] {written.get(), payloadReads.get()};
+  }
+
+  @Test
+  @DisplayName("Nothing is read before the gate and the ticket: a request that matches nothing, or a category below DEBUG, reads neither the XML nor the payload")
+  void readsOnlyAfterTheTicket() {
+    int[] other = session("c-other", true);
+    int[] below = session("c-a", false);
+    int[] matched = session("c-a", true);
+    assertEquals(0, other[0]);
+    assertEquals(0, below[0]);
+    assertEquals(1, matched[0]);
+    // The payload is asked for to know its size and media type whatever happens; the extra line asks once more.
+    assertEquals(other[1], below[1]);
+    assertTrue(matched[1] > other[1], "the matched request's extra line reads the payload");
   }
 }

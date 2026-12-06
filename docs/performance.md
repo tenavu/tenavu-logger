@@ -52,6 +52,40 @@ each call finds the event's logger and checks its level:
 
 The figures of the table above are from before the categories and were not measured again.
 
+## Debug session
+
+The criterion (SW-333): no measurable cost for each event of a request that matches nothing, with a
+session on or off. `EventBenchmark` (same machine, forks and iterations as above, measured on
+2026-12-06; the machine was quieter than in the table above, so the base case reads lower) takes the
+`infoContextJson` event, a `server.start`, and puts in front of it what the operation does first. The
+session is on with one value of each kind (a client id, a business key and a correlation id, `until`
+12 hours ahead), the logger `tenavu.logger.debug` has `DEBUG` enabled, and 1,000 other executions hold a
+client mark. The request has none of the values, and carries a `client_id` header the session does not hold.
+
+| Case | What | us per event |
+|---|---|---|
+| `infoContextJson` | `server.start` at INFO, written (as above, measured again in this run) | 5.93 ± 0.04 |
+| `infoContextJsonNoSession` | the same, behind the gate of an application with no session (`open()`: one read of a volatile field) | 5.82 ± 0.23 |
+| `infoContextJsonSessionNoMatch` | the same, behind what a session that is on does for it: the gate, the read of the `client_id` header, the lookup of the key and the match | 5.90 ± 0.27 |
+| `gateAndMatchNoMatch` | the gate, the key lookup and the match alone, with the session on | 0.027 ± 0.001 |
+| `markClientNoMatch` | the read of the `client_id` header at a `server.start`, alone | 0.044 ± 0.001 |
+
+Reading it: the three full cases are inside each other's interval, so the difference between a
+session on and off is smaller than the noise of the whole event (about 0.25 us, 4%). What is added is
+better read from the two cases that isolate it: about 0.027 us for the gate, the lookup and the match, and
+0.044 us for the header read at a start, about 0.07 us together, 1.2% of the event; the second is paid
+at a `server.start` only. A request that matches pays the extra line, which is one more event of the
+kind above (about 85 us at `DEBUG` with a 4 KB payload), at most 1,000 times for each value. The cap
+bounds this, and `tenavu.logger.debug` being below `DEBUG` stops it before anything is read.
+
+What it does not measure: the clock and the logger check of a running application (the logger is the
+stand-in of the other cases; the clock is read in `open()` only with a session on, and is inside the
+cases with a session), the lookup of the key by an event that is not a start (the same `find` as
+above, on a map of 1,000 other executions), contention of several threads on the counts of lines (a
+matched request only: the counts are atomic and are not touched for a request that matches nothing),
+and the memory of the marks, which are held in the entries of the business keys and share their bound
+([Business keys held](#business-keys-held)).
+
 ## In a flow (MUnit loop)
 
 The application `src/bench/loop-json` runs a flow 10,000 times in `foreach` + `flow-ref`, after a
@@ -206,6 +240,11 @@ starts for each application), and the JMH run about five minutes.
 
 # only JMH
 (JAVA_HOME=$(mise where java@temurin-17) && export JAVA_HOME && mvn -Pbench test-compile exec:exec@jmh)
+
+# only the debug session cases: JMH takes a pattern, so run it from the classpath of the profile
+(JAVA_HOME=$(mise where java@temurin-17) && export JAVA_HOME && mvn -Pbench test-compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt -Dmdep.includeScope=test \
+  && java -classpath "target/classes:target/test-classes:$(cat target/cp.txt)" org.openjdk.jmh.Main \
+  -jvmArgsAppend -Dslf4j.provider=com.tenavu.logger.policy.CapturingLogs 'EventBenchmark.(infoContextJson|infoContextJsonNoSession|infoContextJsonSessionNoMatch|gateAndMatchNoMatch|markClientNoMatch)$')
 
 # only the loops, after a build that installed the connector
 (JAVA_HOME=$(mise where java@temurin-17) && export JAVA_HOME && mvn -Pbench invoker:run@loops)

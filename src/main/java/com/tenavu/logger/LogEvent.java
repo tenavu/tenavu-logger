@@ -51,6 +51,7 @@ final class LogEvent {
   private static final String ERROR_TYPE_KEY = "error.type";
   private static final String STACK_TRACE = "exception.stacktrace";
   private static final String TRUNCATED = "tenavu.truncated";
+  private static final String DEBUG_SESSION = "tenavu.debug_session";
   /** Dropped in this order when the line is too long. */
   private static final List<String> DROPPABLE = List.of("tenavu.payload", "tenavu.content", STACK_TRACE);
   private static final int MAX_MASKED_FIELDS = 50;
@@ -167,7 +168,7 @@ final class LogEvent {
   /** The event, masked and limited. */
   Built build(Context context, Severity severity, Fields fields, Instant now) {
     try {
-      return limited(event(context, severity, fields, now));
+      return limited(event(context, severity, severity, fields, now).event());
     } catch (RuntimeException | StackOverflowError e) {
       // Logging never fails the flow: the envelope is written and the rest is given up.
       warnings.warn("event", "failed",
@@ -202,7 +203,43 @@ final class LogEvent {
     return event;
   }
 
-  private Map<String, Object> event(Context context, Severity severity, Fields fields, Instant now) {
+  /**
+   * The extra line of a debug session (contract section 1, "Debug session"): the event as the
+   * original has it, with {@code fields} read for severity DEBUG, so that it carries what DEBUG
+   * adds, and {@code tenavu.debug_session}. {@code original} is the severity of the original, which
+   * still decides what an attribute of the application may carry. Null when DEBUG adds no field
+   * (no empty line) and when it cannot be built, with a warning that names only the class.
+   */
+  Built extra(Context context, Severity original, Fields fields, Instant now) {
+    try {
+      Draft draft = event(context, Severity.DEBUG, original, fields, now);
+      if (!DebugSession.line(original, false, draft.added())) {
+        return null;
+      }
+      draft.event().put(DEBUG_SESSION, Boolean.TRUE);
+      return limited(draft.event());
+    } catch (RuntimeException | StackOverflowError e) {
+      warnings.warn("debug", "failed",
+          "an extra line of the debug session could not be built (" + e.getClass().getName() + ")");
+      return null;
+    }
+  }
+
+  /** The event before the size limit, and whether it carries a field that only DEBUG adds. */
+  private record Draft(Map<String, Object> event, TracePointFields.Derived derived, boolean payload) {
+
+    boolean added() {
+      return payload || derived.fields().keySet().stream().anyMatch(LogEvent::addedByDebug);
+    }
+  }
+
+  /** What DEBUG adds besides the payload: the headers, the query and the stack trace. */
+  private static boolean addedByDebug(String key) {
+    return key.startsWith("http.request.header.") || key.startsWith("http.response.header.")
+        || key.equals("url.query") || key.equals(STACK_TRACE);
+  }
+
+  private Draft event(Context context, Severity severity, Severity gate, Fields fields, Instant now) {
     Map<String, Object> event = envelope(context, severity, now);
 
     // One masking pass over everything that is not content or payload.
@@ -228,7 +265,7 @@ final class LogEvent {
     }
     TracePointFields.Derived derived = fields.derived();
     derived.fields().forEach(top::put);
-    attributes(fields.attributes(), severity, call != null, derived, top);
+    attributes(fields.attributes(), gate, call != null, derived, top);
     if (fields.summary() != null && TracePoints.endsFlow(tracePoint)) {
       top.put(Summary.FIELD, fields.summary());
     }
@@ -280,7 +317,7 @@ final class LogEvent {
     if (payload != null) {
       event.put("tenavu.payload", payload.value());
     }
-    return event;
+    return new Draft(event, derived, payload != null);
   }
 
   private static void putText(Map<String, Object> top, String key, String value) {

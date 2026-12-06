@@ -62,6 +62,17 @@ final class AutomaticEvents {
     return SENT.get(connector + ':' + operation);
   }
 
+  /**
+   * Whether the payload may be on the extra line of the automatic client.start of the operation
+   * (contract section 1, "Debug session"): only when its sending parameter is, as the configuration
+   * gives it, the literal expression {@code #[payload]}. {@code written} is null for a parameter left
+   * unset, which never counts, whatever its default.
+   */
+  static boolean sendsPayload(String connector, String operation, Object written) {
+    return !isPublish(connector, operation) && sent(connector, operation) != null
+        && "#[payload]".equals(written);
+  }
+
   static boolean isPublish(String connector, String operation) {
     return PUBLISHERS.contains(connector) && "publish".equals(operation);
   }

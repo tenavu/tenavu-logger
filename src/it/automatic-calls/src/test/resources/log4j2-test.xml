@@ -10,6 +10,10 @@
     <File name="Lines" fileName="${sys:tenavu.logger.lines}" append="false">
       <PatternLayout pattern="%m%n" charset="UTF-8"/>
     </File>
+    <!-- Only the debug session writes here, and only in the profile that turns the category on. -->
+    <File name="Extra" fileName="${sys:tenavu.logger.extra.lines:-target/automatic-calls-extra-unused.log}" append="false">
+      <PatternLayout pattern="%m%n" charset="UTF-8"/>
+    </File>
     <File name="Everything" fileName="${sys:tenavu.warnings}" append="false">
       <PatternLayout pattern="%-5p %c: %m%n" charset="UTF-8"/>
     </File>
@@ -17,6 +21,9 @@
   <Loggers>
     <Logger name="tenavu.logger" level="INFO">
       <AppenderRef ref="Lines"/>
+    </Logger>
+    <Logger name="tenavu.logger.debug" level="${sys:tenavu.logger.debug.level:-INFO}" additivity="false">
+      <AppenderRef ref="Extra"/>
     </Logger>
     <Root level="INFO">
       <AppenderRef ref="Console"/>

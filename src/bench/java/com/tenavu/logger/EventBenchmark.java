@@ -69,6 +69,10 @@ public class EventBenchmark {
   private final Categories categories = new Categories(name -> info);
   private Object attributes;
   private ContentReader.Source body;
+  /** A debug session that is on with one value of each kind, and the marks of some other executions. */
+  private DebugSession session;
+  private final BusinessKeys marks = new BusinessKeys();
+  private DebugLines debugLines;
 
   @Setup
   public void setup() {
@@ -77,6 +81,16 @@ public class EventBenchmark {
         .header("Accept", "application/json").header("User-Agent", "bench/1.0")
         .header("X-Correlation-Id", "3f6c2a1e-9b7d-4c1a-8e2f-0d5b6a7c8e9f").header("X-Other", "ignored");
     body = new ContentReader.Source(json(4096), "application/json", StandardCharsets.UTF_8);
+    Instant now = Instant.now();
+    Map<String, String> properties = Map.of(DebugSession.CLIENT_IDS, "client-1", DebugSession.BUSINESS_KEYS,
+        "ORDER-8841", DebugSession.CORRELATION_IDS, "corr-1", DebugSession.UNTIL, now.plusSeconds(43_200).toString());
+    // The one warning of a session that is on: said at deployment, not per event.
+    session = new DebugSession(Instant::now, note -> { });
+    session.configure(DebugSession.parse(name -> java.util.Optional.ofNullable(properties.get(name)), now), debug);
+    debugLines = new DebugLines(session, marks, reader);
+    for (int i = 0; i < 1_000; i++) {
+      marks.mark("other-" + i, "client-" + (i + 2), WARNINGS);
+    }
   }
 
   /** About 4 KB of JSON with a few names the policy masks. */
@@ -137,6 +151,49 @@ public class EventBenchmark {
   public long infoContextJson() {
     EventWriter.write(info, Severity.INFO, event(Severity.INFO, "server.start", false), WARNINGS);
     return info.sink;
+  }
+
+  /**
+   * The gate of the debug session with none on, then the event: infoContextJson with what the
+   * operation does first, one read of a flag.
+   */
+  @Benchmark
+  public long infoContextJsonNoSession() {
+    if (DebugSession.NONE.open()) {
+      throw new IllegalStateException("a session that was never configured is off");
+    }
+    EventWriter.write(info, Severity.INFO, event(Severity.INFO, "server.start", false), WARNINGS);
+    return info.sink;
+  }
+
+  /**
+   * A session on and a request that matches nothing, as the operation does it for a server.start:
+   * the gate, the read of the client_id header, the lookup of the key, the match, then the event.
+   */
+  @Benchmark
+  public long infoContextJsonSessionNoMatch() {
+    if (session.open()) {
+      debugLines.markClient("server.start", "event-1", attributes, WARNINGS);
+      String key = marks.find("event-1");
+      if (session.match(CONTEXT.correlationId(), key, marks, "event-1") != null) {
+        throw new IllegalStateException("this request matches nothing");
+      }
+    }
+    EventWriter.write(info, Severity.INFO, event(Severity.INFO, "server.start", false), WARNINGS);
+    return info.sink;
+  }
+
+  /** What the session adds to an event it does not match, alone: the gate, the key lookup and the match. */
+  @Benchmark
+  public boolean gateAndMatchNoMatch() {
+    return session.open() && session.match(CONTEXT.correlationId(), marks.find("event-1"), marks, "event-1") != null;
+  }
+
+  /** The read of the client_id header at a server.start, with a client id the session does not hold. */
+  @Benchmark
+  public String markClientNoMatch() {
+    debugLines.markClient("server.start", "event-1", attributes, WARNINGS);
+    return marks.client("event-1");
   }
 
   /** server.start at DEBUG: the listed headers, the query and a masked 4 KB payload. */

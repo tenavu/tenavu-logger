@@ -208,6 +208,60 @@ call that finishes reads its fields once, for the summary and for its event; whe
 written they are read as at `INFO`. A failure to record drops that execution's summary rather than
 write part of it.
 
+## Debug session
+
+`DebugSession` holds the session of the application, a static in `Shared` like the maps of starts
+and keys: its configuration (`Config`, parsed from the properties at deployment, which stops the
+deployment on a value it refuses), and an immutable `State` behind a `volatile` field (the logger
+`tenavu.logger.debug`, `until` and, for each value, its count of lines and a once-only warning flag). The runtime loads
+the properties once for each processor, so `configure` is idempotent for an equal configuration
+(the counts survive) and warns once.
+
+```mermaid
+sequenceDiagram
+  participant O as LogOperations / OutboundCall / AutomaticFlows / AutomaticCalls
+  participant G as DebugSession (gate)
+  participant B as BusinessKeys
+  participant L as LogEvent
+  participant W as logger tenavu.logger.debug
+  O->>G: open(): the session is on, DEBUG is enabled, until has not passed
+  G-->>O: false: nothing else is read (one check of a flag with no session)
+  O->>B: the client mark of the execution, read at server.start
+  O->>G: match(correlation id, business key, marks)
+  G-->>O: Match, or none
+  O->>G: ask(Match): a Ticket when one matched value is below its cap
+  O->>L: extra(context, original severity, fields)
+  L-->>O: Built, or null when DEBUG adds nothing
+  O->>G: emit(Ticket, Built): commit counts each value, then write
+  G->>W: the line at DEBUG
+```
+
+- **Gate first.** `open()` is the first check of every event: with no session it is one boolean,
+  with a session it asks the logger and the clock. `ask` is read-only; `Ticket.commit` counts at
+  hand-over with a compare-and-set, so a value never goes over 1,000 and a line `DEBUG` leaves empty
+  is not counted.
+- **The mark.** The `client_id` of a start is stored in the same bounded entry of `BusinessKeys` as
+  the key (`Held{key, client}`), by Mule event id, and found through the ancestors of an event id
+  (`FlowStarts.parent`), so an eviction drops both and a flow reached by reference or an `async`
+  block finds it. A mark-only entry is closed by the end of its execution like a key.
+- **The extra line.** `LogEvent.extra` builds it from the inputs of the original, at `DEBUG`, with
+  the application attributes still gated by the original's severity, and returns null when
+  `DebugSession.line` says there is nothing to add (original at `DEBUG` or `TRACE`, or no field
+  added: a payload, a header, `url.query` or a stack trace). It takes, records and releases nothing:
+  the duration is read, the summary is not built and no start is closed.
+- **Held starts.** An automatic start the connector holds has its extra line built when the start
+  is handled (before the flow reads the stream) and kept in the start's `Runnable`; `emitHeld` asks
+  the gate and the cap again when the start is written, and drops it if the session ended or the
+  category lost `DEBUG`. A start replaced by a hand-written one drops its extra line with it.
+- **Calls.** `AutomaticCalls` hands `OutboundCall` a `Probe` (`Probe.OFF` only when no session is on; otherwise a live probe, whose gate and match are asked per event and which the call checks again before it reads anything). The payload
+  of an automatic `client.start` is read only when the sending parameter is written as the literal
+  `#[payload]` in the component's own XML (`FlowModel.written`: the annotation of the runtime holds
+  the defaults, and a body left out would read as the payload); a `client.end` payload only for a
+  `tenavu.connector` that is present and not `db`, never on a failed call, and never when the output
+  is the object the call took (`target`).
+- **Failures.** Matching and writing catch what they can and warn with the class only; a value of
+  a property is never in a message.
+
 ## Module map
 
 `src/main/java/com/tenavu/logger/`:
@@ -217,7 +271,9 @@ write part of it.
 | `TenavuLoggerExtension` | the public names |
 | `TraceFunctions` | the two DataWeave functions that give the business key of a call |
 | `BusinessKey` | the key's value rule, how an expression's value is read, the data policy check and what may be sent |
-| `BusinessKeys` | the two bounded maps of keys by Mule event id: executions in progress and the last ended ones |
+| `BusinessKeys` | the two bounded maps of keys by Mule event id: executions in progress and the last ended ones; the `client_id` mark of the debug session sits in the same entries |
+| `DebugLines` | what `log` and `log-to-target` ask of the session: the client mark at a `server.start` and the extra line of an event, each behind the gate; the key is looked up only for business keys, or after a match |
+| `DebugSession` | the properties of a debug session and their limits, the gate, the matching, the cap of lines for each value, and the write to `tenavu.logger.debug` |
 | `LogOperations` | `log`, `log-to-target` and the `log-request` scope, initialisation, once-only warnings; the parameters with default expressions |
 | `TracePoints`, `TracePointFields` | the nine trace points; what each fills from the references it is given (the fields, the outcome and its category, DEBUG extras); which business key an event has |
 | `ContextReader` | reads the attributes of other connectors by getter name, the `Method` cached per class |
@@ -227,14 +283,14 @@ write part of it.
 | `Shared` | what the operations and the automatic events share: the loaded properties and policy, the loggers, the bounded maps |
 | `AutomaticRegistration` | the object of `registry-bootstrap.properties`: reads the switches, registers the listeners, is the interceptor factory |
 | `Automatic`, `AutomaticEvents` | the `tenavu.trace.*` properties; the contract's table of call operations and the kind of a flow's events |
-| `AutomaticFlows`, `Executions`, `FlowModel` | the flow events; the bounded map of traced executions and their held starts; which flows can log a start or route |
+| `AutomaticFlows`, `Executions`, `FlowModel` | the flow events; the bounded map of traced executions and their held starts; which flows can log a start or route, and what the XML of a call writes |
 | `AutomaticCalls` | the call events, around the operation |
 | `OutboundCall` | one execution of the scope: its events, the time and the error type |
 | `CallFields`, `Wrapped`, `Targets` | what the scope fills (connector, location, the fields per connector, from the result or the error) and the finding of the operation it wraps, once per scope |
 | `AttributesRule` | whether the attributes after a call are the call's own, from the operation's declared type in the extension model (ADR 9) |
 | `LogEvent` | builds the event: key checks, one masking pass, schema rules, size; its fields and JSON |
 | `ContentReader` | reads `content` and `payload` by media type; leaves streams as they were |
-| `Settings` | the properties `tenavu.log.headers`, `tenavu.api.layer`, `tenavu.business_key.adopt` and `tenavu.summary.enabled` |
+| `Settings` | the properties `tenavu.log.headers`, `tenavu.api.layer`, `tenavu.business_key.adopt`, `tenavu.summary.enabled` and the debug session's |
 | `Categories` | the logger of an event, by trace point, connector or `loggerCategory`; each looked up once |
 | `EventWriter` | writes the event's JSON line; never touches the thread context |
 | `Policies` | one loaded policy per application; the names of the hash key |
@@ -263,14 +319,14 @@ write part of it.
 | unit (JUnit) | `src/test/java` | the engine, the contract's vectors (masking, packs, trace points, automatic events, the summary and its size order), the summary's record and bounds, the event, the context reader, the start map, the writer; of the automatic events, what a runtime cannot set up (failures to write, the bounded maps) |
 | MUnit | `src/test/munit` | the operations in a runtime: media types, streams, targets, the log, the trace points over a real HTTP listener, the scope with HTTP, File, VM, and the fields per connector with SOAP (a listener of the suite), DB on H2, JMS on ActiveMQ `vm://` and SFTP on Apache MINA SSHD; the logger of each event and levels per child; the business trail (the key across the flow's blocks, HTTP and JMS between two flows, the functions). MUnit deploys every suite as one application, whose layer is `process` (a system property in the pom) |
 | integration (failsafe) | `*IT` | the names in the XML schema; every written line against the event schema |
-| applications (invoker) | `src/it` | a company jar, failed deployments (a wrong layer and an expression in `loggerCategory` among them), a keyed hash, an own header list, the bodies at DEBUG, the execution summary (`summary`, on and off; its scenarios with automatic flows are in `automatic-calls`) and the automatic events (`automatic-*`): one invocation for each set of properties, since MUnit runs once in a Maven session |
+| applications (invoker) | `src/it` | a company jar, failed deployments (a wrong layer and an expression in `loggerCategory` among them), a keyed hash, an own header list, the bodies at DEBUG, the execution summary (`summary`, on and off; its scenarios with automatic flows are in `automatic-calls`), the debug session (`debug-session`, with and without the payload, and `fail-debug-session`; its scenarios with automatic events are in `automatic-calls`) and the automatic events (`automatic-*`): one invocation for each set of properties, since MUnit runs once in a Maven session |
 | benchmark (profile `bench`) | `src/bench` | JMH per event and MUnit loops of 10,000 flows; not in the build or in CI ([performance](performance.md)) |
 
 ## Sources of truth and limits
 
-- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/679b813/docs/contract.md)
+- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/5596b5b/docs/contract.md)
   sections 1 and 2 and `openspec/`. The `uk` pack, the schemas and the masking, pack, trace point
-  and call vectors are copied at a pinned commit (`679b813`); the vectors run in the tests.
+  and call vectors are copied at a pinned commit (`5596b5b`); the vectors run in the tests.
 - One loaded policy is immutable and shared; per-call state lives in `Masking` and `LogEvent`. The
   start map of `FlowStarts` and the key maps of `BusinessKeys` are the shared mutable state: statics
   of the operations class, so one of each for each application (ADR 6), their methods synchronized.

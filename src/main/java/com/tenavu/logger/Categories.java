@@ -59,6 +59,11 @@ final class Categories {
     return logger(connector == null ? kind : kind + "." + connector);
   }
 
+  /** The logger of the extra line of a debug session, whatever the category of its original. */
+  Logger debug() {
+    return logger(DebugSession.CATEGORY);
+  }
+
   private Logger logger(String suffix) {
     return loggers.computeIfAbsent(suffix == null ? ROOT : ROOT + "." + suffix, factory);
   }
@@ -66,6 +71,12 @@ final class Categories {
   /** The application's category when it follows the rule; null when there is none to use. */
   private static String own(String loggerCategory, Warnings warnings) {
     if (loggerCategory == null) {
+      return null;
+    }
+    String reserved = DebugSession.CATEGORY;
+    if (loggerCategory.equals(reserved) || loggerCategory.startsWith(reserved + ".")) {
+      warnings.warn("loggerCategory", "reserved", "loggerCategory is ignored: debug and debug.* are reserved for the "
+          + "debug session");
       return null;
     }
     if (loggerCategory.length() <= MAX_LENGTH && WORDS.matcher(loggerCategory).matches()) {

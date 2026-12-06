@@ -191,6 +191,15 @@ final class CallFields {
 
   /** The end of a call that failed: what the scope knows without the result, and what the error holds. */
   TracePointFields.Derived failed(Target target, String peer, Throwable error, Warnings warnings) {
+    return failed(target, peer, error, Severity.ERROR, List.of(), warnings);
+  }
+
+  /**
+   * The same, read for {@code severity}: at DEBUG the response headers of a failed HTTP call too,
+   * which only the extra line of a debug session reads (the event itself is at ERROR).
+   */
+  TracePointFields.Derived failed(Target target, String peer, Throwable error, Severity severity,
+      List<String> headers, Warnings warnings) {
     Map<String, Object> fields = common(target, peer);
     if (error == null || target.several() || target.connector() == null) {
       return derived(fields);
@@ -204,6 +213,10 @@ final class CallFields {
             ? null : message.getAttributes().getValue();
         put(fields, "http.response.status_code",
             status(reader.read(attributes, "getStatusCode", "http.response.status_code", warnings)));
+        if (severity.isDiagnostic() && reader.read(attributes, "getHeaders", "http.response.body.size",
+            warnings) instanceof Map<?, ?> received) {
+          responseHeaders(received, headers, fields);
+        }
       }
       case WSC -> fault(namedCause(error, SOAP_FAULT), fields, warnings);
       case DB -> {
@@ -269,12 +282,16 @@ final class CallFields {
       put(fields, "http.response.body.size", length);
     }
     if (severity.isDiagnostic() && received != null) {
-      for (String name : headers) {
-        // A floor name never goes through, even when the list names it.
-        List<String> values = DataPolicy.isFloorName(name) ? List.of() : ContextReader.header(received, name);
-        if (!values.isEmpty()) {
-          fields.put(RESPONSE_HEADER_PREFIX + name, new ArrayList<>(values));
-        }
+      responseHeaders(received, headers, fields);
+    }
+  }
+
+  private static void responseHeaders(Map<?, ?> received, List<String> headers, Map<String, Object> fields) {
+    for (String name : headers) {
+      // A floor name never goes through, even when the list names it.
+      List<String> values = DataPolicy.isFloorName(name) ? List.of() : ContextReader.header(received, name);
+      if (!values.isEmpty()) {
+        fields.put(RESPONSE_HEADER_PREFIX + name, new ArrayList<>(values));
       }
     }
   }

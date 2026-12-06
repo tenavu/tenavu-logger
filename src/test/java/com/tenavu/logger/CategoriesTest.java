@@ -113,4 +113,20 @@ class CategoriesTest {
     assertSame(first, categories.operation("internal", "server", sink));
     assertEquals(List.of("tenavu.logger.server"), lookups);
   }
+
+  @Test
+  @DisplayName("Debug category reserved")
+  void debugCategoryReserved() {
+    for (String reserved : List.of("debug", "debug.orders", "debug.a.b")) {
+      assertEquals("tenavu.logger.internal", operation("internal", reserved), reserved);
+      assertEquals("tenavu.logger.client.http", call(false, "http", reserved), reserved);
+    }
+    assertEquals(List.of("loggerCategory|reserved", "loggerCategory|reserved", "loggerCategory|reserved",
+        "loggerCategory|reserved", "loggerCategory|reserved", "loggerCategory|reserved"), warnings);
+    assertFalse(messages.stream().anyMatch(message -> message.contains("debug.orders")));
+    // A name that only starts with the word is an ordinary one.
+    assertEquals("tenavu.logger.debugger", operation("internal", "debugger"));
+    assertEquals("tenavu.logger.orders.debug", operation("internal", "orders.debug"));
+    assertEquals("tenavu.logger.debug", categories.debug().getName());
+  }
 }

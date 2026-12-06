@@ -187,6 +187,35 @@
         </plugins>
       </build>
     </profile>
+    <profile>
+      <id>automatic-calls-debug</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>com.mulesoft.munit.tools</groupId>
+            <artifactId>munit-maven-plugin</artifactId>
+            <configuration>
+              <munitTest>.*automatic-calls-debug-suite.*</munitTest>
+              <systemPropertyVariables>
+                <tenavu.logger.lines>${project.build.directory}/automatic-calls-debug-lines.log</tenavu.logger.lines>
+                <tenavu.logger.extra.lines>${project.build.directory}/automatic-calls-debug-extra.log</tenavu.logger.extra.lines>
+                <tenavu.logger.debug.level>DEBUG</tenavu.logger.debug.level>
+                <tenavu.warnings>${project.build.directory}/automatic-calls-debug-warnings.log</tenavu.warnings>
+                <tenavu.trace.calls.enabled>true</tenavu.trace.calls.enabled>
+                <tenavu.trace.flows.enabled>true</tenavu.trace.flows.enabled>
+                <tenavu.trace.flows.exclude>service,broken,static-files</tenavu.trace.flows.exclude>
+                <tenavu.environment.name>test</tenavu.environment.name>
+                <tenavu.test.output>${project.build.directory}</tenavu.test.output>
+                <tenavu.payload.enabled>true</tenavu.payload.enabled>
+                <tenavu.log.headers>content-type,accept,x-correlation-id</tenavu.log.headers>
+                <tenavu.debug.client_ids>client-1</tenavu.debug.client_ids>
+                <tenavu.debug.correlation_ids>dbg-start,dbg-param,dbg-db,dbg-file,dbg-fails,dbg-unknown</tenavu.debug.correlation_ids>
+              </systemPropertyVariables>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
   </profiles>
 
   <repositories>
