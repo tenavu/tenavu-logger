@@ -14,7 +14,6 @@
         http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
 
   <configuration-properties file="app.properties" doc:name="Application properties"/>
-  <configuration-properties file="debug-until.properties" doc:name="The end of the session"/>
 
   <http:listener-config name="listener" doc:name="Listener">
     <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>

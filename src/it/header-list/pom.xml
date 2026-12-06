@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  An own header list, as an application sets it: tenavu.log.headers=X-Request-Id. A property is the
-  application's, so no suite of the connector's own build can set it.
+  Properties of the application, as an application sets them, with the payload off: an own header
+  list (tenavu.log.headers=X-Request-Id) and a hash key as a plain property (tenavu.policy.hash_key).
+  A property is the application's, so no suite of the connector's own build can set it.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"

@@ -20,9 +20,6 @@
         http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
         http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
 
-  <!-- The end of the debug session (prebuild.groovy): the contract allows 24 hours ahead at most. -->
-  <configuration-properties file="debug-until.properties" doc:name="The end of the session"/>
-
   <http:listener-config name="listener" doc:name="Listener">
     <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
   </http:listener-config>

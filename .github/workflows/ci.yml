@@ -15,11 +15,19 @@ concurrency:
 
 jobs:
   build:
-    uses: tenavu/.github/.github/workflows/mule-extension.yml@369e5942a2db5494c7b98450c8ac5c003446696f # v0.1.0
+    uses: tenavu/.github/.github/workflows/mule-extension.yml@e41887efdcc4dc48f763a4919c5315d23f42f56e # v0.2.0
     permissions:
       contents: read
     with:
       check-contract-files: true
+
+  # The applications of src/it (profile integration), in parallel with the build above.
+  integration:
+    uses: tenavu/.github/.github/workflows/mule-extension.yml@e41887efdcc4dc48f763a4919c5315d23f42f56e # v0.2.0
+    permissions:
+      contents: read
+    with:
+      maven-profiles: integration
 
   openspec:
     uses: tenavu/.github/.github/workflows/openspec.yml@369e5942a2db5494c7b98450c8ac5c003446696f # v0.1.0
