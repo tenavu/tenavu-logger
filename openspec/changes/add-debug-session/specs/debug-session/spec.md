@@ -144,13 +144,8 @@ No extra line SHALL be written for an original written at `DEBUG` or `TRACE`, or
 - **WHEN** an automatic `server.end` has no payload to add
 - **THEN** there is no extra line
 
-### Requirement: Data
-The extra line SHALL be masked and sized as any `DEBUG` event; `tenavu.payload` SHALL need `tenavu.payload.enabled=true`, be the first field dropped for size, and never be read by consuming a stream. No event of severity `INFO` or above SHALL gain a field.
-
-#### Scenario: Payload off
-- **WHEN** `tenavu.payload.enabled` is not `true`
-- **THEN** the extra line has headers and ### Requirement: Payload of a call
-The payload of an extra line of `client.start` or `client.end` SHALL be written only when `tenavu.connector` is present and is not `db`; an automatic `client.start` SHALL carry it only when the sending parameter of that operation (`http:request` `body`, `wsc:consume` message body, `jms:publish-consume` message body, `vm:publish-consume`, `file:write` and `sftp:write` `content`) is the literal `#[payload]` as the configuration gives it, not when it is unset or has that default. An extra line of a `client.end` with an `error.type` SHALL carry no payload.
+### Requirement: Payload of a call
+The payload of an extra line of `client.start` or `client.end` SHALL be written only when `tenavu.connector` is present and is not `db`. An extra line of a `client.end` with an `error.type` SHALL carry no payload.
 
 #### Scenario: Payload of a db call
 - **WHEN** a matched execution calls `db:select` and `tenavu.payload.enabled` is `true`
@@ -160,15 +155,23 @@ The payload of an extra line of `client.start` or `client.end` SHALL be written 
 - **WHEN** a scope wraps a `flow-ref` whose flow calls `db:select`, so `tenavu.connector` is absent
 - **THEN** the extra lines of `client.start` and `client.end` carry no payload
 
-#### Scenario: Payload parameter
-- **WHEN** an `http:request` has no `body` written, or `body` is `#[ payload ]`
-- **THEN** its automatic `client.start` extra line has no payload; with `body="#[payload]"` it has
-
 #### Scenario: Failed call
 - **WHEN** a matched `http:request` fails with `HTTP:NOT_FOUND`
 - **THEN** the extra line of its `client.end` has the response headers and no payload
 
-no payload
+### Requirement: Payload parameter of an automatic start
+The extra line of an automatic `client.start` SHALL carry the payload only when the sending parameter of that operation (`http:request` `body`, `wsc:consume` message body, `jms:publish-consume` message body, `vm:publish-consume`, `file:write` and `sftp:write` `content`) is the literal `#[payload]` as the configuration gives it, not when it is unset or has that default.
+
+#### Scenario: Payload parameter
+- **WHEN** an `http:request` has no `body` written, or `body` is `#[ payload ]`
+- **THEN** its automatic `client.start` extra line has no payload; with `body="#[payload]"` it has
+
+### Requirement: Data
+The extra line SHALL be masked and sized as any `DEBUG` event; `tenavu.payload` SHALL need `tenavu.payload.enabled=true`, be the first field dropped for size, and never be read by consuming a stream. No event of severity `INFO` or above SHALL gain a field.
+
+#### Scenario: Payload off
+- **WHEN** `tenavu.payload.enabled` is not `true`
+- **THEN** the extra line has headers and no payload
 
 #### Scenario: Floor holds
 - **WHEN** the payload holds a card number and the headers `authorization`
