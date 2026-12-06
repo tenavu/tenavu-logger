@@ -119,7 +119,7 @@ it; a field it does not hold is left out, never guessed.
 | `client.end` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.duration_ms`, `error.type` when the call failed, and the [fields per connector](#fields-per-connector); for `http` also `http.response.body.size` |
 | `producer.send` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `messaging.system.name`, `tenavu.duration_ms`, `error.type` when it failed |
 | `internal` | `log` | nothing |
-| `error` | `log` | `error.type`, `exception.message` (masked, cut at 500 characters; never for a `DB` error or `WSC:SOAP_FAULT`, whose description repeats a row, a statement or the fault's reason), and the failing processor's location |
+| `error` | `log` | `error.type`, `exception.message` (masked, cut at 500 characters; never for a `DB` error, a `WSC:SOAP_FAULT` or an error with child errors (a composite error, `MULE:COMPOSITE_ROUTING`, from a scatter-gather or a parallel `foreach`) that holds one among them, at any depth (past 32 levels it counts as one): their description repeats a row, a statement, the fault's reason or the message of a route), and the failing processor's location |
 
 The location of a call or of a failing processor is `code.file.path` (the Mule configuration file),
 `code.line.number` and `tenavu.component.path` (the path in the flow). It is found in the
@@ -128,8 +128,8 @@ configuration, once per processor and failing component, and left out when the r
 An event written at `DEBUG` or `TRACE` also carries, by trace point: on `server.start` the request
 headers listed in `tenavu.log.headers` (as `http.request.header.<name>`) and `url.query`, with the
 value of every parameter that has a floor name replaced by `REDACTED`; on `client.end` of `http` the
-response headers so listed; on `error` `exception.stacktrace` (not for a `DB` error or
-`WSC:SOAP_FAULT`, whose stack trace prints the same messages); and, on `server.*`, `consumer.*` and
+response headers so listed; on `error` `exception.stacktrace` (not for the errors whose `exception.message` is left out, above, whose
+stack trace prints the same messages); and, on `server.*`, `consumer.*` and
 `client.*` with `tenavu.payload.enabled=true`, `tenavu.payload`. The level is the event's own:
 an `error` written at `ERROR` has no stack trace, whatever the logger's level is, and an event at
 `INFO` never reads any of these (contract section 1, "DEBUG"; section 2, the floor).
@@ -372,7 +372,7 @@ stays.
   identifier of a record, never personal data; a number of 13 to 19 digits can pass for a card number,
   so give such an identifier a prefix with a letter.
 - **Received:** without a usable `businessKey`, `server.start` adopts the request header
-  `x-tenavu-business-key` (any case; not when it arrives twice) and `consumer.start` the JMS user
+  `x-tenavu-business-key` (any case; not when it arrives twice, nor when it holds a comma, as an intermediary may fold a repeated header into `A, B`; the same holds for the property) and `consumer.start` the JMS user
   property `tenavu_business_key`, unless the execution already holds a key. Your `businessKey` wins.
   The property `tenavu.business_key.adopt` (`true` or `false`) switches adopting; absent, it is on,
   **except on the `experience` layer**, where the callers are outside the company.
@@ -401,7 +401,7 @@ adopted it):
 `TenavuLogger::businessHeaders(value)` gives `{"x-tenavu-business-key": value}` and
 `TenavuLogger::businessProperties(value)` `{"tenavu_business_key": value}`; join them to your own with
 `++`. Both give `{}`, never an error, when there is nothing to send: no value, a value the rule leaves
-out, one with a character outside printable ASCII, or one the floor or a neutral detector matches. A
+out, one with a comma (a receiver does not adopt it), one with a character outside printable ASCII, or one the floor or a neutral detector matches. A
 function does not see your policy or a pack: do not use as a key a value only a pack protects.
 
 | Connector | Sent with | Adopted at |
@@ -784,18 +784,24 @@ In YAML flow style, quote a path that has `[]`: `{ path: "content.items[].email"
 Masking is a best-effort control over known formats and field names, not a guarantee. Read the
 contract's list ("What the floor does not cover"). In short, these can pass:
 
-- a secret held as text inside a string (`client_secret=…`, XML, JSON inside a string);
-- field names that only contain a floor name (`newPassword`, `authToken`);
-- a card number glued to other digits, or split by anything but one space or hyphen;
+- a secret held as text under a name that is not a floor name whole (`newPassword=…`, `db_password: …`), a quoted value with no closing quote or cut by a quote that is part of it,
+  a quoted value over 256 characters, the part of an unquoted value past 256 or of a header line past 512, an XML element with a child element or with attributes over 256 characters,
+  a nested object after a floor name, a header line written with `=` (a map's `toString`). The floor detector `secret_assignment` does find `client_secret=…`, `password: …`,
+  `<password>…</password>` (also with attributes or CDATA), an `Authorization` or `Cookie` header line, and the same inside a JSON text held as a string; it replaces the name and its value
+  together with `[REDACTED]`, and an unquoted value takes up to the next space, quote, `&`, `<` or `>`, so `{"pin":1234,"id":1}` loses its shape;
+- field names in `content` and `payload` that only contain a floor name (`newPassword`, `authToken`);
+- a card number glued to other digits, or split by anything but a single space, hyphen, tab, no-break space (U+00A0) or narrow no-break space (U+202F);
+- an IBAN in lowercase or in groups that are not of four characters (a shorter last group is found), a phone number with parentheses or with more than one separator between digits;
 - data used as an object key (only the floor detectors run on keys);
 - free text in `body` and `exception.message` that no detector matches;
 - compressed IPv6 addresses;
-- a floor name that is not the last part of an attribute key (`app.token.type`);
+- a floor name that is not the whole of the last dot-separated segments of an attribute key (`app.token.type`, `app.api.key.id`, `app.authToken`);
 - a dotted key inside `content` or `payload` (`content.db.password` passes in `default` mode: keys
   there are matched whole).
 
 Also in this engine:
 
+- Some text is masked although it holds no secret: a signed amount or a date after a `+` can be taken for a phone number, and an error type whose namespace is a floor name (`TOKEN:EXPIRED`) becomes `[REDACTED]`.
 - Two keys of one object that mask to the same text collide: one survives, and which one is not
   defined.
 - Only the types above are accepted; anything else, a structure that contains itself or is deeper
@@ -804,9 +810,8 @@ Also in this engine:
   1000 levels (the JSON reader's limits).
 - There is no limit on input size and no time budget for the detectors.
 - Top-level attribute keys are returned as given; the engine does not validate them.
-- A top-level attribute is removed when its key, or the last dot-separated part of it, is a floor
-  name (`service.token`). A floor name of several parts under a prefix (`com.acme.api.key`) is not
-  caught.
+- A top-level attribute is removed when its key, or a run of the last dot-separated parts of it,
+  is a floor name (`service.token`, `com.acme.api.key`).
 - Only exact envelope keys pass whole (`service.name`, `service.version`, `severity_text`,
   `severity_number` among them): do not put application data in them.
 
