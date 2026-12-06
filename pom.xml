@@ -6,7 +6,8 @@
 
   mvn clean verify runs, in this order: JUnit (surefire), the MUnit suites of src/test/munit and
   the checks of the generated schema and of the written lines (failsafe). mvn clean verify
-  -Pintegration adds the applications of src/it against the installed connector (invoker).
+  -Pintegration runs only the applications of src/it against the installed connector (invoker),
+  so that CI can run both as two jobs.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -472,12 +473,17 @@
 
   <profiles>
     <!--
-      mvn -Pintegration verify: the build, then the applications of src/it against the installed
-      connector, what only a deployed application shows. Not in the default build: that one is what
-      a change to the connector waits for (JUnit and the MUnit suites); CI runs this one apart.
+      mvn -Pintegration verify: the applications of src/it against the installed connector, what
+      only a deployed application shows, and nothing else (JUnit, MUnit and the checks of the lines
+      are the default build's). Not in the default build: that one is what a change to the
+      connector waits for; CI runs the two as jobs of their own.
     -->
     <profile>
       <id>integration</id>
+      <properties>
+        <skipTests>true</skipTests>
+        <skipITs>true</skipITs>
+      </properties>
       <build>
         <plugins>
           <plugin>

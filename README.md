@@ -826,8 +826,9 @@ mvn clean verify -Pintegration
 
 The first runs, in order, the JUnit tests, the MUnit suites of `src/test/munit` on Mule CE, and the
 checks of the generated schema and of every line the suites wrote (`SchemaIT`, `EmittedLineIT`). The
-second adds the applications of `src/it` against the installed connector (it installs the snapshot,
-and the applications, into the local repository); it takes about four minutes. The ones that need a
+second runs only the applications of `src/it` against the installed connector (it installs the
+snapshot, and the applications, into the local repository); it takes about three minutes. CI runs
+the two as two jobs, `build / verify` and `integration / verify`. The ones that need a
 property of their own are applications there, because all the suites of the connector's own build
 are one application. Each runs once for each set of properties (an invocation), since MUnit runs
 once in a Maven session:
