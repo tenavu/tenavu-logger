@@ -53,6 +53,19 @@ class DebugLinesTest {
     return new LogEvent.Context("orders-api", null, "test", "c-1", "flow", true, null, trail);
   }
 
+  private final AtomicInteger fieldReads = new AtomicInteger();
+  private final AtomicInteger contextReads = new AtomicInteger();
+
+  private LogEvent.Context counted(TracePointFields.Trail trail) {
+    contextReads.incrementAndGet();
+    return context(trail);
+  }
+
+  private LogEvent.Fields counting() {
+    fieldReads.incrementAndGet();
+    return fields();
+  }
+
   private static LogEvent.Fields fields() {
     ContentReader.Source payload = new ContentReader.Source("{\"order\":1}", "application/json",
         StandardCharsets.UTF_8);
@@ -64,7 +77,7 @@ class DebugLinesTest {
     lines.line(correlationId, "e", Severity.INFO, true, NOW, known, () -> {
       lookups.incrementAndGet();
       return TracePointFields.Trail.NONE;
-    }, DebugLinesTest::context, DebugLinesTest::fields, events, SINK);
+    }, this::counted, this::counting, events, SINK);
   }
 
   @Test
@@ -115,6 +128,9 @@ class DebugLinesTest {
     assertEquals(0, quiet.messages.size());
     assertEquals(0, session.lines("c-1"));
     assertEquals(0, lookups.get());
+    // The gate is off: nothing is read for the line either.
+    assertEquals(0, fieldReads.get());
+    assertEquals(0, contextReads.get());
   }
 
   @Test
@@ -150,7 +166,7 @@ class DebugLinesTest {
   }
 
   @Test
-  @DisplayName("Keys or clients held: the key is looked up for every event")
+  @DisplayName("Business keys held: the key is looked up for every event")
   void lookupWhenKeysAreHeld() {
     configure(new RecordingLogger(true), DebugSession.BUSINESS_KEYS, "ORDER-1");
     AtomicInteger lookups = new AtomicInteger();
@@ -172,5 +188,59 @@ class DebugLinesTest {
     assertEquals(1, warned.size());
     assertTrue(warned.get(0).contains("java.lang.IllegalStateException"), warned.get(0));
     assertTrue(!warned.get(0).contains("synthetic-secret"), warned.get(0));
+  }
+
+  @Test
+  @DisplayName("Nothing is read before the gate and the cap: no match and cap reached read nothing, a match reads once")
+  void readsOnlyAfterTheTicket() {
+    // No match.
+    configure(new RecordingLogger(true), DebugSession.CORRELATION_IDS, "c-1");
+    line("c-other", new AtomicInteger(), null);
+    assertEquals(0, fieldReads.get());
+    assertEquals(0, contextReads.get());
+    // The cap reached.
+    session.preset("c-1", 1000);
+    line("c-1", new AtomicInteger(), null);
+    assertEquals(0, fieldReads.get());
+    assertEquals(0, contextReads.get());
+    // A match below the cap.
+    session.preset("c-1", 0);
+    line("c-1", new AtomicInteger(), null);
+    assertEquals(1, fieldReads.get());
+    assertEquals(1, contextReads.get());
+  }
+
+  @Test
+  @DisplayName("A looked-up trail: a business-key session matches through it, and a correlation line carries the key")
+  void lookedUpTrail() {
+    RecordingLogger debug = new RecordingLogger(true);
+    configure(debug, DebugSession.BUSINESS_KEYS, "ORDER-1");
+    lines.line("c-other", "e", Severity.INFO, true, NOW, null, () -> new TracePointFields.Trail("ORDER-1", false),
+        this::counted, this::counting, events, SINK);
+    assertEquals(1, debug.messages.size());
+    assertEquals(1, session.lines("ORDER-1"));
+    assertTrue(debug.messages.get(0).contains("\"tenavu.business.key\":\"ORDER-1\""), debug.messages.get(0));
+
+    RecordingLogger other = new RecordingLogger(true);
+    configure(other, DebugSession.CORRELATION_IDS, "c-1");
+    lines.line("c-1", "e", Severity.INFO, true, NOW, null, () -> new TracePointFields.Trail("ORDER-1", false),
+        this::counted, this::counting, events, SINK);
+    assertEquals(1, other.messages.size());
+    assertTrue(other.messages.get(0).contains("\"tenavu.business.key\":\"ORDER-1\""), other.messages.get(0));
+  }
+
+  @Test
+  @DisplayName("Only client ids: a request that matches nothing does no key lookup")
+  void clientOnlyLooksNothingUp() {
+    configure(new RecordingLogger(true), DebugSession.CLIENT_IDS, "client-1");
+    AtomicInteger lookups = new AtomicInteger();
+    line("c-1", lookups, null);
+    assertEquals(0, lookups.get());
+    assertEquals(0, fieldReads.get());
+    // Marked by its start: a match, and then the key is looked up for the line.
+    keys.mark("e", "client-1", SINK);
+    line("c-1", lookups, null);
+    assertEquals(1, lookups.get());
+    assertEquals(1, fieldReads.get());
   }
 }

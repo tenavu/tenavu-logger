@@ -40,8 +40,8 @@ final class DebugLines {
   /**
    * The extra line for an event, written whether or not the event is, and not for one written at
    * DEBUG or TRACE. {@code known} is the trail the event carries, null to look it up; the lookup
-   * runs only when the session holds business keys or client ids, or once the correlation id has
-   * matched and the line needs the key. {@code fields} reads the event for severity DEBUG. It takes,
+   * runs only when the session holds business keys, or once the event has matched (by its correlation
+   * id or its client mark) and the line needs the key. {@code fields} reads the event for severity DEBUG. It takes,
    * records and releases nothing.
    */
   void line(String correlationId, String eventId, Severity severity, boolean written, Instant now,
@@ -60,7 +60,7 @@ final class DebugLines {
         probe = session.probe(correlationId, trail.businessKey(), keys, eventId);
         ticket = probe.ask();
       } else {
-        // Only correlation ids: nothing is looked up for a request that does not match.
+        // No keys held: nothing is looked up for a request that does not match.
         probe = session.probe(correlationId, null, keys, eventId);
         ticket = probe.ask();
         if (ticket != null && trail == null) {

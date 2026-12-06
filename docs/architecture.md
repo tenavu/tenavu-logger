@@ -272,6 +272,7 @@ sequenceDiagram
 | `TraceFunctions` | the two DataWeave functions that give the business key of a call |
 | `BusinessKey` | the key's value rule, how an expression's value is read, the data policy check and what may be sent |
 | `BusinessKeys` | the two bounded maps of keys by Mule event id: executions in progress and the last ended ones; the `client_id` mark of the debug session sits in the same entries |
+| `DebugLines` | what `log` and `log-to-target` ask of the session: the client mark at a `server.start` and the extra line of an event, each behind the gate; the key is looked up only for business keys, or after a match |
 | `DebugSession` | the properties of a debug session and their limits, the gate, the matching, the cap of lines for each value, and the write to `tenavu.logger.debug` |
 | `LogOperations` | `log`, `log-to-target` and the `log-request` scope, initialisation, once-only warnings; the parameters with default expressions |
 | `TracePoints`, `TracePointFields` | the nine trace points; what each fills from the references it is given (the fields, the outcome and its category, DEBUG extras); which business key an event has |
