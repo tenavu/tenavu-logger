@@ -113,4 +113,22 @@ class SettingsTest {
     assertTrue(of(Map.of("tenavu.summary.enabled", "true")).summary());
     assertEquals(false, of(Map.of("tenavu.summary.enabled", "false")).summary());
   }
+
+  @Test
+  @DisplayName("Debug session")
+  void debugSession() {
+    Settings off = of(Map.of());
+    assertEquals(DebugSession.Config.OFF, off.debug());
+    Settings on = Settings.of(name -> java.util.Optional.ofNullable(Map.of("tenavu.debug.client_ids", " c1 ,c1,c2",
+        "tenavu.debug.until", "2026-12-06T13:00:00Z").get(name)), java.time.Instant.parse("2026-12-06T12:00:00Z"));
+    assertEquals(List.of("c1", "c2"), on.debug().clientIds());
+    assertTrue(on.debug().on());
+    for (String until : List.of("tomorrow", "2026-12-06T13:00Z", "2026-12-06t13:00:00z", "2026-02-30T13:00:00Z")) {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+          () -> Settings.of(name -> java.util.Optional.ofNullable(Map.of("tenavu.debug.until", until).get(name))),
+          until);
+      assertTrue(e.getMessage().contains("tenavu.debug.until"));
+      assertEquals(false, e.getMessage().contains(until));
+    }
+  }
 }

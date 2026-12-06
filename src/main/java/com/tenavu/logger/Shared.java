@@ -11,6 +11,7 @@ package com.tenavu.logger;
 import com.tenavu.logger.policy.DataPolicy;
 import com.tenavu.logger.policy.PolicyException;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -32,6 +33,9 @@ final class Shared {
   static final FlowStarts STARTS = new FlowStarts(System::nanoTime);
   /** The key one component takes, the others write. */
   static final BusinessKeys KEYS = new BusinessKeys();
+  /** The debug session, set by load from the properties; no session is a volatile read. */
+  static final DebugSession DEBUG =
+      new DebugSession(Instant::now, message -> warn("tenavu-logger: {}", message));
   /** The executions the automatic flow events trace; empty unless they are on. */
   static final Executions EXECUTIONS = new Executions(Executions.LIMIT);
 
@@ -70,6 +74,8 @@ final class Shared {
     }
     // The map of starts keeps nothing for the summaries when they are off.
     STARTS.summaries(settings.summary());
+    // After the properties are checked: a session that is on says so, once for the application.
+    DEBUG.configure(settings.debug(), CATEGORIES.debug());
     try {
       DataPolicy policy = Policies.of(application.get(), Policies.lookup(property));
       return new Loaded(policy, settings, serviceName, serviceVersion, environment, enabled.equals("true"));

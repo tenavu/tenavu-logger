@@ -20,8 +20,12 @@ final class RecordingLogger extends LegacyAbstractLogger {
 
   final List<String> messages = new ArrayList<>();
   final List<Map<String, String>> contexts = new ArrayList<>();
+  /** The level of each message, in step with {@link #messages}. */
+  final List<Level> levels = new ArrayList<>();
   boolean failing;
   boolean debug;
+  /** Whether INFO is enabled: false stands for a logger at WARN. */
+  boolean info = true;
 
   RecordingLogger(boolean debug) {
     this.debug = debug;
@@ -35,6 +39,7 @@ final class RecordingLogger extends LegacyAbstractLogger {
   @Override
   protected void handleNormalizedLoggingCall(Level level, Marker marker, String message, Object[] args,
       Throwable throwable) {
+    levels.add(level);
     messages.add(MessageFormatter.basicArrayFormat(message, args));
     contexts.add(MDC.getCopyOfContextMap());
     if (failing) {
@@ -54,7 +59,7 @@ final class RecordingLogger extends LegacyAbstractLogger {
 
   @Override
   public boolean isInfoEnabled() {
-    return true;
+    return info;
   }
 
   @Override

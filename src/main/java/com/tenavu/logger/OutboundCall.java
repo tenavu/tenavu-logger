@@ -124,6 +124,7 @@ final class OutboundCall {
   private final Parameters parameters;
   private final CallFields callFields;
   private final Calls calls;
+  private final DebugSession.Probe debug;
 
   OutboundCall(LogEvent events, LogEvent.Context context, Warnings warnings, Sink sink, Severity level,
       Parameters parameters) {
@@ -137,6 +138,13 @@ final class OutboundCall {
 
   OutboundCall(LogEvent events, LogEvent.Context context, Warnings warnings, Sink sink, Severity level,
       Parameters parameters, CallFields fields, Calls calls) {
+    this(events, context, warnings, sink, level, parameters, fields, calls, DebugSession.Probe.OFF);
+  }
+
+  /** {@code debug} is what the debug session asks of this execution: its extra lines (DebugSession). */
+  OutboundCall(LogEvent events, LogEvent.Context context, Warnings warnings, Sink sink, Severity level,
+      Parameters parameters, CallFields fields, Calls calls, DebugSession.Probe debug) {
+    this.debug = debug;
     this.calls = calls;
     this.callFields = fields;
     this.events = events;
@@ -169,8 +177,15 @@ final class OutboundCall {
   /** client.start, before the call; a publish writes nothing until it ends. */
   void started() {
     if (!parameters.target().publish()) {
-      write(level, TracePoints.CLIENT_START, "Request started", null, null,
-          () -> callFields.start(parameters.target(), parameters.peer(), parameters.held()), parameters::payload);
+      TracePointFields.Derived[] start = new TracePointFields.Derived[1];
+      Supplier<TracePointFields.Derived> derived = () -> {
+        if (start[0] == null) {
+          start[0] = callFields.start(parameters.target(), parameters.peer(), parameters.held());
+        }
+        return start[0];
+      };
+      write(level, TracePoints.CLIENT_START, "Request started", null, null, derived, severity -> derived.get(),
+          parameters::payload, parameters::payload);
     }
   }
 
@@ -189,7 +204,9 @@ final class OutboundCall {
       finished(level, TracePoints.CLIENT_END, "Request finished", duration, null,
           read -> CallFields.notified(callFields.end(target, parameters.peer(), result, read, parameters.headers(),
               warnings, parameters.messageAttributes(), payloadBefore), status),
-          () -> body(result));
+          () -> body(result),
+          // The payload the call left as it was (a target) is not the response: the extra line has none.
+          () -> payloadBefore != null && result.getOutput() == payloadBefore ? null : body(result));
     }
   }
 
@@ -200,7 +217,8 @@ final class OutboundCall {
     // ERROR whatever the level: a failed call is not hidden by a quiet level.
     finished(Severity.ERROR, publish ? TracePoints.PRODUCER_SEND : TracePoints.CLIENT_END,
         publish ? "Message not sent" : "Request failed", since(start), errorType(error),
-        read -> callFields.failed(target, parameters.peer(), publish ? null : error, warnings), null);
+        read -> callFields.failed(target, parameters.peer(), publish ? null : error, read, parameters.headers(),
+            warnings), null);
   }
 
   /**
@@ -211,10 +229,17 @@ final class OutboundCall {
   private void finished(Severity severity, String tracePoint, String defaultMessage, Long durationMs,
       String errorType, Function<Severity, TracePointFields.Derived> derived,
       Supplier<ContentReader.Source> payload) {
+    finished(severity, tracePoint, defaultMessage, durationMs, errorType, derived, payload, payload);
+  }
+
+  /** As above, with the payload the extra line of a debug session reads when it is not the event's. */
+  private void finished(Severity severity, String tracePoint, String defaultMessage, Long durationMs,
+      String errorType, Function<Severity, TracePointFields.Derived> derived,
+      Supplier<ContentReader.Source> payload, Supplier<ContentReader.Source> debugPayload) {
     TracePointFields.Derived[] once = new TracePointFields.Derived[1];
     Supplier<TracePointFields.Derived> fields = () -> {
       if (once[0] == null) {
-        once[0] = derived.apply(isWritten(severity) ? level : Severity.INFO);
+        once[0] = derived.apply(isWritten(severity) ? severity : Severity.INFO);
       }
       return once[0];
     };
@@ -225,7 +250,7 @@ final class OutboundCall {
     } catch (RuntimeException | StackOverflowError | LinkageError e) {
       calls.failed(e);
     }
-    write(severity, tracePoint, defaultMessage, durationMs, errorType, fields, payload);
+    write(severity, tracePoint, defaultMessage, durationMs, errorType, fields, derived, payload, debugPayload);
   }
 
   private boolean isWritten(Severity severity) {
@@ -299,30 +324,78 @@ final class OutboundCall {
   }
 
   /**
-   * Writes one event. Everything the event reads comes through the suppliers, which run only
-   * when the level is enabled and, for the payload, when the level is DEBUG or TRACE.
+   * Writes one event, and the extra line of a debug session. Everything the event reads comes
+   * through the suppliers, which run only when the level is enabled and, for the payload, when the
+   * level is DEBUG or TRACE; {@code forDebug} reads the fields at DEBUG, for the extra line alone.
    */
   private void write(Severity severity, String tracePoint, String defaultMessage, Long durationMs,
-      String errorType, Supplier<TracePointFields.Derived> derived, Supplier<ContentReader.Source> payload) {
+      String errorType, Supplier<TracePointFields.Derived> derived,
+      Function<Severity, TracePointFields.Derived> forDebug, Supplier<ContentReader.Source> payload,
+      Supplier<ContentReader.Source> debugPayload) {
+    boolean written = false;
+    boolean debugging = false;
+    Instant now = null;
     try {
       // Checked first: a disabled level costs no masking.
-      if (!sink.isEnabled(severity)) {
-        return;
+      written = sink.isEnabled(severity);
+      debugging = debug.on();
+      if (written || debugging) {
+        now = Instant.now();
       }
-      String message = parameters.message() == null || parameters.message().isEmpty()
-          ? defaultMessage
-          : parameters.message();
-      // The payload is not even looked at unless the event can carry it.
-      ContentReader.Source body = payload != null && severity.isDiagnostic() && context.payloadEnabled()
-          ? payload.get()
-          : null;
-      LogEvent.Fields fields = new LogEvent.Fields(message, parameters.eventName(), tracePoint,
-          parameters.processStage(), null, null, body, parameters.attributes(),
-          new LogEvent.Call(durationMs, errorType), derived.get());
-      sink.write(severity, events.build(context, severity, fields, Instant.now()));
+      if (written) {
+        // The payload is not even looked at unless the event can carry it.
+        ContentReader.Source body = payload != null && severity.isDiagnostic() && context.payloadEnabled()
+            ? payload.get()
+            : null;
+        LogEvent.Fields fields = new LogEvent.Fields(message(defaultMessage), parameters.eventName(), tracePoint,
+            parameters.processStage(), null, null, body, parameters.attributes(),
+            new LogEvent.Call(durationMs, errorType), derived.get());
+        sink.write(severity, events.build(context, severity, fields, now));
+      }
     } catch (RuntimeException | StackOverflowError | LinkageError e) {
       // A class that fails to load in an appender must not leave the callback uncalled.
       warnings.warn("event", "failed", "an event of the scope could not be written (" + e.getClass().getName() + ")");
+    }
+    if (debugging) {
+      extra(written, severity, tracePoint, defaultMessage, durationMs, errorType, forDebug, debugPayload, now);
+    }
+  }
+
+  private String message(String defaultMessage) {
+    return parameters.message() == null || parameters.message().isEmpty() ? defaultMessage : parameters.message();
+  }
+
+  /**
+   * The extra line of a debug session for the event just written, or that would have been: not for
+   * an event written at DEBUG or TRACE, and none for a producer.send. It takes, records and releases
+   * nothing. Its payload only when the call's connector is known and is not db, and the call did not
+   * fail (contract section 1, "DEBUG").
+   */
+  private void extra(boolean written, Severity severity, String tracePoint, String defaultMessage, Long durationMs,
+      String errorType, Function<Severity, TracePointFields.Derived> forDebug,
+      Supplier<ContentReader.Source> payload, Instant now) {
+    try {
+      if (!DebugSession.line(severity, written, true) || TracePoints.PRODUCER_SEND.equals(tracePoint)) {
+        return;
+      }
+      DebugSession.Ticket ticket = debug.ask();
+      if (ticket == null) {
+        return;
+      }
+      TracePointFields.Derived derived = forDebug.apply(Severity.DEBUG);
+      boolean allowed = payload != null && errorType == null && context.payloadEnabled()
+          && derived.fields().get("tenavu.connector") instanceof String connector && !connector.equals("db");
+      LogEvent.Fields fields = new LogEvent.Fields(message(defaultMessage), parameters.eventName(), tracePoint,
+          parameters.processStage(), null, null, allowed ? payload.get() : null, parameters.attributes(),
+          new LogEvent.Call(durationMs, errorType), derived);
+      LogEvent.Built line = events.extra(context, severity, fields, now);
+      if (line != null) {
+        debug.write(ticket, line, warnings);
+      }
+    } catch (RuntimeException | StackOverflowError | LinkageError e) {
+      // The class only: the original is written and the flow goes on.
+      warnings.warn("debug", "failed",
+          "an extra line of the debug session could not be written (" + e.getClass().getName() + ")");
     }
   }
 

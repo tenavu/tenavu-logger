@@ -2,7 +2,8 @@
  * The automatic events of outbound calls (contract section 1, "Automatic events", "Calls"), from a
  * processor interceptor: what log-request writes around the same call, built by OutboundCall. The
  * runtime shares one interceptor among executions, so the state of a call lives in what around
- * returns. Nothing reads the payload, changes the event or the parameters, or touches the result.
+ * returns. Only the extra line of a matched debug session reads the payload (never consuming a
+ * stream); nothing else does, changes the event or the parameters, or touches the result.
  * What can go wrong: nothing is thrown; what cannot be read or written is left out, with a
  * warning, and the call goes on as it would.
  */
@@ -37,7 +38,6 @@ final class AutomaticCalls {
   /** The scopes running, and the targeted requests waited for. */
   static final int LIMIT = 10_000;
   private static final String TARGET = "target";
-  private static final String PAYLOAD = "#[payload]";
 
   private final Shared.Loaded loaded;
   private final Set<String> connectors;
@@ -49,6 +49,7 @@ final class AutomaticCalls {
   /** Where the calls of an execution are recorded for its summary. */
   private final FlowStarts starts;
   private final CallFields callFields = new CallFields(new ContextReader());
+  private final DebugSession debug;
   private final Set<String> warned = ConcurrentHashMap.newKeySet();
   /** A component's parameters as the configuration has them, defaults included; empty when unreadable. */
   private final Function<ComponentLocation, Map<?, ?>> configured;
@@ -72,6 +73,14 @@ final class AutomaticCalls {
   AutomaticCalls(Shared.Loaded loaded, Set<String> connectors, Function<String, java.util.Optional<String>> property,
       Supplier<? extends Iterable<ExtensionModel>> extensions, Function<ComponentLocation, Map<?, ?>> configured,
       BusinessKeys keys, Categories categories, FlowStarts starts) {
+    this(loaded, connectors, property, extensions, configured, keys, categories, starts, DebugSession.NONE);
+  }
+
+  /** {@code debug} is the application's debug session: its extra lines for the executions it matches. */
+  AutomaticCalls(Shared.Loaded loaded, Set<String> connectors, Function<String, java.util.Optional<String>> property,
+      Supplier<? extends Iterable<ExtensionModel>> extensions, Function<ComponentLocation, Map<?, ?>> configured,
+      BusinessKeys keys, Categories categories, FlowStarts starts, DebugSession debug) {
+    this.debug = debug;
     this.starts = starts;
     this.loaded = loaded;
     this.connectors = connectors;
@@ -224,12 +233,16 @@ final class AutomaticCalls {
               location.getLocation()),
           publish, rule(connector, operation), false);
       // The size and media type of what is sent are the payload's only when it is what is sent.
-      TracePointFields.Held held = sendsPayload(location, connector, operation)
-          ? LogOperations.held(message.getPayload())
-          : TracePointFields.Held.NONE;
+      boolean sends = sendsPayload(location, connector, operation);
+      TracePointFields.Held held = sends ? LogOperations.held(message.getPayload()) : TracePointFields.Held.NONE;
       String key = keys.find(event.getContext().getId());
       LogEvent.Context context = loaded.context(event.getCorrelationId(), location.getRootContainerName(),
           key == null ? TracePointFields.Trail.NONE : new TracePointFields.Trail(key, false));
+      DebugSession.Probe probe = debug.probe(event.getCorrelationId(), key, keys, event.getContext().getId());
+      // Only for the extra line of a matched execution, and only when what is sent is the literal
+      // #[payload]; the connector's own events never read it, as no level of theirs is DEBUG.
+      ContentReader.Source sent = sends && probe != DebugSession.Probe.OFF ? LogOperations.source(message.getPayload())
+          : null;
       Logger logger = categories.call(publish, connector, null, warnings);
       this.events = new OutboundCall(new LogEvent(loaded.policy(), warnings), context, warnings,
           new OutboundCall.Sink() {
@@ -244,12 +257,13 @@ final class AutomaticCalls {
             }
           },
           Severity.INFO,
-          new OutboundCall.Parameters(null, null, null, null, peer(parameters), null, held, called,
+          new OutboundCall.Parameters(null, null, null, null, peer(parameters), sent, held, called,
               loaded.settings().headers(), attributesBefore),
           callFields,
           loaded.settings().summary()
               ? OutboundCall.Calls.of(starts, event.getContext().getId(), warnings)
-              : OutboundCall.Calls.NONE);
+              : OutboundCall.Calls.NONE,
+          probe);
       events.started();
       // Started after the first event, so its logging is not counted.
       this.start = System.nanoTime();
@@ -287,6 +301,8 @@ final class AutomaticCalls {
       if (payload != null) {
         result.output(payload.getValue());
         payload.getByteLength().ifPresent(result::length);
+        // For the extra line of a debug session, which reads the payload by its media type.
+        result.mediaType(payload.getDataType().getMediaType());
       }
       if (message.getAttributes() != null) {
         result.attributes(message.getAttributes().getValue());
@@ -300,7 +316,7 @@ final class AutomaticCalls {
     return parameter != null && sendsPayload.computeIfAbsent(location.getLocation(), key -> {
       try {
         Object written = configured.apply(location).get(parameter);
-        return written != null && PAYLOAD.equals(written.toString());
+        return AutomaticEvents.sendsPayload(connector, operation, written == null ? null : written.toString());
       } catch (RuntimeException | LinkageError e) {
         return false;
       }

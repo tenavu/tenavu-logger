@@ -83,4 +83,31 @@ class BusinessKeysTest {
     keys.put(null, "ignored", sink);
     assertEquals(2, keys.size());
   }
+
+  @Test
+  @DisplayName("A client mark is carried beside the key, in the same bounded memory")
+  void clientMark() {
+    keys.mark("a", "client-1", sink);
+    assertNull(keys.find("a"));
+    assertEquals("client-1", keys.client("a_1_2"));
+    keys.put("a", "ORD-1", sink);
+    assertEquals("ORD-1", keys.find("a_1"));
+    assertEquals("client-1", keys.client("a_1"));
+    assertEquals(1, keys.size());
+    // An end moves both to the ended ones, where an async block still finds them.
+    assertEquals("ORD-1", keys.end("a"));
+    assertEquals(0, keys.size());
+    assertEquals("client-1", keys.client("a_3"));
+    assertNull(keys.client("b"));
+    // The mark alone is moved when no key is in progress.
+    keys.mark("c", "client-2", sink);
+    assertNull(keys.end("c"));
+    assertEquals(0, keys.size());
+    assertEquals("client-2", keys.client("c"));
+    for (int i = 0; i < BusinessKeys.LIMIT + 1; i++) {
+      keys.mark("m" + i, "x", sink);
+    }
+    assertEquals(BusinessKeys.LIMIT, keys.size());
+    assertNull(keys.client("m0"));
+  }
 }
