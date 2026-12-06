@@ -334,6 +334,18 @@
     </db:select>
   </flow>
 
+  <!-- A held automatic start replaced by one written by hand whose attributes hold no client_id: only
+       the mark made at the held start can match the later events. -->
+  <flow name="debug-held">
+    <http:listener config-ref="listener" path="/debug-held" doc:name="Source"/>
+    <flow-ref name="debug-held-referenced" doc:name="The referenced flow"/>
+  </flow>
+
+  <flow name="debug-held-referenced">
+    <tenavu-logger:log tracePoint="server.start" message="own start" messageAttributes="#[{}]" doc:name="Start"/>
+    <http:request config-ref="self" method="GET" path="/service" doc:name="Request /service"/>
+  </flow>
+
   <flow name="debug-nothing">
     <http:listener config-ref="listener" path="/debug-nothing" doc:name="Source"/>
     <set-payload value="mine" mimeType="text/plain" doc:name="Payload"/>

@@ -72,6 +72,7 @@ public class EventBenchmark {
   /** A debug session that is on with one value of each kind, and the marks of some other executions. */
   private DebugSession session;
   private final BusinessKeys marks = new BusinessKeys();
+  private DebugLines debugLines;
 
   @Setup
   public void setup() {
@@ -86,6 +87,7 @@ public class EventBenchmark {
     // The one warning of a session that is on: said at deployment, not per event.
     session = new DebugSession(Instant::now, note -> { });
     session.configure(DebugSession.parse(name -> java.util.Optional.ofNullable(properties.get(name)), now), debug);
+    debugLines = new DebugLines(session, marks, reader);
     for (int i = 0; i < 1_000; i++) {
       marks.mark("other-" + i, "client-" + (i + 2), WARNINGS);
     }
@@ -165,22 +167,33 @@ public class EventBenchmark {
   }
 
   /**
-   * A session on and a request that matches nothing: the gate and the match (the correlation id, the
-   * key and the client mark of this event, which has none), then the event.
+   * A session on and a request that matches nothing, as the operation does it for a server.start:
+   * the gate, the read of the client_id header, the lookup of the key, the match, then the event.
    */
   @Benchmark
   public long infoContextJsonSessionNoMatch() {
-    if (session.open() && session.match(CONTEXT.correlationId(), null, marks, "event-1") != null) {
-      throw new IllegalStateException("this request matches nothing");
+    if (session.open()) {
+      debugLines.markClient("server.start", "event-1", attributes, WARNINGS);
+      String key = marks.find("event-1");
+      if (session.match(CONTEXT.correlationId(), key, marks, "event-1") != null) {
+        throw new IllegalStateException("this request matches nothing");
+      }
     }
     EventWriter.write(info, Severity.INFO, event(Severity.INFO, "server.start", false), WARNINGS);
     return info.sink;
   }
 
-  /** The gate and the match alone, with the session on: what the session adds to an event it does not match. */
+  /** What the session adds to an event it does not match, alone: the gate, the key lookup and the match. */
   @Benchmark
   public boolean gateAndMatchNoMatch() {
-    return session.open() && session.match(CONTEXT.correlationId(), null, marks, "event-1") != null;
+    return session.open() && session.match(CONTEXT.correlationId(), marks.find("event-1"), marks, "event-1") != null;
+  }
+
+  /** The read of the client_id header at a server.start, with a client id the session does not hold. */
+  @Benchmark
+  public String markClientNoMatch() {
+    debugLines.markClient("server.start", "event-1", attributes, WARNINGS);
+    return marks.client("event-1");
   }
 
   /** server.start at DEBUG: the listed headers, the query and a masked 4 KB payload. */

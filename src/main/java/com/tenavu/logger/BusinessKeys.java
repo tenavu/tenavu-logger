@@ -76,8 +76,8 @@ final class BusinessKeys {
       }
     }
     if (first) {
-      warnings.warn(BusinessKey.FIELD, "keys-full", "the map of business keys is full (" + LIMIT
-          + "): the least recently used key is dropped, and its later events have none");
+      warnings.warn(BusinessKey.FIELD, "keys-full", "the map of business keys and client marks is full ("
+          + LIMIT + "): the least recently used entry is dropped, and its later events have no key or mark");
     }
   }
 
@@ -117,26 +117,28 @@ final class BusinessKeys {
 
   /**
    * The key the ending event carries, as {@link #find}; the nearest key still in progress, the
-   * event's own or an ancestor's, is then counted as ended, as the flow duration takes its start.
-   * With no key in progress, the nearest mark is.
+   * event's own or an ancestor's, is then counted as ended, as the flow duration takes its start,
+   * and so is every mark-only entry nearer to the event, which ends with the same execution. With
+   * no key in progress, the nearest mark is.
    */
   synchronized String end(String eventId) {
     String carried = find(eventId);
+    java.util.List<String> chain = new java.util.ArrayList<>(2);
     String moved = null;
-    String marked = null;
     for (String id = eventId; id != null; id = FlowStarts.parent(id)) {
       Held held = live.get(id);
-      if (held != null && held.key != null) {
-        moved = id;
-        break;
-      }
-      if (held != null && marked == null) {
-        marked = id;
+      if (held != null) {
+        chain.add(id);
+        if (held.key != null) {
+          moved = id;
+          break;
+        }
       }
     }
-    String leaving = moved != null ? moved : marked;
-    if (leaving != null) {
-      ended.put(leaving, live.remove(leaving));
+    // A key in progress takes the marks nearer than it along; with none, the nearest mark leaves alone.
+    java.util.List<String> leaving = moved != null ? chain : chain.isEmpty() ? chain : chain.subList(0, 1);
+    for (String id : leaving) {
+      ended.put(id, live.remove(id));
     }
     return carried;
   }

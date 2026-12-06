@@ -70,8 +70,9 @@ class DebugLineTest {
   private final List<Severity> levels = new ArrayList<>();
   private boolean enabled = true;
 
+  private final DebugSession session = new DebugSession(() -> NOW, note -> { });
+
   private DebugSession.Probe probe() {
-    DebugSession session = new DebugSession(() -> NOW, note -> { });
     session.configure(DebugSession.parse(name -> Optional.ofNullable(Map.of(DebugSession.UNTIL,
         "2026-12-06T13:00:00Z", DebugSession.CORRELATION_IDS, "c-1").get(name)), NOW.minusSeconds(60)), debugLogger);
     return session.probe("c-1", null, new BusinessKeys(), "e");
@@ -180,6 +181,25 @@ class DebugLineTest {
     assertEquals("client.end", extra(1).get("tenavu.trace_point").asText());
     assertTrue(extra(1).get("tenavu.debug_session").asBoolean());
     assertEquals("DEBUG", extra(1).get("severity_text").asText());
+  }
+
+  @Test
+  @DisplayName("Lines of a scope count for the value, and the cap holds")
+  void scopeLinesAreCounted() {
+    probe();
+    call("http", true, Severity.INFO, null);
+    assertEquals(2, session.lines("c-1"));
+  }
+
+  @Test
+  @DisplayName("Cap on the scope path")
+  void scopeCap() {
+    probe();
+    session.preset("c-1", 999);
+    call("http", true, Severity.INFO, null);
+    // The call builds its probe again, over the same session: the start took the last line.
+    assertEquals(1, debugLogger.messages.size());
+    assertEquals(1000, session.lines("c-1"));
   }
 
   @Test

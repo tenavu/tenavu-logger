@@ -255,10 +255,11 @@ final class AutomaticCalls {
       LogEvent.Context context = loaded.context(event.getCorrelationId(), location.getRootContainerName(),
           key == null ? TracePointFields.Trail.NONE : new TracePointFields.Trail(key, false));
       DebugSession.Probe probe = debug.probe(event.getCorrelationId(), key, keys, event.getContext().getId());
-      // Only for the extra line of a matched execution, and only when what is sent is the literal
-      // #[payload]; the connector's own events never read it, as no level of theirs is DEBUG.
-      ContentReader.Source sent = probe != DebugSession.Probe.OFF && writesPayload(location, connector, operation)
-          ? LogOperations.source(message.getPayload()) : null;
+      // Only for the extra line of a matched execution, after the gate and the cap, and only when what
+      // is sent is the literal #[payload] as the XML writes it; neither the payload nor the XML is
+      // looked at before. The connector's own events never read it, as no level of theirs is DEBUG.
+      Supplier<ContentReader.Source> sent = probe == DebugSession.Probe.OFF ? null
+          : () -> writesPayload(location, connector, operation) ? LogOperations.source(message.getPayload()) : null;
       Logger logger = categories.call(publish, connector, null, warnings);
       this.events = new OutboundCall(new LogEvent(loaded.policy(), warnings), context, warnings,
           new OutboundCall.Sink() {
@@ -273,13 +274,13 @@ final class AutomaticCalls {
             }
           },
           Severity.INFO,
-          new OutboundCall.Parameters(null, null, null, null, peer(parameters), sent, held, called,
+          new OutboundCall.Parameters(null, null, null, null, peer(parameters), null, held, called,
               loaded.settings().headers(), attributesBefore),
           callFields,
           loaded.settings().summary()
               ? OutboundCall.Calls.of(starts, event.getContext().getId(), warnings)
               : OutboundCall.Calls.NONE,
-          probe);
+          probe, sent);
       events.started();
       // Started after the first event, so its logging is not counted.
       this.start = System.nanoTime();

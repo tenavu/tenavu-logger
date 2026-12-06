@@ -57,7 +57,7 @@
     </munit:execution>
     <munit:validation>
       <flow-ref name="read-events" doc:name="Read the events"/>
-      <munit-tools:assert-that doc:name="Its request has extra lines, within the cap" expression='#[sizeOf(vars.extras filter ((e) -> e."tenavu.correlation_id" == "corr-caller")) > 0 and sizeOf(vars.extras) &lt;= 1000]' is='#[MunitTools::equalTo(true)]'/>
+      <munit-tools:assert-that doc:name="Its request has the extra lines of its start and its end, no more" expression='#[(vars.extras filter ((e) -> e."tenavu.correlation_id" == "corr-caller")) map ((e) -> e."tenavu.trace_point")]' is='#[MunitTools::equalTo(["server.start", "server.end"])]'/>
       <munit-tools:assert-that doc:name="At the experience layer" expression='#[(vars.extras filter ((e) -> e."tenavu.correlation_id" == "corr-caller"))[0]."tenavu.api.layer"]' is='#[MunitTools::equalTo("experience")]'/>
     </munit:validation>
   </munit:test>

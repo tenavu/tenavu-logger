@@ -558,4 +558,36 @@ class DebugSessionTest {
     assertTrue(line(debugLogger, 0).has("tenavu.payload"));
     assertFalse(line(logger, 2).has("tenavu.payload"));
   }
+
+  private AutomaticFlows heldWithClient() {
+    Map<String, String> clients = properties("tenavu.debug.client_ids", "client-1", "tenavu.debug.until", UNTIL);
+    AutomaticFlows flows = deploy(clients, holding());
+    flows.started("orders", event("h", new Request(Map.of("client_id", "client-1"))));
+    return flows;
+  }
+
+  @Test
+  @DisplayName("Held start: the client mark is made at the held start, and a later event id matches by it")
+  void heldStartMarksTheClient() {
+    heldWithClient();
+    // Held: nothing written yet, and the mark is there.
+    assertEquals(0, logger.messages.size());
+    assertEquals("client-1", keys.client("h"));
+    // An event of the same execution, from a flow or an async block it started (the id below its own).
+    assertNotNull(session.match(null, null, keys, "h_1"));
+    assertNull(session.match(null, null, keys, "other"));
+  }
+
+  @Test
+  @DisplayName("Held start replaced by a hand-written one: its line is dropped and the mark stays")
+  void cancelStartKeepsTheMark() {
+    heldWithClient();
+    // What LogOperations does for a start written by hand: the held start and its extra line are dropped.
+    executions.find("h").cancelStart();
+    assertEquals("client-1", keys.client("h"));
+    assertNotNull(session.match(null, null, keys, "h_1"));
+    executions.find("h").writeStart();
+    assertEquals(0, logger.messages.size());
+    assertEquals(0, debugLogger.messages.size());
+  }
 }

@@ -325,6 +325,12 @@ final class DebugSession {
     return now.on && now.logger.isDebugEnabled() && clock.get().isBefore(now.until);
   }
 
+  /** Whether matching needs the business key of an event: the session holds keys or client ids. */
+  boolean trailNeeded() {
+    State now = state;
+    return !now.keys.isEmpty() || !now.clients.isEmpty();
+  }
+
   /** Whether the session holds a client id to read at a start. */
   boolean hasClients() {
     return !state.clients.isEmpty();

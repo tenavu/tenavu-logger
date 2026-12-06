@@ -49,6 +49,20 @@ class WrittenParametersTest {
   }
 
   @Test
+  @DisplayName("Malformed XML fails closed and prints nothing")
+  void silent() {
+    java.io.PrintStream original = System.err;
+    java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+    System.setErr(new java.io.PrintStream(captured, true, java.nio.charset.StandardCharsets.UTF_8));
+    try {
+      assertEquals(Map.of(), FlowModel.written("<http:request><http:body>#[payload]</http:request>"));
+    } finally {
+      System.setErr(original);
+    }
+    assertEquals("", captured.toString(java.nio.charset.StandardCharsets.UTF_8));
+  }
+
+  @Test
   @DisplayName("A source that cannot be read, or that declares an entity, is empty")
   void unreadable() {
     assertEquals(Map.of(), FlowModel.written("<http:request"));

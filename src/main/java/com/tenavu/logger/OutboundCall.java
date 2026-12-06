@@ -125,6 +125,8 @@ final class OutboundCall {
   private final CallFields callFields;
   private final Calls calls;
   private final DebugSession.Probe debug;
+  /** What the extra line of client.start reads as the payload, when it is not the scope's own; null for none. */
+  private final Supplier<ContentReader.Source> debugSent;
 
   OutboundCall(LogEvent events, LogEvent.Context context, Warnings warnings, Sink sink, Severity level,
       Parameters parameters) {
@@ -144,6 +146,17 @@ final class OutboundCall {
   /** {@code debug} is what the debug session asks of this execution: its extra lines (DebugSession). */
   OutboundCall(LogEvent events, LogEvent.Context context, Warnings warnings, Sink sink, Severity level,
       Parameters parameters, CallFields fields, Calls calls, DebugSession.Probe debug) {
+    this(events, context, warnings, sink, level, parameters, fields, calls, debug, null);
+  }
+
+  /**
+   * {@code debugSent} is read only inside the extra line of client.start, after the gate and the cap
+   * passed: the payload of an automatic call, which the original never reads.
+   */
+  OutboundCall(LogEvent events, LogEvent.Context context, Warnings warnings, Sink sink, Severity level,
+      Parameters parameters, CallFields fields, Calls calls, DebugSession.Probe debug,
+      Supplier<ContentReader.Source> debugSent) {
+    this.debugSent = debugSent;
     this.debug = debug;
     this.calls = calls;
     this.callFields = fields;
@@ -185,7 +198,7 @@ final class OutboundCall {
         return start[0];
       };
       write(level, TracePoints.CLIENT_START, "Request started", null, null, derived, severity -> derived.get(),
-          parameters::payload, parameters::payload);
+          parameters::payload, debugSent != null ? debugSent : parameters::payload);
     }
   }
 

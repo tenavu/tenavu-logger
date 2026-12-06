@@ -70,6 +70,7 @@ public class LogOperations implements Initialisable {
 
   private final ContextReader reader = new ContextReader();
   private final TracePointFields context = new TracePointFields(reader);
+  private final DebugLines debugLines = new DebugLines(DEBUG, KEYS, reader);
   /** Shared with every other component of the application (Shared). */
   private static final FlowStarts STARTS = Shared.STARTS;
   private static final BusinessKeys KEYS = Shared.KEYS;
@@ -154,7 +155,7 @@ public class LogOperations implements Initialisable {
         ? trail(tracePoint, businessKey, messageAttributes, execution, warnings)
         : null;
     if (debug) {
-      markClient(tracePoint, execution, messageAttributes, warnings);
+      debugLines.markClient(tracePoint, execution, messageAttributes, warnings);
     }
     Logger events = CATEGORIES.operation(tracePoint, loggerCategory, warnings);
     // Checked first: a disabled level costs no masking and reads nothing.
@@ -174,11 +175,12 @@ public class LogOperations implements Initialisable {
           warnings);
     }
     if (debug) {
-      debugLine(correlation, location, severity, written, now, known,
+      debugLines.line(correlation.getCorrelationId(), correlation.getEventId(), severity, written, now, known,
           () -> trail(tracePoint, businessKey, messageAttributes, execution, warnings),
+          trail -> context(correlation, location, trail),
           () -> fields(location, Severity.DEBUG, warnings, message, eventName, tracePoint, processStage, outcome,
               outcomeCategory, content, payload, attributes, messageAttributes, error, status, ended.durationMs()),
-          warnings);
+          new LogEvent(loaded.policy(), warnings), warnings);
     }
   }
 
@@ -233,7 +235,7 @@ public class LogOperations implements Initialisable {
     stage(tracePoint, processStage, correlation.getEventId(), warnings);
     TracePointFields.Trail trail = trail(tracePoint, businessKey, messageAttributes, execution, warnings);
     if (debug) {
-      markClient(tracePoint, execution, messageAttributes, warnings);
+      debugLines.markClient(tracePoint, execution, messageAttributes, warnings);
     }
     LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
         processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
@@ -247,10 +249,11 @@ public class LogOperations implements Initialisable {
     }
     if (debug) {
       // The extra line goes to the logger only: the target holds the original.
-      debugLine(correlation, location, severity, written, now, trail, null,
+      debugLines.line(correlation.getCorrelationId(), correlation.getEventId(), severity, written, now, trail, null,
+          known -> context(correlation, location, known),
           () -> fields(location, Severity.DEBUG, warnings, message, eventName, tracePoint, processStage, outcome,
               outcomeCategory, content, payload, attributes, messageAttributes, error, status, ended.durationMs()),
-          warnings);
+          new LogEvent(loaded.policy(), warnings), warnings);
     }
     return event.json();
   }
@@ -343,50 +346,6 @@ public class LogOperations implements Initialisable {
       TracePointFields.Trail trail, LogEvent.Fields fields, Instant now, Warnings warnings) {
     return new LogEvent(loaded.policy(), warnings).build(context(correlation, location, trail), severity, fields,
         now);
-  }
-
-  /** Marks the execution with the client id of its start, when it is one the debug session holds. */
-  private void markClient(String tracePoint, String execution, Object messageAttributes, Warnings warnings) {
-    if (!TracePoints.SERVER_START.equals(tracePoint)) {
-      return;
-    }
-    try {
-      DEBUG.markClient(execution, messageAttributes, reader, KEYS, warnings);
-    } catch (RuntimeException | StackOverflowError | LinkageError e) {
-      warnings.warn("debug", "mark", "the client of the debug session could not be read ("
-          + e.getClass().getName() + ")");
-    }
-  }
-
-  /**
-   * The extra line of a debug session for an event of this operation, written whether or not the
-   * event is, and not for one written at DEBUG or TRACE. {@code known} is the key the event carries,
-   * null to look it up; {@code fields} reads the event for severity DEBUG. It takes, records and
-   * releases nothing, and a failure leaves it out and changes nothing else.
-   */
-  private void debugLine(CorrelationInfo correlation, ComponentLocation location, Severity severity,
-      boolean written, Instant now, TracePointFields.Trail known, Supplier<TracePointFields.Trail> lookup,
-      Supplier<LogEvent.Fields> fields, Warnings warnings) {
-    try {
-      if (!DebugSession.line(severity, written, true)) {
-        return;
-      }
-      TracePointFields.Trail trail = known != null ? known : lookup.get();
-      DebugSession.Probe probe =
-          DEBUG.probe(correlation.getCorrelationId(), trail.businessKey(), KEYS, correlation.getEventId());
-      DebugSession.Ticket ticket = probe.ask();
-      if (ticket == null) {
-        return;
-      }
-      LogEvent.Built line = new LogEvent(loaded.policy(), warnings)
-          .extra(context(correlation, location, trail), severity, fields.get(), now);
-      if (line != null) {
-        probe.write(ticket, line, warnings);
-      }
-    } catch (RuntimeException | StackOverflowError | LinkageError e) {
-      warnings.warn("debug", "failed",
-          "an extra line of the debug session could not be written (" + e.getClass().getName() + ")");
-    }
   }
 
   /**

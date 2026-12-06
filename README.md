@@ -841,7 +841,7 @@ every pull request. CI accepts only a pinned commit that is on `tenavu-contract`
 
 The files copied from `tenavu-contract` (the `uk` pack, the schemas, and the masking, pack, trace
 point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `5596b5b`
-(the merge of [tenavu-contract#20](https://github.com/tenavu/tenavu-contract/pull/20)). To check the
+(the merge of [tenavu-contract#22](https://github.com/tenavu/tenavu-contract/pull/22)). To check the
 copies, with a checkout of that repository:
 
 ```bash

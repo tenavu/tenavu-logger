@@ -107,8 +107,26 @@ final class FlowModel {
       factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
       factory.setXIncludeAware(false);
       factory.setExpandEntityReferences(false);
-      org.w3c.dom.Element root = factory.newDocumentBuilder()
-          .parse(new org.xml.sax.InputSource(new java.io.StringReader(xml))).getDocumentElement();
+      javax.xml.parsers.DocumentBuilder builder = factory.newDocumentBuilder();
+      // Fails closed and silently: the default handler prints "[Fatal Error]" to stderr.
+      builder.setErrorHandler(new org.xml.sax.ErrorHandler() {
+        @Override
+        public void warning(org.xml.sax.SAXParseException e) {
+          // Nothing to say.
+        }
+
+        @Override
+        public void error(org.xml.sax.SAXParseException e) {
+          // Nothing to say.
+        }
+
+        @Override
+        public void fatalError(org.xml.sax.SAXParseException e) throws org.xml.sax.SAXException {
+          throw e;
+        }
+      });
+      org.w3c.dom.Element root = builder.parse(new org.xml.sax.InputSource(new java.io.StringReader(xml)))
+          .getDocumentElement();
       Map<String, String> written = new HashMap<>();
       collect(root, written, true);
       return written;

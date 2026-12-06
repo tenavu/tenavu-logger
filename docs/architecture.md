@@ -253,7 +253,7 @@ sequenceDiagram
   is handled (before the flow reads the stream) and kept in the start's `Runnable`; `emitHeld` asks
   the gate and the cap again when the start is written, and drops it if the session ended or the
   category lost `DEBUG`. A start replaced by a hand-written one drops its extra line with it.
-- **Calls.** `AutomaticCalls` hands `OutboundCall` a `Probe` (`Probe.OFF` with no match). The payload
+- **Calls.** `AutomaticCalls` hands `OutboundCall` a `Probe` (`Probe.OFF` only when no session is on; otherwise a live probe, whose gate and match are asked per event and which the call checks again before it reads anything). The payload
   of an automatic `client.start` is read only when the sending parameter is written as the literal
   `#[payload]` in the component's own XML (`FlowModel.written`: the annotation of the runtime holds
   the defaults, and a body left out would read as the payload); a `client.end` payload only for a
