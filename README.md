@@ -6,8 +6,8 @@ Each trace point of a flow fills its own context from the Mule event, so you wri
 and the message. A business key finds the events of one record across applications
 ([business trail](#the-business-trail)), and the end of each execution
 says what it did and where it failed ([execution summary](#execution-summary)). It follows the
-[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/679b813/docs/contract.md)
-(commit `679b813`, the pin of the files copied here; see [Build](#build)).
+[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/5596b5b/docs/contract.md)
+(commit `5596b5b`, the pin of the files copied here; see [Build](#build)).
 
 **Status: nothing is published.** Build it from source.
 
@@ -763,7 +763,7 @@ CI runs `mvn clean verify`, the contract copies check below, `openspec validate`
 every pull request. CI accepts only a pinned commit that is on `tenavu-contract`'s `main`. It holds no credential.
 
 The files copied from `tenavu-contract` (the `uk` pack, the schemas, and the masking, pack, trace
-point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `679b813`
+point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `5596b5b`
 (the merge of [tenavu-contract#20](https://github.com/tenavu/tenavu-contract/pull/20)). To check the
 copies, with a checkout of that repository:
 

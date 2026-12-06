@@ -19,7 +19,7 @@ tenavu.debug.until=2026-12-06T18:00:00Z
 
 - For an execution that matches one value, each event gets one extra line, severity `DEBUG`, with what `DEBUG` adds at that trace point (headers listed in `tenavu.log.headers`, `url.query`, stack trace, the payload when `tenavu.payload.enabled=true`). Manual, scope and automatic events alike, also those below the log level.
 - The original line does not change. The extra line has `tenavu.debug_session: true`, no `tenavu.summary`, and takes, records and releases nothing: the duration, the summary and the business key are as without a session.
-- It goes to the category `tenavu.logger.debug`, **at log4j level `DEBUG`**: it shows only when that category is at `DEBUG` (in `log4j2.xml` or in Runtime Manager), so the two switches agree and a tool that drops `DEBUG` still drops it. The deployment warns when a session is on and the category is not at `DEBUG`.
+- It goes to the category `tenavu.logger.debug`, **at log4j level `DEBUG`**: it shows only when that category has DEBUG enabled (in `log4j2.xml` or in Runtime Manager), so the two switches agree and a tool that drops `DEBUG` still drops it. The deployment warns when a session is on and the category does not have DEBUG enabled.
 - Expiry required, at most 24 hours ahead; at most 10 values; at most 1,000 extra lines for each value in each running instance.
 
 ## Capabilities
@@ -46,7 +46,7 @@ tenavu.debug.until=2026-12-06T18:00:00Z
 
 ## Implicit requirements
 
-- Errors and invalid input: values without `until`, an `until` that is not an instant with `Z` or an offset or is over 24 hours ahead, or more than 10 values stop the deployment. A past `until` turns the session off with one warning, so a later restart never fails.
+- Errors and invalid input: values without `until`, an `until` that does not follow the contract's grammar or is over 24 hours ahead, or more than 10 values stop the deployment. A past `until` turns the session off with one warning, so a later restart never fails.
 - Limits: 24 hours, 10 values, 1,000 lines for each value and instance (the count restarts with the application), matched executions held in bounded memory like the business key.
 - Repetition and idempotency: no extra line for an event already written at `DEBUG` or `TRACE`, or with nothing to add.
 - Concurrency: the mark is carried like the business key; the line count is atomic.
@@ -62,7 +62,7 @@ One extra `DEBUG` line with the original unchanged; own category; expiry require
 1. The category is written at log4j `DEBUG`, not `INFO`. At `INFO` the line would show with the default configuration, but CloudHub's viewer and any filter that keys on the level would treat a line with a payload as `INFO`, and the floor's wording ("never at `INFO` or above") would have to be reread as the event's severity. Cost of `DEBUG`: one more step (the category at `DEBUG`, in `log4j2.xml` or Runtime Manager), and the deployment warns when it is missing. Recommended: `DEBUG`.
 2. At most 1,000 extra lines for each value and instance. Recommended: yes. A caller that sends a configured value can use up its own value, not the others.
 3. A caller-chosen value turns the session on for that caller's own requests (correlation id, adopted business key). Recommended: accept and document, with the cap; no restriction of adopted keys.
-4. `client_id` is read at the start whatever the level, as the business key is, so it matches also when `tenavu.logger.server` is quiet. Recommended: yes; the cost is reading one header at each start while a `client_ids` value is set.
+4. `client_id` is read at the start whatever the level of the start's own category, as the business key is (and only while `tenavu.logger.debug` has DEBUG enabled), so it matches also when `tenavu.logger.server` is quiet. Recommended: yes; the cost is reading one header at each start while a `client_ids` value is set.
 
 ## Documentation
 
