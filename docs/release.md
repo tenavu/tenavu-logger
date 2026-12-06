@@ -42,7 +42,8 @@ None of this is done by a pull request. State today (2026-12-06) is in the last 
 | 4 | Environment `release-please`: variable `RELEASE_APP_CLIENT_ID`, secret `RELEASE_APP_PRIVATE_KEY` | done |
 | 5 | Ruleset `tags: v*`: only the App creates the tags, nobody moves or deletes one | done |
 | 6 | Environment `maven-central` with a reviewer, and its four secrets | open |
-| 7 | The two switches | open, last |
+| 7 | SNAPSHOTs enabled for the namespace in the Portal, a branch policy `main` on `maven-central`, and the variable `MAVEN_SNAPSHOT_PUBLISH` | open, to try the path (below) |
+| 8 | The two switches | open, last |
 
 A pull request or a tag made with `GITHUB_TOKEN` starts no workflow, which is why release-please needs the App.
 
@@ -72,3 +73,30 @@ gh variable set MAVEN_CENTRAL_PUBLISH --body true -R tenavu/tenavu-logger
 `RELEASE_PLEASE_ENABLED` alone is safe to turn on first: it opens the release pull request to read and
 publishes nothing. Without `MAVEN_CENTRAL_PUBLISH`, a tag runs the gate and the integration job and
 publishes nothing.
+
+## Trying the path with a SNAPSHOT
+
+`snapshot.yml` publishes the SNAPSHOT of `main` to the Central Portal's snapshot repository
+(`https://central.sonatype.com/repository/maven-snapshots/`), by hand, to prove the token, the
+signing key, the bundle and the upload before the first version, which cannot be taken back. It is not
+Maven Central itself and the next SNAPSHOT replaces it. The retention is not stated in the Portal's
+documentation we read: do not count on an old one.
+
+1. In the Portal, open the namespaces page and, in the menu of `com.tenavu`, choose "Enable SNAPSHOTs".
+2. Create the environment `maven-central` and its four secrets (step 6 above), and add a branch policy
+   for `main` to it: `gh api -X POST repos/tenavu/tenavu-logger/environments/maven-central/deployment-branch-policies -f name=main -f type=branch`.
+3. `gh variable set MAVEN_SNAPSHOT_PUBLISH --body true -R tenavu/tenavu-logger`, then run the workflow
+   (Actions, snapshot, Run workflow on `main`) and approve the environment.
+4. Resolve it from another project with the repository declared for snapshots only:
+
+   ```xml
+   <repository>
+     <id>central-snapshots</id>
+     <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+     <releases><enabled>false</enabled></releases>
+     <snapshots><enabled>true</enabled></snapshots>
+   </repository>
+   ```
+
+The signature of a SNAPSHOT is not required by the Portal; what proves the signing step is a release,
+or `gpg --verify` of the `.asc` files that `mvn -Prelease verify` writes next to the jars.

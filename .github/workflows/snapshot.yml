@@ -1,0 +1,78 @@
+name: snapshot
+
+# Publishes the SNAPSHOT of main to the Central Portal's snapshot repository, by hand, to try the
+# whole path (token, signing, bundle, upload, resolving it from another project) without
+# publishing a version: a SNAPSHOT is replaced by the next one and is not on Maven Central itself.
+# Off until the repository variable MAVEN_SNAPSHOT_PUBLISH is true. The owner enables SNAPSHOTs for
+# the namespace in the Portal first. Setup: docs/release.md.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: snapshot
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ vars.MAVEN_SNAPSHOT_PUBLISH == 'true' && github.ref == 'refs/heads/main' }}
+    uses: tenavu/.github/.github/workflows/mule-extension.yml@ae0ab77252671d9527f2c96f3fea00d9927b787e # v0.2.0
+    permissions:
+      contents: read
+    with:
+      check-contract-files: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: maven-central
+    permissions:
+      contents: read
+    env:
+      MAVEN_VERSION: 3.9.11
+      MAVEN_SHA512: bcfe4fe305c962ace56ac7b5fc7a08b87d5abd8b7e89027ab251069faebee516b0ded8961445d6d91ec1985dfe30f8153268843c89aa392733d1a3ec956c9978
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The version is a SNAPSHOT
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's|^  <version>\(.*\)</version>$|\1|p' pom.xml | head -n 1)"
+          [[ $version == *-SNAPSHOT ]] || { echo "::error::the pom says $version, not a SNAPSHOT"; exit 1; }
+          echo "publishing $version"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+      - name: Maven repository cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-default-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-default-
+            maven-${{ runner.os }}-
+      - name: Maven ${{ env.MAVEN_VERSION }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/maven.tar.gz"
+          curl -fsSL --retry 3 --connect-timeout 30 --max-time 300 -o "$archive" \
+            "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
+          echo "${MAVEN_SHA512}  ${archive}" | sha512sum -c -
+          mkdir -p "$RUNNER_TEMP/maven"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/maven" --strip-components=1
+          echo "$RUNNER_TEMP/maven/bin" >>"$GITHUB_PATH"
+      - name: Sign and upload the SNAPSHOT
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: mvn -B -ntp clean deploy -Prelease -DskipTests -DskipMunitTests -DskipITs
