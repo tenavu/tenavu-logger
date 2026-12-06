@@ -4,9 +4,9 @@
   No parent POM shared with the family (AGENTS.md), so what the Mule extensions parent would
   give is set here. Public repositories only: Maven Central and MuleSoft's releases.
 
-  mvn clean verify runs, in this order: JUnit (surefire), the MUnit suites of src/test/munit,
-  the checks of the generated schema and of the written lines (failsafe) and the applications
-  of src/it against the installed connector (invoker).
+  mvn clean verify runs, in this order: JUnit (surefire), the MUnit suites of src/test/munit and
+  the checks of the generated schema and of the written lines (failsafe). mvn clean verify
+  -Pintegration adds the applications of src/it against the installed connector (invoker).
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -165,6 +165,15 @@
   </dependencies>
 
   <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-invoker-plugin</artifactId>
+          <version>3.10.1</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
     <plugins>
       <!-- Packaging mule-extension: the plugin jar, its descriptor and its XML schema. -->
       <plugin>
@@ -445,47 +454,6 @@
           </systemPropertyVariables>
         </configuration>
       </plugin>
-      <!-- Real applications against the installed connector: what only an application shows. -->
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-invoker-plugin</artifactId>
-        <version>3.10.1</version>
-        <configuration>
-          <projectsDirectory>src/it</projectsDirectory>
-          <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
-          <!-- The applications are independent and take most of the build (12 of 13.5 minutes in CI
-               when run one by one); 4 threads saved 5 minutes on the 4-vCPU runner but one application failed under the load (SW-359). -->
-          <parallelThreads>2</parallelThreads>
-          <pomIncludes>
-            <pomInclude>*/pom.xml</pomInclude>
-          </pomIncludes>
-          <goals>
-            <goal>test</goal>
-          </goals>
-          <postBuildHookScript>verify</postBuildHookScript>
-          <filterProperties>
-            <mule.version>${mule.version}</mule.version>
-            <munit.version>${munit.version}</munit.version>
-            <mule-http-connector.version>${mule-http-connector.version}</mule-http-connector.version>
-            <mule-vm-connector.version>${mule-vm-connector.version}</mule-vm-connector.version>
-            <mule-db-connector.version>${mule-db-connector.version}</mule-db-connector.version>
-            <mule-jms-connector.version>${mule-jms-connector.version}</mule-jms-connector.version>
-            <mule-file-connector.version>${mule-file-connector.version}</mule-file-connector.version>
-            <mule-apikit-module.version>${mule-apikit-module.version}</mule-apikit-module.version>
-            <h2.version>${h2.version}</h2.version>
-            <activemq.version>${activemq.version}</activemq.version>
-          </filterProperties>
-        </configuration>
-        <executions>
-          <execution>
-            <goals>
-              <goal>install</goal>
-              <goal>run</goal>
-              <goal>verify</goal>
-            </goals>
-          </execution>
-        </executions>
-      </plugin>
     </plugins>
   </build>
 
@@ -503,6 +471,58 @@
   </pluginRepositories>
 
   <profiles>
+    <!--
+      mvn -Pintegration verify: the build, then the applications of src/it against the installed
+      connector, what only a deployed application shows. Not in the default build: that one is what
+      a change to the connector waits for (JUnit and the MUnit suites); CI runs this one apart.
+    -->
+    <profile>
+      <id>integration</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-invoker-plugin</artifactId>
+            <version>3.10.1</version>
+            <configuration>
+              <projectsDirectory>src/it</projectsDirectory>
+              <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
+              <!-- The applications are independent and take most of the build (12 of 13.5 minutes in CI
+                   when run one by one); 4 threads saved 5 minutes on the 4-vCPU runner but one application failed under the load (SW-359). -->
+              <parallelThreads>2</parallelThreads>
+              <pomIncludes>
+                <pomInclude>*/pom.xml</pomInclude>
+              </pomIncludes>
+              <goals>
+                <goal>test</goal>
+              </goals>
+              <postBuildHookScript>verify</postBuildHookScript>
+              <filterProperties>
+                <mule.version>${mule.version}</mule.version>
+                <munit.version>${munit.version}</munit.version>
+                <mule-http-connector.version>${mule-http-connector.version}</mule-http-connector.version>
+                <mule-vm-connector.version>${mule-vm-connector.version}</mule-vm-connector.version>
+                <mule-db-connector.version>${mule-db-connector.version}</mule-db-connector.version>
+                <mule-jms-connector.version>${mule-jms-connector.version}</mule-jms-connector.version>
+                <mule-file-connector.version>${mule-file-connector.version}</mule-file-connector.version>
+                <mule-apikit-module.version>${mule-apikit-module.version}</mule-apikit-module.version>
+                <h2.version>${h2.version}</h2.version>
+                <activemq.version>${activemq.version}</activemq.version>
+              </filterProperties>
+            </configuration>
+            <executions>
+              <execution>
+                <goals>
+                  <goal>install</goal>
+                  <goal>run</goal>
+                  <goal>verify</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
     <!--
       mvn -Pbench verify: the build, then the MUnit loops (the applications of src/bench) and the
       JMH benchmarks (src/bench/java) (docs/performance.md). Not run by default or in CI. JMH is in test scope only: it
@@ -572,6 +592,12 @@
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-invoker-plugin</artifactId>
             <executions>
+              <execution>
+                <id>install-for-loops</id>
+                <goals>
+                  <goal>install</goal>
+                </goals>
+              </execution>
               <execution>
                 <id>loops</id>
                 <goals>
