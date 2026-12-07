@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Partial on the automatic end
-When `vars.tenavuOutcome` is `partial` and no error left the flow, the automatic end SHALL have outcome `partial`, with the category `vars.tenavuFailedStatuses` gives (`trace-point-context`). Any other value is ignored, with a warning; when an error left the flow the variable is ignored.
+When `vars.tenavuOutcome` is `partial` and no error left the flow, the automatic end SHALL have outcome `partial`, with the category `vars.tenavuFailedStatuses` gives (`trace-point-context`). The comparison is exact; any other value is ignored, with a warning that does not repeat it; when an error left the flow the variable is ignored.
 
 #### Scenario: Partial
 - **WHEN** a flow answers 200 with `tenavuOutcome` `partial` and `tenavuFailedStatuses` `[500]`

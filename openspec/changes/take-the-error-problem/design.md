@@ -12,6 +12,8 @@ handler's name, and `tenavu.component.path` is still right).
   tell from a private flow whether the execution came over HTTP.
 - **The flow name in a referenced handler comes from the failing component:** the first segment of
   its path, when the root container of the writing component is neither a `flow` nor a `sub-flow`.
+  Rejected: the flow whose handling runs the handler (an operation cannot know it without tracking
+  every execution), and leaving the field out always.
 
 ## Risks
 

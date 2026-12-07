@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The execution's error
-The summary's `error` SHALL describe the error the end was given (the `error` of a hand-written end, or the one that left the flow) or, without one, that of the last `error` event the execution logged with `log` or `log-json`, at any level. It holds `error.type`, `tenavu.component.path`, `code.file.path` and `code.line.number`; what is not known is left out. It SHALL NOT hold a message, a description or a stack trace.
+The summary's `error` SHALL describe the error the end was given (the `error` of a hand-written end, or the one that left the flow) or, without one, that of the last `error` event with an error that the execution logged with `log` or `log-json`, at any level. It holds `error.type`, `tenavu.component.path`, `code.file.path` and `code.line.number`; with `causes` as "An error with causes" states; what is not known is left out. It SHALL NOT hold a message, a description or a stack trace.
 
 #### Scenario: Failed expression
 - **WHEN** an expression fails in a flow with automatic events and no element of the connector
@@ -22,6 +22,10 @@ The summary's `error` SHALL describe the error the end was given (the `error` of
 #### Scenario: Handled and logged
 - **WHEN** an `on-error-continue` logs `error`, below the level, and the end is automatic
 - **THEN** the summary has `error` with that type and location
+
+#### Scenario: Hand-written end after the handler
+- **WHEN** an `on-error-continue` logs `error`, and the flow then logs another `error` with no error and `server.end`
+- **THEN** the summary has the handled error
 
 #### Scenario: Hand-written end in a handler
 - **WHEN** a handler logs `server.end` with `error`

@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Problem fields
-On `error`, a `problem` (JSON text or object, the body of contract section 3) SHALL add `tenavu.problem.type`, `code`, `origin`, `causes` and `causes_omitted` as section 3 "In the log" states. A member the event schema rejects is left out with a warning; `causes` is judged whole. On another trace point `problem` is ignored with a warning.
+On `error`, a `problem` (JSON text or object, the body of contract section 3) SHALL add `tenavu.problem.type`, `code`, `origin`, `causes` and `causes_omitted` as section 3 "In the log" states. A member the schema rejects is left out with a warning; `causes` is judged whole and `causes_omitted` goes with it. On another trace point `problem` is ignored with a warning.
 
 #### Scenario: Composite problem
 - **WHEN** `error` is logged with a 502 problem that has `code`, `origin` and two causes, one detail holding an e-mail address
@@ -10,6 +10,10 @@ On `error`, a `problem` (JSON text or object, the body of contract section 3) SH
 #### Scenario: Not a problem
 - **WHEN** `problem` is `oops`, and in another event has 21 causes
 - **THEN** the first has no `tenavu.problem.*`, the second no causes, each with a warning that holds no value
+
+#### Scenario: Forms of the problem
+- **WHEN** `problem` is the same body as a String, a JSON stream held in a variable and an object, and in another case is over 1 MiB
+- **THEN** the first three give the same fields; the last is not read and warns
 
 #### Scenario: Another trace point
 - **WHEN** `internal` is logged with a `problem`
@@ -31,26 +35,30 @@ On `error`, a `problem` whose `status` is from 400 to 599 SHALL set the severity
 - **THEN** `level` decides the severity
 
 ### Requirement: Upstream body
-On `error` with a `problem`, the body of the called system's error response SHALL be `tenavu.upstream.body`, as section 3 "In the log" states (media types, never consuming, masking, 2000 code points, never for an error that repeats data); one over 1 MiB is left out. A retried error gives the body of the error retried. An error with no response status has none.
+On `error` with a `problem`, the body of the called system's error response SHALL be `tenavu.upstream.body`, as section 3 "In the log" states (media types, never consuming, masking, 2000 code points, never for an error that repeats data); one over 1 MiB is left out. A retried error gives the retried error's. An error with no response status of its own, a composite too, has none.
 
 #### Scenario: JSON error body
 - **WHEN** an `http:request` gets a 500 with a JSON body holding a `password`
-- **THEN** the event's `tenavu.upstream.body` is JSON text without it and `tenavu.masked_fields` names the field
+- **THEN** the event's `tenavu.upstream.body` is JSON text without it and `tenavu.masked_fields` has `tenavu.upstream.body`
 
 #### Scenario: Long, binary and absent
 - **WHEN** one body has 5000 characters, one is `application/octet-stream` and one call times out
 - **THEN** the first is cut to 2000 and `...`, the others have no field
+
+#### Scenario: Not repeatable
+- **WHEN** the response was received with a non-repeatable stream and the handler logs `error`
+- **THEN** there is no field and a later processor of the handler still reads the whole body
 
 #### Scenario: Retried
 - **WHEN** `until-successful` gives up on a 503 with a text body
 - **THEN** the event holds that body
 
 #### Scenario: Database or SOAP
-- **WHEN** a composite has an HTTP route with a body and a database route
+- **WHEN** a composite has an HTTP route with a body and a database route, and in another case only HTTP routes
 - **THEN** there is no `tenavu.upstream.body`
 
 ### Requirement: Database codes on error
-On `error`, an error with an `SQLException` among its causes or suppressed errors SHALL add `db.response.status_code` and `tenavu.db.vendor_code` of the first one that has them, as section 1 states for `db` calls, and SHALL NOT add its message.
+On `error`, an error with an `SQLException` among its causes or suppressed errors SHALL add `db.response.status_code` and `tenavu.db.vendor_code` of the first `SQLException`, as section 1 states for `db` calls, and SHALL NOT add its message.
 
 #### Scenario: Duplicate key after retries
 - **WHEN** an insert of a duplicate key inside `until-successful` is logged
@@ -76,12 +84,12 @@ An event written by a component of a global `error-handler` or `on-error` SHALL 
 - **THEN** the event has no `tenavu.flow.name`
 
 ### Requirement: Category of a partial
-On `server.end` and `consumer.end` with outcome `partial`, `failedStatuses` (default `#[vars.tenavuFailedStatuses]`, a list of statuses the failed parts answered) SHALL decide `tenavu.outcome_category` as section 1 "Outcome category" states. A given `outcomeCategory` wins; entries that are not statuses are ignored with a warning.
+On `server.end` and `consumer.end` with outcome `partial`, `failedStatuses` (default `#[vars.tenavuFailedStatuses]`, a list of statuses the failed parts answered) SHALL decide `tenavu.outcome_category` as section 1 "Outcome category" states. A given `outcomeCategory` wins; a value that is not a list, and entries that are not statuses (as `status` is read), are ignored. It is read, and may warn, only for a `partial` end.
 
 #### Scenario: Technical part
 - **WHEN** `server.end` has `partial` and `failedStatuses` `[404, 503]`
 - **THEN** the category is `technical`
 
 #### Scenario: Business parts or none
-- **WHEN** the statuses are `[404, 409]`, or the value is `abc`
+- **WHEN** the statuses are `[404, "409", 700]`, or the value is `503`, not a list
 - **THEN** the category is `business`
