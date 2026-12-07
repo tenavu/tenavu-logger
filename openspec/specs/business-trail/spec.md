@@ -138,7 +138,7 @@ The property `tenavu.business_key.adopt` (`true` or `false`) SHALL say whether a
 - **THEN** the function returns `{}` and the call runs without the header
 
 ### Requirement: Outcome category
-On `server.end` and `consumer.end` whose `tenavu.outcome` is not `success`, the extension SHALL write `tenavu.outcome_category` by the contract's order: the given `outcomeCategory`, then `business` for an outcome other than `failure`, then `business` for a `server.end` status 400 to 499 other than 401, 403, 407, 408 and 429, else `technical`.
+On `server.end` and `consumer.end` whose `tenavu.outcome` is not `success`, the extension SHALL write `tenavu.outcome_category` by the contract's order: the given `outcomeCategory`, then `technical` for a `partial` with a technical failed status (`trace-point-context`), then `business` for any other outcome than `failure`, then `business` for a `server.end` status 400 to 499 other than 401, 403, 407, 408 and 429, else `technical`.
 
 #### Scenario: Vectors
 - **WHEN** each `outcome_category` vector of the pinned contract runs
@@ -151,6 +151,10 @@ On `server.end` and `consumer.end` whose `tenavu.outcome` is not `success`, the 
 #### Scenario: Success
 - **WHEN** the outcome is `success` and `outcomeCategory` is `business`
 - **THEN** the event has no category
+
+#### Scenario: Partial
+- **WHEN** `server.end` has `partial` with `failedStatuses` `[503]`
+- **THEN** the category is `technical`
 
 ### Requirement: Category given
 `outcomeCategory` SHALL be used only on `server.end` and `consumer.end` and only as `business` or `technical`; another value or another trace point SHALL be ignored with a warning that holds no value. An entry of `attributes` named `tenavu.outcome_category` SHALL be left out.

@@ -125,7 +125,8 @@ So the four events, with their notifications, interception and appender, added b
 and 80 us to a request. The spread between runs is as large as the difference: read it as an order
 of magnitude. Not measured apart: the cost of the notifications and of the interception alone, the
 holding of a start, calls other than HTTP, concurrent load and CloudHub. With both switches off the
-registered object listens to nothing and intercepts nothing, and with flows off a hand-written
+registered object listens to nothing and intercepts only a `log-request` in a global error handler
+([ADR 11](adr/0011-error-of-a-scope-in-a-shared-handler.md), not measured), and with flows off a hand-written
 start or end costs one volatile read more.
 
 **Once per application.** The first execution a flow's source starts reads the configuration, to

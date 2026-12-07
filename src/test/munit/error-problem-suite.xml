@@ -1,0 +1,244 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  What only a runtime shows of the "error" event given a problem (trace-point-context spec): the
+  flow name inside handlers declared outside any flow, the response of a failed http:request,
+  repeatable or not, the error a handler that continues leaves for the summary, and the default of
+  failedStatuses. Each test is named after a scenario; events are found by the test's eventName.
+  The default error handler of an application is not set here, because the suites are one
+  application: a global handler by ref behaves the same on CE 4.9.0 (design.md).
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <munit:config name="error-problem-suite.xml"/>
+
+  <http:listener-config name="ep-listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+  <http:request-config name="ep-self" doc:name="Request">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+  <vm:config name="ep-vm" doc:name="VM">
+    <vm:queues>
+      <vm:queue queueName="ep-sent"/>
+    </vm:queues>
+  </vm:config>
+
+  <sub-flow name="ep-find-events">
+    <set-variable variableName="events" doc:name="Read the events of this test"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter ((line) -> line contains ("\"otel.event.name\":\"" ++ vars.marker ++ "\"")) map ((line) -> read(line, "application/json"))]'/>
+  </sub-flow>
+
+  <error-handler name="ep-handler">
+    <on-error-continue doc:name="A handler outside any flow">
+      <tenavu-logger:log eventName="#[vars.marker]" tracePoint="error" message="handled" doc:name="Log the error"/>
+      <tenavu-logger:log-request eventName="#[vars.marker]" doc:name="Publish in the handler">
+        <vm:publish config-ref="ep-vm" queueName="ep-sent" doc:name="Publish">
+          <vm:content>failed</vm:content>
+        </vm:publish>
+      </tenavu-logger:log-request>
+      <vm:consume config-ref="ep-vm" queueName="ep-sent" timeout="5" timeoutUnit="SECONDS" doc:name="Take it back"/>
+    </on-error-continue>
+  </error-handler>
+
+  <on-error-continue name="ep-on-error" doc:name="An on-error outside any flow">
+    <tenavu-logger:log eventName="#[vars.marker]" tracePoint="error" message="handled" doc:name="Log the error"/>
+  </on-error-continue>
+
+  <flow name="ep-post-orders">
+    <raise-error type="APP:BOOM" doc:name="Fail"/>
+    <error-handler ref="ep-handler"/>
+  </flow>
+
+  <flow name="ep-private">
+    <raise-error type="APP:BOOM" doc:name="Fail"/>
+  </flow>
+
+  <flow name="ep-caller">
+    <flow-ref name="ep-private" doc:name="Call"/>
+    <error-handler>
+      <on-error ref="ep-on-error"/>
+    </error-handler>
+  </flow>
+
+  <flow name="ep-backend">
+    <http:listener config-ref="ep-listener" path="/ep/backend" doc:name="The called system">
+      <http:response statusCode="500"/>
+    </http:listener>
+    <set-payload value='{"password":"s3cret","reason":"down"}' mimeType="application/json" doc:name="Its failure"/>
+  </flow>
+
+  <flow name="ep-json-body">
+    <try doc:name="Call">
+      <http:request config-ref="ep-self" method="GET" path="/ep/backend" doc:name="Fails with 500"/>
+      <error-handler>
+        <on-error-continue>
+          <set-variable variableName="problem" mimeType="application/json" doc:name="The body of the answer"
+            value='#[output application/json --- {"type": "urn:tenavu:problem:upstream", "title": "Upstream", "status": 502}]'/>
+          <tenavu-logger:log eventName="#[vars.marker]" tracePoint="error" message="handled" problem="#[vars.problem]" status="#[502]" doc:name="Log it"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <flow name="ep-non-repeatable">
+    <http:request config-ref="ep-self" method="GET" path="/ep/backend" doc:name="Fails with 500">
+      <non-repeatable-stream/>
+    </http:request>
+    <error-handler>
+      <on-error-continue>
+        <tenavu-logger:log eventName="#[vars.marker]" tracePoint="error" message="handled" problem="#[{status: 502}]" doc:name="Log it"/>
+        <set-variable variableName="read" value="#[write(error.errorMessage.payload, 'application/json')]" doc:name="Read it afterwards"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <flow name="ep-retried">
+    <until-successful maxRetries="1" millisBetweenRetries="10" doc:name="Retry">
+      <http:request config-ref="ep-self" method="GET" path="/ep/backend" doc:name="Fails with 500"/>
+    </until-successful>
+    <error-handler>
+      <on-error-continue>
+        <tenavu-logger:log eventName="#[vars.marker]" tracePoint="error" message="handled" problem="#[{status: 502}]" doc:name="Log it"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <flow name="ep-handled-below-level">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <try doc:name="Handle and go on">
+      <raise-error type="APP:BOOM" doc:name="Fail"/>
+      <error-handler>
+        <on-error-continue>
+          <tenavu-logger:log level="DEBUG" tracePoint="error" message="quiet" doc:name="Below the level"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+    <tenavu-logger:log tracePoint="error" message="no error left" doc:name="An error event with no error"/>
+    <set-variable variableName="tenavuFailedStatuses" value="#[[503]]" doc:name="The failed part"/>
+    <tenavu-logger:log eventName="#[vars.marker]" tracePoint="server.end" outcome="partial" message="end" doc:name="End"/>
+  </flow>
+
+  <munit:test name="error-problem-default" description="Default handler; Calls in a handler">
+    <munit:execution>
+      <set-variable variableName="marker" value="ep.default" doc:name="Marker"/>
+      <flow-ref name="ep-post-orders" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="ep.default" doc:name="Marker"/>
+      <flow-ref name="ep-find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="Every event of the handler has the failing flow" expression="#[vars.events map ((e) -> e.'tenavu.flow.name' default '-')]" is="#[MunitTools::equalTo(['ep-post-orders', 'ep-post-orders'])]"/>
+      <munit-tools:assert-that doc:name="The error and the publish" expression="#[vars.events map ((e) -> e.'tenavu.trace_point' as String)]" is="#[MunitTools::equalTo(['error', 'producer.send'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="error-problem-private" description="Private flow">
+    <munit:execution>
+      <set-variable variableName="marker" value="ep.private" doc:name="Marker"/>
+      <flow-ref name="ep-caller" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="ep.private" doc:name="Marker"/>
+      <flow-ref name="ep-find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The private flow" expression="#[vars.events map ((e) -> e.'tenavu.flow.name' default '-')]" is="#[MunitTools::equalTo(['ep-private'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="error-problem-json" description="JSON error body">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="ep-backend"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="marker" value="ep.json" doc:name="Marker"/>
+      <flow-ref name="ep-json-body" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="ep.json" doc:name="Marker"/>
+      <flow-ref name="ep-find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The body, masked" expression="#[vars.events[0].'tenavu.upstream.body']" is="#[MunitTools::equalTo('{&quot;reason&quot;:&quot;down&quot;}')]"/>
+      <munit-tools:assert-that doc:name="Recorded" expression="#[vars.events[0].'tenavu.masked_fields' contains 'tenavu.upstream.body']" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="The problem" expression="#[vars.events[0].'tenavu.problem.type']" is="#[MunitTools::equalTo('urn:tenavu:problem:upstream')]"/>
+      <munit-tools:assert-that doc:name="Severity and status" expression="#[vars.events[0].severity_text ++ ' ' ++ vars.events[0].'http.response.status_code']" is="#[MunitTools::equalTo('ERROR 502')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="error-problem-nonrepeatable" description="Not repeatable">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="ep-backend"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="marker" value="ep.nonrepeatable" doc:name="Marker"/>
+      <flow-ref name="ep-non-repeatable" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="ep.nonrepeatable" doc:name="Marker"/>
+      <flow-ref name="ep-find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="No body" expression="#[vars.events[0].'tenavu.upstream.body' == null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="error-problem-nonrepeatable-read" description="Not repeatable: the handler still reads the whole body">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="ep-backend"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="marker" value="ep.nonrepeatable-read" doc:name="Marker"/>
+      <flow-ref name="ep-non-repeatable" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The whole body" expression="#[(vars.read contains 's3cret') and (vars.read contains 'down')]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="error-problem-retried" description="Retried">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="ep-backend"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="marker" value="ep.retried" doc:name="Marker"/>
+      <flow-ref name="ep-retried" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="ep.retried" doc:name="Marker"/>
+      <flow-ref name="ep-find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The retried response" expression="#[vars.events[0].'tenavu.upstream.body' contains 'down']" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="error-problem-summary" description="Handled and logged; Hand-written end after the handler; Statuses from the variable">
+    <munit:execution>
+      <set-variable variableName="marker" value="ep.summary" doc:name="Marker"/>
+      <flow-ref name="ep-handled-below-level" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="ep.summary" doc:name="Marker"/>
+      <flow-ref name="ep-find-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The handled error" expression="#[vars.events[0].'tenavu.summary'.error.'error.type']" is="#[MunitTools::equalTo('APP:BOOM')]"/>
+      <munit-tools:assert-that doc:name="Category" expression="#[vars.events[0].'tenavu.outcome_category']" is="#[MunitTools::equalTo('technical')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="error-problem-queue-consumer" description="Queue consumer">
+    <munit:execution>
+      <set-variable variableName="httpStatus" value="#[503]" doc:name="A variable that must not be used"/>
+      <tenavu-logger:log eventName="ep.queue" tracePoint="error" message="handled" problem="#[{status: 500}]" status="#[null]" doc:name="No HTTP answer"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="ep.queue" doc:name="Marker"/>
+      <flow-ref name="ep-find-events" doc:name="Find the event"/>
+      <munit-tools:assert-that doc:name="ERROR with no status" expression="#[[vars.events[0].severity_text, vars.events[0].'http.response.status_code' == null]]" is="#[MunitTools::equalTo(['ERROR', true])]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

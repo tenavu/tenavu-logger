@@ -8,7 +8,8 @@ what it does; this page is for the person who must know where it stops.
 - A JSON or text `content` or `payload` over 1 MiB is not parsed and becomes `[REDACTED]`. Java
   values are not bounded: a large one is masked whole on the flow's thread.
 - An event is at most 7168 bytes, measured on its JSON; above that
-  `tenavu.payload`, `tenavu.content` and `exception.stacktrace` are dropped, in that order, and
+  `tenavu.payload`, `tenavu.content`, `exception.stacktrace`, `tenavu.upstream.body` and
+  `tenavu.problem.causes` are dropped, in that order, and
   `tenavu.truncated` is `true` (contract section 1, "Size"); then the parts of
   [`tenavu.summary`](../README.md#execution-summary) go. At `DEBUG` a real stack trace often
   passes the limit by itself, and then the `error` event is written without
@@ -16,6 +17,17 @@ what it does; this page is for the person who must know where it stops.
   rest of the event (`error.type`, `exception.message`, the location) is still there.
 - A stream that is not repeatable is not read, so that the next processor still can: it becomes
   `[REDACTED]`. Use a repeatable streaming strategy for what you want logged.
+- `tenavu.upstream.body` is read only from a repeatable stream or a value in memory: with
+  `non-repeatable-stream` on the request there is none. Over 1 MiB there is none either.
+- The `problem` is not checked against the response the flow sends, and the connector does not
+  write once for each failure: both are the caller's.
+- In an error handler declared outside any flow, `tenavu.flow.name` comes from the `error` parameter
+  of `log` and `log-json`: a failure raised by a processor of the handler itself, or an `error` the
+  application replaces by something else, leaves no name. It is the flow of the failing processor,
+  so a failure in a private flow shows the private flow, also on an end a shared handler writes.
+- The scope `log-request` in such a handler is handed the error by the connector's processor
+  interceptor ([ADR 11](adr/0011-error-of-a-scope-in-a-shared-handler.md)): on a runtime that does
+  not intercept it, its events have no flow name, with a warning.
 - Business keys are kept in memory, for at most 10,000 executions with no end (past that the least
   recently used one is dropped, with one warning, and its later events have no key) and, apart from
   them, the last 1,000 ended ones. An `async` block that logs after more than 1,000 other executions
@@ -122,6 +134,11 @@ Also in this engine:
 ## Not verified
 
 What only a runtime or a module that is not here could show.
+
+- The error handling of `error` events was tried on Mule CE 4.9.0 only: no later runtime and no
+  enterprise runtime.
+- `tenavu.upstream.body` was tried with the HTTP connector's errors only; another connector whose
+  error carries a response with a status was not tried.
 
 - How Anypoint Studio shows the lists of values (whether a list still takes another text or an
   expression) and the help text: no test here opens Studio.

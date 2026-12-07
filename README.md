@@ -6,8 +6,8 @@ Each trace point of a flow fills its own context from the Mule event, so you wri
 and the message. A business key finds the events of one record across applications
 ([business trail](#the-business-trail)), and the end of each execution
 says what it did and where it failed ([execution summary](#execution-summary)). It follows the
-[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/5596b5b/docs/contract.md)
-(commit `5596b5b`, the pin of the files copied here; see [Testing and verification](docs/testing.md)).
+[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/889f81b/docs/contract.md)
+(commit `889f81b`, the pin of the files copied here; see [Testing and verification](docs/testing.md)).
 
 **Status: nothing is published.** Build it from source.
 
@@ -85,6 +85,28 @@ A flow writes the trace point and the message; the rest comes from the Mule even
 <tenavu-logger:log-json level="ERROR" message="#[error.description]" target="event"/>
 ```
 
+### An error with the problem you answer
+
+When the handler answers with an RFC 9457 problem (contract section 3), give its body as `problem`:
+the `error` event then says what the caller got.
+
+```xml
+<tenavu-logger:log tracePoint="error" message="Error handled"
+    problem="#[vars.problem]" status="#[vars.httpStatus]"/>
+```
+
+- `tenavu.problem.type`, `code`, `origin`, `causes` and `causes_omitted` come from the body, which
+  may be JSON text, a stream held in a variable or an object. A member the event schema rejects is
+  left out, with a warning; `causes` is judged whole. A body over 1 MiB is not read.
+- The problem's `status` decides the level, `ERROR` from 500 and `WARN` below, whatever `level`
+  says. A problem without a usable status leaves `level` in charge.
+- `http.response.status_code` is the `status` parameter. Give `#[null]` where nothing answers over
+  HTTP (a queue consumer).
+- `tenavu.upstream.body` is the body of the called system's error response: textual, JSON or XML,
+  repeatable or already in memory, masked, at most 2000 characters and `...`. A composite error, an
+  error with no response status and an error that repeats data have none.
+- Write it once for each failure: the connector does not check that.
+
 ### The fields
 
 What you can fill in Studio, with a value that shows how it is written. A field left empty adds
@@ -96,7 +118,7 @@ text or an expression too.
 | Field | Example | Written as | What it is |
 |---|---|---|---|
 | `message` | `Order received` | `body` | The text of the event. The only required field |
-| `level` | `INFO` | `severity_text` | `TRACE`, `DEBUG`, `INFO` (default), `WARN` or `ERROR`; any other value is written as `INFO`, with a warning |
+| `level` | `INFO` | `severity_text` | `TRACE`, `DEBUG`, `INFO` (default), `WARN` or `ERROR`; any other value is written as `INFO`, with a warning. The status of a `problem` overrides it |
 | `tracePoint` | `server.start` | `tenavu.trace_point` | Where in the flow the event is written: [the trace points](#trace-points). Each one fills its own fields |
 | `eventName` | `order.received` | `otel.event.name` | A fixed, lowercase, dotted name, to search the logs by |
 | `processStage` | `payment_authorisation` | `tenavu.process.stage` | The business step, lowercase snake_case: `Card Authorisation` becomes `card_authorisation` |
@@ -104,6 +126,7 @@ text or an expression too.
 | `outcomeCategory` | `business` | `tenavu.outcome_category` | `business` or `technical`, on a failed end. See the same section |
 | `loggerCategory` | `orders.payment` | the logger `tenavu.logger.orders.payment` | Gives these events their own logger. A text or a property, never an expression. See [categories](#categories) |
 | `businessKey` | `#[payload.orderId]` | `tenavu.business.key` | The record the execution is about; read on `server.start` and `consumer.start`. See [business key](#business-key) |
+| `problem` | `#[vars.problem]` | `tenavu.problem.*` | The error body you answer with, on `tracePoint="error"`. See [an error with the problem you answer](#an-error-with-the-problem-you-answer) |
 | `content` | `#[{orderId: payload.orderId}]` | `tenavu.content` | What you choose to log besides the message; the data policy masks it |
 | `attributes` | `#[{'order.channel': 'web'}]` | top-level fields | Further fields, with dotted keys |
 | `target`, `targetValue` | `event` | | `log-json` only, as in any Mule operation: the JSON goes to the variable. Without `target` it replaces the payload |
@@ -116,7 +139,8 @@ unless it is somewhere else.
 | `payload` | `#[payload]` | Its size and media type fill the fields of the trace point; its value is written only on a flow's start and end at `DEBUG`, with `tenavu.payload.enabled=true` |
 | `messageAttributes` | `#[attributes]` | Read for the fields of `server.start` (an HTTP request), `consumer.start` and the received business key |
 | `error` | `#[error]` | Read on `error`, `server.end` and `consumer.end` |
-| `status` | `#[vars.httpStatus]` | The HTTP status, for `server.end`: a whole number from 100 to 599 |
+| `status` | `#[vars.httpStatus]` | The HTTP status, for `server.end` and an `error` with a `problem`: a whole number from 100 to 599 |
+| `failedStatuses` | `#[vars.tenavuFailedStatuses]` | The statuses the failed parts of a `partial` answered, for `server.end` and `consumer.end`. See [outcome category](#outcome-category) |
 
 The calls above, as the connector writes them (a real run of an application of the build,
 with its name and environment, the id and the time changed):
@@ -167,14 +191,17 @@ The same fields, with every rule the connector applies.
 | `attributes` | top-level fields | a map with dotted keys; `tenavu.*`, `otel.*`, `trace_id`, `span_id`, the fields the operation fills (including the ones of the trace point) and what the event schema rejects are left out, with a warning |
 | `payload` | `tenavu.payload` | Advanced tab, default `#[payload]`. Its size and media type fill the trace point's fields without reading it; its value is read only on `server.*` and `consumer.*` at `TRACE` or `DEBUG` with `tenavu.payload.enabled=true`. An expression |
 | `messageAttributes` | | Advanced tab, default `#[attributes]`: the attributes of the message, read for the fields of `server.start` (an HTTP request) and `consumer.start` (a VM message), and for the [business key received](#business-key) |
-| `error` | | Advanced tab, default `#[error]`: read on `error`, `server.end` and `consumer.end`, where it is also the error of the [execution summary](#execution-summary) |
-| `status` | `http.response.status_code` | Advanced tab, default `#[vars.httpStatus]`, used on `server.end`: a whole number from 100 to 599, or a string of three digits. Anything else is left out, with a warning. Set the variable in the flow, or give `status` |
+| `error` | | Advanced tab, default `#[error]`: read on `error`, `server.end` and `consumer.end`; it is what the [execution summary](#execution-summary) reports. For a database error, `error` also adds `db.response.status_code` and `tenavu.db.vendor_code`, never the message |
+| `status` | `http.response.status_code` | Advanced tab, default `#[vars.httpStatus]`, used on `server.end` and on an `error` with a `problem`: a whole number from 100 to 599, or a string of three digits. Anything else is left out, with a warning. Set the variable in the flow, or give `status` |
+| `problem` | `tenavu.problem.*`, `tenavu.upstream.body` | only on `tracePoint="error"`; on another it is ignored, with a warning. JSON text or an object |
+| `failedStatuses` | `tenavu.outcome_category` | Advanced tab, default `#[vars.tenavuFailedStatuses]`, read only for an end with `outcome="partial"`: a list of statuses. What is not a list or not a status is ignored, with a warning |
 | `target`, `targetValue` | | `log-json` only, as in any Mule operation |
 
 The event also holds `timestamp`, `service.name` (the application name), `service.version`,
 `deployment.environment.name`, `tenavu.contract.version`, `tenavu.correlation_id`,
 `tenavu.api.layer` and `tenavu.business.key` (see [business trail](#the-business-trail)),
-`tenavu.flow.name` (in a sub-flow, the sub-flow's name), `tenavu.masked_fields` and
+`tenavu.flow.name` (in a sub-flow, the sub-flow's name; in an error handler declared outside any
+flow, the flow or sub-flow where the failure happened, or none), `tenavu.masked_fields` and
 `tenavu.truncated`. It is written to the logger of its [category](#categories), a child of
 `tenavu.logger`, at its level, as the whole log message, so the application's `log4j2.xml` decides
 level and destination. The operations' own
@@ -196,7 +223,7 @@ it; a field it does not hold is left out, never guessed.
 | `client.end` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.duration_ms`, `error.type` when the call failed, and the [fields per connector](#fields-per-connector); for `http` also `http.response.body.size` |
 | `producer.send` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `messaging.system.name`, `tenavu.duration_ms`, `error.type` when it failed |
 | `internal` | `log` | nothing |
-| `error` | `log` | `error.type`, `exception.message` (masked, cut at 500 characters; never for a `DB` error, a `WSC:SOAP_FAULT` or an error with child errors (a composite error, `MULE:COMPOSITE_ROUTING`, from a scatter-gather or a parallel `foreach`) that holds one among them, at any depth (past 32 levels it counts as one, and so does a chain of more than 64 exceptions); never either for a database error under another type (a `SQLException` or a Database connector exception among its causes, or one of these errors among its suppressed errors, as after `until-successful`): their description repeats a row, a statement, the fault's reason or the message of a route), and the failing processor's location |
+| `error` | `log` | `error.type`, `exception.message` (masked, cut at 500 characters; never for a `DB` error, a `WSC:SOAP_FAULT` or an error with child errors (a composite error, `MULE:COMPOSITE_ROUTING`, from a scatter-gather or a parallel `foreach`) that holds one among them, at any depth (past 32 levels it counts as one, and so does a chain of more than 64 exceptions); never either for a database error under another type (a `SQLException` or a Database connector exception among its causes, or one of these errors among its suppressed errors, as after `until-successful`): their description repeats a row, a statement, the fault's reason or the message of a route), and the failing processor's location; for a database error `db.response.status_code` and `tenavu.db.vendor_code`; `tenavu.upstream.body`; with a `problem`, [its fields](#an-error-with-the-problem-you-answer) and `http.response.status_code` |
 
 The location of a call or of a failing processor is `code.file.path` (the Mule configuration file),
 `code.line.number` and `tenavu.component.path` (the path in the flow). It is found in the
@@ -327,7 +354,7 @@ You never write these:
 |---|---|
 | `timestamp`, `tenavu.contract.version` | the moment of the event and the contract it follows |
 | `service.name`, `service.version`, `deployment.environment.name` | the application name, `tenavu.service.version` and `tenavu.environment.name` (or the [element](#configuring-it-for-a-company)) |
-| `tenavu.correlation_id`, `tenavu.flow.name` | the Mule event and the flow (the sub-flow's own name in a sub-flow) |
+| `tenavu.correlation_id`, `tenavu.flow.name` | the Mule event and the flow (the sub-flow's own name in a sub-flow; the failing one in a shared error handler) |
 | `tenavu.api.layer` | `tenavu.api.layer`, when set |
 | `tenavu.business.key` | the key of `server.start` or `consumer.start`, carried to the other events of the execution |
 | the fields of a trace point | [the table of trace points](#trace-points): the HTTP method and route on `server.start`, the status and duration on `server.end`, the error on `error` |
@@ -544,7 +571,9 @@ function does not see your policy or a pack: do not use as a key a value only a 
 
 On a `server.end` or `consumer.end` whose `tenavu.outcome` is not `success`,
 `tenavu.outcome_category` is the first of: your `outcomeCategory`; `business` for an outcome other
-than `failure` (`not_found`, `denied`, one of your own); `business` for a `server.end` answered 400 to
+than `failure` (`not_found`, `denied`, one of your own), except a `partial` with a technical failed
+part, which is `technical` (a status from 500, or 401, 403, 407, 408 or 429 in `failedStatuses`);
+`business` for a `server.end` answered 400 to
 499 other than 401, 403, 407, 408 and 429; else `technical`.
 
 ## Execution summary
@@ -570,7 +599,7 @@ and the rules). It is on by default; `tenavu.summary.enabled=false` turns it off
 |---|---|
 | `stages` | the `processStage` of the execution's `log`, `log-json` and `log-request`, in order; a stage equal to the one before it is there once; the end's own is not added |
 | `calls` | one entry for each call of a `log-request` or of the [automatic calls](#automatic-events), publishes included, in the order they finished: `tenavu.connector`, `server.service.name`, `tenavu.duration_ms`, `error.type`, `tenavu.component.path`, `code.file.path`, `code.line.number`, and `http.response.status_code`, `db.response.status_code` or `rpc.status_code`. What a call does not give is left out |
-| `error` | the error the end is given (the `error` parameter of a hand-written end; the one that left the flow on an automatic end): `error.type`, `tenavu.component.path`, `code.file.path`, `code.line.number`, and `causes` for the errors of a `scatter-gather` and others with child errors |
+| `error` | the error the end is given (the `error` parameter of a hand-written end; the one that left the flow on an automatic end) or, without one, that of the last `error` event with an error the execution logged, at any level: `error.type`, `tenavu.component.path`, `code.file.path`, `code.line.number`, and `causes` for the errors of a `scatter-gather` and others with child errors |
 
 - **Which end.** The first end with a `tenavu.duration_ms` carries it, also when its level is not
   enabled, and releases it; an end with no start the connector saw has none, and neither does an
@@ -582,9 +611,10 @@ and the rules). It is on by default; `tenavu.summary.enabled=false` turns it off
 - **Limits.** At most 20 stages, 20 calls and 5 causes; the rest are counted in `stages_omitted`,
   `calls_omitted` and `causes_omitted`, and a failed call takes the place of a successful one. A path
   over 256 characters, or another string over 64, is left out, never cut.
-- **Size.** On an event over 7168 bytes, after the payload, content and stack trace, the stages go,
-  then the successful calls, the other calls, the causes and then the whole summary.
-- **Memory.** At most 20,000 stages and calls are held across executions; past that the eldest
+- **Size.** On an event over 7168 bytes, after the payload, content and stack trace,
+  `tenavu.upstream.body` and `tenavu.problem.causes` go, then the summary's stages, its successful
+  calls, the other calls, its causes and then the whole summary.
+- **Memory.** At most 20,000 stages, calls and logged errors are held across executions; past that the eldest
   execution loses its summary, with one warning. At the bound that is about 8 to 30 MB of heap
   ([measured](docs/performance.md#execution-summaries-held)).
 - **Data.** The floor and the detectors run on every string of the summary when the end is built
@@ -601,9 +631,9 @@ What it does not say:
 
 - **No message.** Never a description, a message or a stack trace of any error: they quote values,
   URLs and file paths. Write an `error` event for the message.
-- **Handled errors.** On an automatic end, an error that an `on-error-continue` handled did not leave
-  the flow: a failed call still shows its `error.type` in `calls`, but there is no `error`, and a
-  handled error of anything else leaves no trace. An end logged inside the handler has it.
+- **Handled errors nobody logged.** An error that an `on-error-continue` handled did not leave the
+  flow: a failed call still shows its `error.type` in `calls`, but the summary has an `error` only
+  when the handler logs `tracePoint="error"`, or the end is logged inside it.
 - **Only the calls the connector sees.** A call outside `log-request`, with automatic calls off or
   its connector not traced, is not listed.
 
@@ -672,8 +702,9 @@ warning, so an application that restarts after the end of its session starts as 
 
 The dependency and one property give the start and end of flows, and the events of outbound calls,
 with no element of the connector in the application (contract section 1, "Automatic events", which
-owns the behaviour). Both switches are off by default, and with both off nothing is required,
-listened to or intercepted.
+owns the behaviour). Both switches are off by default, and with both off nothing is required or
+listened to, and the only thing intercepted is a `log-request` in a global error handler, to hand it
+its error ([ADR 11](docs/adr/0011-error-of-a-scope-in-a-shared-handler.md)).
 
 ```properties
 tenavu.environment.name=prod
@@ -703,7 +734,9 @@ What is written:
 - **Flows.** `server.start` and `server.end` for an `http:listener` source, `consumer.start` and
   `consumer.end` for any other, with the fields of [those trace points](#trace-points), the bodies
   `Flow started`, `Flow finished` and `Flow failed` (at `ERROR`, only when an error left the flow),
-  and `vars.httpStatus` as the only status. The business key is taken or adopted at the start, as
+  and `vars.httpStatus` as the only status. When no error left the flow, `vars.tenavuOutcome` set to
+  `partial` (exactly; any other value is ignored, with a warning) gives the end that outcome, with the
+  category from `vars.tenavuFailedStatuses`. The business key is taken or adopted at the start, as
   on a hand-written one. A flow reached by `flow-ref` writes none.
 - **Calls.** `client.start` and `client.end`, or `producer.send` for a publish, as
   [`log-request`](#the-scope-around-an-outbound-call) writes them around the same call, with no

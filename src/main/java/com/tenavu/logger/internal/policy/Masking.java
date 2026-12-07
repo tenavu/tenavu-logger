@@ -49,6 +49,10 @@ final class Masking {
   private static final String USER_ID = "user.id";
   private static final String MASKED_FIELDS = "tenavu.masked_fields";
   private static final String SUMMARY = "tenavu.summary";
+  private static final String PROBLEM_CAUSES = "tenavu.problem.causes";
+  /** The members of a cause the contract does not mask (section 3, "In the log").
+   * "route" is an integer, the index of the composite's route, which the connector reads. */
+  private static final Set<String> CAUSE_PASSES = Set.of("type", "status", "route");
   /** The patterns the event schema gives a summary's connector and error type, at most 64 long. */
   private static final Pattern CONNECTOR = Pattern.compile("[a-z][a-z0-9-]{0,63}");
   private static final Pattern ERROR_TYPE = Pattern.compile("[A-Z][A-Z0-9_-]*:[A-Z][A-Z0-9_]*");
@@ -314,6 +318,10 @@ final class Masking {
         }
         continue;
       }
+      if (key.equals(PROBLEM_CAUSES) && value instanceof List<?> causes) {
+        out.put(key, guarded(key, () -> causes(causes)));
+        continue;
+      }
       out.put(key, guarded(key, () -> attribute(value, key)));
     }
     return out;
@@ -373,6 +381,21 @@ final class Masking {
     }
     // An attribute array has one type, so a masked number redacts the whole of it.
     return numberMasked ? REDACTED : out;
+  }
+
+  // ---- the causes of a problem ----
+
+  /** Each string of each cause as a value outside content and payload; type and status pass. */
+  private Object causes(List<?> causes) {
+    List<Object> out = new ArrayList<>(causes.size());
+    for (Object cause : causes) {
+      Map<String, Object> masked = new LinkedHashMap<>();
+      ((Map<?, ?>) cause).forEach((key, value) -> masked.put((String) key, CAUSE_PASSES.contains(key)
+          ? value
+          : guarded(PROBLEM_CAUSES, () -> scalar(value, PROBLEM_CAUSES, false, false))));
+      out.add(masked);
+    }
+    return out;
   }
 
   // ---- the summary ----

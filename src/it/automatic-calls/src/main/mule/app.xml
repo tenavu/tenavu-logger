@@ -51,6 +51,8 @@
 
   <file:config name="files" doc:name="Files"/>
 
+  <configuration defaultErrorHandler-ref="default-handler" doc:name="Default error handler"/>
+
   <flow name="service">
     <http:listener config-ref="listener" path="/service" doc:name="Service">
       <http:response statusCode="201"/>
@@ -346,5 +348,33 @@
   <flow name="debug-nothing">
     <http:listener config-ref="listener" path="/debug-nothing" doc:name="Source"/>
     <set-payload value="mine" mimeType="text/plain" doc:name="Payload"/>
+  </flow>
+
+  <!-- automatic-calls: a call in a handler declared outside any flow takes the failing flow's name. -->
+  <error-handler name="shared-handler">
+    <on-error-continue doc:name="Publish what failed">
+      <vm:publish config-ref="queues" queueName="sent" doc:name="Publish in the handler"/>
+    </on-error-continue>
+  </error-handler>
+
+  <!-- The default handler of every flow with none of its own: it logs for post-orders only. -->
+  <error-handler name="default-handler">
+    <on-error-propagate doc:name="Default">
+      <choice doc:name="Only post-orders">
+        <when expression="#[vars.logTheFailure default false]">
+          <tenavu-logger:log tracePoint="error" message="failed" doc:name="Log in the default handler"/>
+        </when>
+      </choice>
+    </on-error-propagate>
+  </error-handler>
+
+  <flow name="post-orders">
+    <set-variable variableName="logTheFailure" value="#[true]" doc:name="Log it"/>
+    <raise-error type="APP:BOOM" doc:name="Fail"/>
+  </flow>
+
+  <flow name="fails-to-the-shared-handler">
+    <raise-error type="APP:BOOM" doc:name="Fail"/>
+    <error-handler ref="shared-handler"/>
   </flow>
 </mule>

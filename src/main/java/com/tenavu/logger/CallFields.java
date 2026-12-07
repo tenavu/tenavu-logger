@@ -222,20 +222,7 @@ final class CallFields {
       case DB -> {
         SQLException sql = cause(error, SQLException.class);
         if (sql != null) {
-          // A driver's getter may throw: that field alone is left out, the event is still written.
-          try {
-            String state = sql.getSQLState();
-            put(fields, "db.response.status_code", state == null || state.isEmpty() ? null : state);
-          } catch (RuntimeException e) {
-            unreadable("db.response.status_code", e, warnings);
-          }
-          try {
-            int code = sql.getErrorCode();
-            // 0 is JDBC's "none".
-            put(fields, "tenavu.db.vendor_code", code == 0 ? null : code);
-          } catch (RuntimeException e) {
-            unreadable("tenavu.db.vendor_code", e, warnings);
-          }
+          codes(sql, fields, warnings);
         }
       }
       default -> {
@@ -262,6 +249,23 @@ final class CallFields {
       case IDENTITY -> another;
       case HTTP_ONLY -> another && HTTP.equals(target.connector());
     };
+  }
+
+  /** The SQLSTATE and the vendor code; never the message, which repeats the row and the statement. */
+  static void codes(SQLException sql, Map<String, Object> fields, Warnings warnings) {
+    // A driver's getter may throw: that field alone is left out, the event is still written.
+    try {
+      String state = sql.getSQLState();
+      put(fields, "db.response.status_code", state == null || state.isEmpty() ? null : state);
+    } catch (RuntimeException e) {
+      unreadable("db.response.status_code", e, warnings);
+    }
+    try {
+      int code = sql.getErrorCode();
+      put(fields, "tenavu.db.vendor_code", code == 0 ? null : code);
+    } catch (RuntimeException e) {
+      unreadable("tenavu.db.vendor_code", e, warnings);
+    }
   }
 
   private static void unreadable(String field, RuntimeException e, Warnings warnings) {

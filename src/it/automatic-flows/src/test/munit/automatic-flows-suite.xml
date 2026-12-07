@@ -340,4 +340,30 @@
       <munit-tools:assert-that doc:name="Start and end as well" expression='#[(vars.events filter ((e) -> e."tenavu.correlation_id" == "c-steps"))."tenavu.trace_point"]' is='#[MunitTools::equalTo(["server.start", "internal", "server.end"])]'/>
     </munit:validation>
   </munit:test>
+
+  <munit:test name="proves-partial" description="Partial">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="answers-partial"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/partial" doc:name="A request"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The automatic end" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "answers-partial" and e."tenavu.trace_point" == "server.end"))[0] then [$."tenavu.outcome", $."tenavu.outcome_category"]]' is='#[MunitTools::equalTo(["partial", "technical"])]'/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="proves-handled-and-logged" description="Handled and logged">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="handles-and-logs"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/handled-logged" doc:name="A request"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The automatic end" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "handles-and-logs" and e."tenavu.trace_point" == "server.end"))[0] then [$."tenavu.outcome", $."tenavu.summary".error."error.type"]]' is='#[MunitTools::equalTo(["success", "APP:BOOM"])]'/>
+    </munit:validation>
+  </munit:test>
 </mule>

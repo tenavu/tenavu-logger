@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 class EmittedLineIT {
 
   /** The events the suites of src/test/munit write at an enabled level; raise it with them. */
-  private static final int LINES_THE_SUITES_WRITE = 166;
+  private static final int LINES_THE_SUITES_WRITE = 175;
   /** The events the suites keep from log-json; raise it with them. */
   private static final int TARGETS_THE_SUITES_KEEP = 8;
 

@@ -66,9 +66,8 @@ class CallVectorsTest {
     List<String> warnings = new ArrayList<>();
     String line;
     if (tracePoint.equals("error")) {
-      String[] type = error.get("type").asText().split(":", 2);
       Trace trace = new Trace("error").at(Severity.ERROR);
-      trace.error = Errors.of(type[0], type[1], text(error, "description"), null, null, children(error));
+      trace.error = muleError(error, text(error, "description"));
       trace.run();
       line = trace.line;
       warnings.addAll(trace.warnings);
@@ -207,28 +206,37 @@ class CallVectorsTest {
     return values.stream().filter(value -> value != null && !value.isEmpty()).toList();
   }
 
-  /** The child errors of a composite error, as the vector names them. */
-  private static List<org.mule.runtime.api.message.Error> children(JsonNode error) {
+  /** The Mule error the vector names: its SQLException, its children and what a retry gave up on. */
+  private static org.mule.runtime.api.message.Error muleError(JsonNode error, String description) {
+    String[] type = error.get("type").asText().split(":", 2);
+    Throwable cause = error.has("sql_state") ? error(error).getCause() : null;
+    org.mule.runtime.api.message.Error built =
+        Errors.of(type[0], type[1], description, null, cause, nested(error, "children"));
+    return error.has("suppressed") ? Errors.suppressing(built, nested(error, "suppressed")) : built;
+  }
+
+  private static List<org.mule.runtime.api.message.Error> nested(JsonNode error, String key) {
     List<org.mule.runtime.api.message.Error> out = new ArrayList<>();
-    if (error.has("children")) {
-      for (JsonNode child : error.get("children")) {
-        String[] type = child.get("type").asText().split(":", 2);
-        out.add(Errors.of(type[0], type[1], "child " + type[1], null, null, children(child)));
+    if (error.has(key)) {
+      for (JsonNode one : error.get(key)) {
+        out.add(muleError(one, "nested " + one.get("type").asText()));
       }
     }
     return out;
   }
 
-  /** A DB error, a SOAP fault or a composite error holding one (the contract's check.py). */
+  /** An error that repeats data (the contract's check.py, repeats_data). */
   private static boolean repeatsData(JsonNode error) {
     String type = text(error, "type");
-    if (type.startsWith("DB:") || type.equals("WSC:SOAP_FAULT")) {
+    if (type.startsWith("DB:") || type.equals("WSC:SOAP_FAULT") || error.has("sql_state")) {
       return true;
     }
-    if (error.has("children")) {
-      for (JsonNode child : error.get("children")) {
-        if (repeatsData(child)) {
-          return true;
+    for (String key : List.of("suppressed", "children")) {
+      if (error.has(key)) {
+        for (JsonNode one : error.get(key)) {
+          if (repeatsData(one)) {
+            return true;
+          }
         }
       }
     }

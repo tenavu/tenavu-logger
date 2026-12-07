@@ -20,7 +20,7 @@ included, and shares the in-memory state of the operations.
 
 - **Registration:** one object, `AutomaticRegistration`, named in `registry-bootstrap.properties`.
   It owns the listeners and is the `ProcessorInterceptorFactory`. With both switches off it does
-  nothing. Rejected: a global `<tenavu-logger:config/>`, documented, but one line of XML in every
+  nothing, except the interception [ADR 11](0011-error-of-a-scope-in-a-shared-handler.md) added. Rejected: a global `<tenavu-logger:config/>`, documented, but one line of XML in every
   application, which the card rejects.
 - **Flows:** `PipelineMessageNotification` (public `mule-api`). Rejected: a `FlowInterceptor`, for
   its cost (about 12 us per flow in the spike).
@@ -45,7 +45,8 @@ included, and shares the in-memory state of the operations.
 - `log-request` is intercepted too when calls are on, only to forget its ids when it ends; the
   application of `src/it` checks that it still hands on the same error.
 - A processor interceptor and a listener run on the flow's thread, so their cost is the flow's
-  ([performance](../performance.md#automatic-events)). With both switches off there is none.
+  ([performance](../performance.md#automatic-events)). With both switches off there is none, except for a
+  `log-request` in a global error handler ([ADR 11](0011-error-of-a-scope-in-a-shared-handler.md)).
 
 ## Links
 

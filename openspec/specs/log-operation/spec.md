@@ -6,7 +6,7 @@ The Mule operations of tenavu-logger: building the contract's log event from a f
 ## Requirements
 
 ### Requirement: Public names
-The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`, operations `log` and `log-json`, and scope `log-request`. The operations SHALL require `message`; optional strings `level`, `eventName`, `tracePoint`, `processStage`, `outcome`, `outcomeCategory`, `loggerCategory`; optional, of any type, `businessKey`, `content`, `payload`, `messageAttributes`, `error`, `status`; the optional map `attributes`.
+The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`, operations `log` and `log-json`, and scope `log-request`. The operations SHALL require `message`; optional strings `level`, `eventName`, `tracePoint`, `processStage`, `outcome`, `outcomeCategory`, `loggerCategory`; optional, of any type, `businessKey`, `content`, `payload`, `messageAttributes`, `error`, `status`, `problem`, `failedStatuses`; the optional map `attributes`.
 
 #### Scenario: Names in the schema
 - **WHEN** the extension is built
@@ -28,7 +28,7 @@ Every parameter but `loggerCategory` SHALL accept an expression, and the scope's
 - **THEN** it resolves and returns a map
 
 ### Requirement: The event
-Each operation SHALL build one event of contract §1, valid against its schema: `level` (default `INFO`) as the severity pair, `message` as `body`, `tenavu.correlation_id` from the Mule event and `tenavu.flow.name`. A `level` or `tracePoint` outside the contract's values SHALL be replaced by `INFO` or left out, with a warning. An absent or empty optional parameter SHALL add no field; an empty or null `message` SHALL give an empty `body`.
+Each operation SHALL build one event of contract §1, valid against its schema: `level` (default `INFO`; a problem's status wins, `trace-point-context`) as the severity pair, `message` as `body`, `tenavu.correlation_id` from the Mule event and `tenavu.flow.name`. A `level` or `tracePoint` outside the contract's values SHALL be replaced by `INFO` or left out, with a warning. An absent or empty optional parameter adds no field; an empty or null `message` SHALL give an empty `body`.
 
 #### Scenario: Minimal call
 - **WHEN** a flow logs with only a message
@@ -181,7 +181,7 @@ Every value a caller supplies or the flow name fills SHALL be masked once, as co
 - **THEN** the event has no stack trace
 
 ### Requirement: Writing the event
-Both operations SHALL write the event to the logger of its category (`log-categories`) at `level`, as the one JSON line `event-rendering` states, so the application's log configuration decides level and destination. When the level is not enabled, `log` SHALL do no masking work and write nothing; only the start map of `trace-point-context` is touched.
+Both operations SHALL write the event to the logger of its category (`log-categories`) at its severity ("The event"), as the one JSON line `event-rendering` states, so the application's log configuration decides level and destination. When the level is not enabled, `log` SHALL do no masking work and write nothing; only the start map of `trace-point-context` and the summary's record are touched.
 
 #### Scenario: Application log configuration
 - **WHEN** the application routes `tenavu.logger` to a file at `INFO`
@@ -264,3 +264,21 @@ The event SHALL be limited as contract §1 "Size" states, with its default limit
 #### Scenario: Large message
 - **WHEN** the message alone is over the limit
 - **THEN** the event is written whole with `tenavu.truncated` `true`
+
+### Requirement: Error and partial defaults
+`problem` SHALL have no default and `failedStatuses` SHALL default to `#[vars.tenavuFailedStatuses]`, both accepting expressions. The scope SHALL have neither.
+
+#### Scenario: Statuses from the variable
+- **WHEN** a hand-written `server.end` has `outcome` `partial`, no `failedStatuses`, and `vars.tenavuFailedStatuses` is `[503]`
+- **THEN** the category is `technical`
+
+#### Scenario: Not given
+- **WHEN** an `error` is logged without `problem`
+- **THEN** it has no `tenavu.problem.*` and no `tenavu.upstream.body`, and `level` and `status` act as before
+
+### Requirement: Size of the error fields
+An event over the size limit SHALL drop `tenavu.upstream.body` and then `tenavu.problem.causes` after `exception.stacktrace` and before the summary, as section 1 "Size" orders; dropped causes are counted in `tenavu.problem.causes_omitted`.
+
+#### Scenario: Large body and causes
+- **WHEN** 20 long causes and a long body pass the limit
+- **THEN** the body goes first, then the causes, `causes_omitted` says 20 and `tenavu.truncated` is `true`

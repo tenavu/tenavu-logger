@@ -219,16 +219,39 @@ final class AutomaticFlows {
     boolean written = severity.isEnabled(logger);
     Instant now = written || debugging ? Instant.now() : null;
     if (written) {
-      TypedValue<?> status = event.getVariables().get("httpStatus");
-      TracePointFields.Derived derived = context.derive(new TracePointFields.Inputs(point, severity, null,
-          LogOperations.held(event.getMessage().getPayload()), error ? Boolean.TRUE : null,
-          status == null ? null : status.getValue(), ended.durationMs(), null, List.of(), null), warnings);
+      TracePointFields.Derived derived = derivedEnd(point, severity, event, error, ended, List.of(), warnings);
       write(logger, severity, loaded.context(event.getCorrelationId(), flow, trail), error ? FAILED : FINISHED,
           point, derived, summary(ended, event, error, warnings), now, flow);
     }
     if (debugging) {
       extraOfEnd(execution, event, error, severity, point, trail, ended, now, warnings);
     }
+  }
+
+  /**
+   * The fields of an automatic end, from the variables: httpStatus, and, when no error left the
+   * flow, tenavuOutcome (only partial is read) with tenavuFailedStatuses.
+   */
+  private TracePointFields.Derived derivedEnd(String point, Severity severity, Event event, boolean error,
+      FlowStarts.Ended ended, List<String> headers, Warnings warnings) {
+    String outcome = null;
+    Object failed = null;
+    TypedValue<?> given = error ? null : event.getVariables().get("tenavuOutcome");
+    if (given != null && given.getValue() != null) {
+      if (given.getValue() instanceof CharSequence text && TracePointFields.PARTIAL.equals(text.toString())) {
+        outcome = TracePointFields.PARTIAL;
+        @SuppressWarnings("unchecked")
+        TypedValue<Object> statuses = (TypedValue<Object>) event.getVariables().get("tenavuFailedStatuses");
+        failed = LogOperations.statuses(LogOperations.source(statuses));
+      } else {
+        warnings.warn("tenavuOutcome", "value", "vars.tenavuOutcome is ignored: only partial is read");
+      }
+    }
+    TypedValue<?> status = event.getVariables().get("httpStatus");
+    return context.derive(new TracePointFields.Inputs(point, severity, null,
+        LogOperations.held(event.getMessage().getPayload()), error ? Boolean.TRUE : null,
+        status == null ? null : status.getValue(), ended.durationMs(), null, headers, null, null, outcome, failed,
+        null), warnings);
   }
 
   /** The extra line of a matched end: its payload, with the duration of the original and no summary. */
@@ -240,11 +263,8 @@ final class AutomaticFlows {
       if (ticket == null) {
         return;
       }
-      TypedValue<?> status = event.getVariables().get("httpStatus");
-      TracePointFields.Derived derived = context.derive(new TracePointFields.Inputs(point, Severity.DEBUG, null,
-          LogOperations.held(event.getMessage().getPayload()), error ? Boolean.TRUE : null,
-          status == null ? null : status.getValue(), ended.durationMs(), null, loaded.settings().headers(), null),
-          warnings);
+      TracePointFields.Derived derived = derivedEnd(point, Severity.DEBUG, event, error, ended,
+          loaded.settings().headers(), warnings);
       LogEvent.Fields fields = new LogEvent.Fields(error ? FAILED : FINISHED, null, point, null, null, null,
           LogOperations.source(event.getMessage().getPayload()), null, null, derived, null);
       LogEvent.Built line = new LogEvent(loaded.policy(), warnings)

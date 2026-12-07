@@ -1,9 +1,10 @@
 /*
  * The object the runtime builds from META-INF/org/mule/runtime/core/config/registry-bootstrap.properties,
  * whether or not the application has an element of the extension (ADR 10): the automatic events'
- * entry. With both switches off it does nothing and requires nothing. With one on it loads the
+ * entry. With both switches off it requires nothing. With one on it loads the
  * properties and the data policy as the operations do, listens to pipeline notifications for the
- * flows, and intercepts the calls and APIkit routers. How to use: set
+ * flows, and intercepts the calls and APIkit routers. A log-request in a global error handler is
+ * intercepted whatever the switches, to hand it its error (ADR 11). How to use: set
  * tenavu.trace.flows.enabled or tenavu.trace.calls.enabled to true. What can go wrong: a wrong
  * property or a policy that cannot load fails the deployment; a runtime that stops loading the
  * file writes nothing, and the sign is the missing line at deployment.
@@ -89,7 +90,7 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
       calls = new AutomaticCalls(loaded, automatic.connectors(), properties::resolveStringProperty,
           this::extensions, location -> FlowModel.parameters(locator, location.getLocation()),
           location -> FlowModel.written(locator, location.getLocation()), Shared.KEYS,
-          Shared.CATEGORIES, Shared.STARTS, Shared.DEBUG);
+          Shared.CATEGORIES, Shared.STARTS, Shared.DEBUG).flows(HandlerFlow.flows(() -> locator));
       if (automatic.connectors().contains("http")) {
         responseListener = listener(calls);
         notifications.registerListener(responseListener);
@@ -154,6 +155,10 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
   @Override
   public boolean intercept(ComponentLocation location) {
     try {
+      // Also with the automatic events off: a scope there takes its error from here (HandlerFlow).
+      if (AutomaticCalls.isScope(location) && HandlerFlow.inHandler(location)) {
+        return true;
+      }
       AutomaticCalls tracing = calls;
       if (tracing != null && (tracing.traces(location) || AutomaticCalls.inScope(location)
           || AutomaticCalls.isScope(location))) {
@@ -211,7 +216,13 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
       boolean call = false;
       String routed = null;
       String scope = null;
+      String handling = null;
+      Object error = null;
       try {
+        if (AutomaticCalls.isScope(location) && HandlerFlow.inHandler(location)) {
+          error = event.getError().orElse(null);
+          handling = event.getContext().getId();
+        }
         if (tracing != null) {
           if (AutomaticCalls.isScope(location)) {
             scope = event.getContext().getId();
@@ -228,8 +239,9 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
       } catch (RuntimeException | StackOverflowError | LinkageError e) {
         Shared.warn("tenavu-logger: a processor could not be traced ({})", e.getClass().getName());
       }
-      CompletableFuture<InterceptionEvent> proceeding =
-          call ? tracing.around(location, parameters, event, action) : action.proceed();
+      CompletableFuture<InterceptionEvent> proceeding = handling != null
+          ? HandlerFlow.handing(handling, error, action::proceed)
+          : call ? tracing.around(location, parameters, event, action) : action.proceed();
       if (scope != null) {
         String ended = scope;
         // Only forgets ids: it cannot throw.

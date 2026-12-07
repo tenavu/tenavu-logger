@@ -2,9 +2,9 @@
  * What one execution did, for tenavu.summary on its end (contract section 1, "Summary"): the
  * record of its stages and calls with their limits, the error of the end, and the order of the
  * drops for size. Why plain Java: the contract's vectors run on it. The values are held as given;
- * the data policy masks them once, when the end is built (section 2). Nothing about the error is
- * held: it is read from the error object at the end, and never its message, description or stack
- * trace. FlowStarts holds one record for each execution, under its own lock. What can go wrong:
+ * the data policy masks them once, when the end is built (section 2). Of an error only its type and
+ * places are held, those of the last "error" event the execution logged, for an end that is given
+ * none: never its message, description or stack trace. FlowStarts holds one record for each execution, under its own lock. What can go wrong:
  * an error object that cannot be read throws, and the caller leaves the summary out.
  */
 package com.tenavu.logger;
@@ -52,6 +52,8 @@ final class Summary {
   private final List<Map<String, Object>> calls = new ArrayList<>();
   private int stagesOmitted;
   private int callsOmitted;
+  /** The error of the last error event the execution logged, as described; null when none. */
+  private Map<String, Object> logged;
   /** The stage before, as given, to count a repeat once; of a long one only its digest is kept. */
   private String last;
   private boolean lastTooLong;
@@ -132,9 +134,16 @@ final class Summary {
     }
   }
 
-  /** The stages and calls held, for the bound across executions. */
+  /** Records the description of an error the execution logged (describe); an empty one is none. */
+  void logged(Map<String, Object> described) {
+    if (!described.isEmpty()) {
+      logged = described;
+    }
+  }
+
+  /** The stages, calls and error held, for the bound across executions. */
   int size() {
-    return stages.size() + calls.size();
+    return stages.size() + calls.size() + (logged == null ? 0 : 1);
   }
 
   /** The entry of a call: what it takes from the call's fields, its duration and its error type. */
@@ -169,16 +178,18 @@ final class Summary {
       }
     }
     if (error instanceof Error given) {
-      Map<String, Object> described = error(given, places);
+      Map<String, Object> described = describe(given, places);
       if (!described.isEmpty()) {
         summary.put("error", described);
       }
+    } else if (recorded != null && recorded.logged != null) {
+      summary.put("error", recorded.logged);
     }
     return summary.isEmpty() ? null : summary;
   }
 
   /** The error's type and place, and those of its child errors, depth first, a child before its own. */
-  private static Map<String, Object> error(Error error, Function<String, TracePointFields.Place> places) {
+  static Map<String, Object> describe(Error error, Function<String, TracePointFields.Place> places) {
     Map<String, Object> described = described(error, places);
     List<Map<String, Object>> causes = new ArrayList<>();
     int omitted = 0;

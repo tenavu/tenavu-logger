@@ -275,4 +275,51 @@ class TracePointFieldsTest {
   private List<String> rules() {
     return warnings.stream().map(w -> w.substring(0, w.indexOf('|', w.indexOf('|') + 1))).toList();
   }
+
+  private static JsonNode end(String outcome, Object status, Object failedStatuses, String category, Trace trace) {
+    trace.outcome = outcome;
+    trace.status = status;
+    trace.failedStatuses = failedStatuses;
+    trace.category = category;
+    return trace.run();
+  }
+
+  private static String category(JsonNode event) {
+    return event.has("tenavu.outcome_category") ? event.get("tenavu.outcome_category").asText() : null;
+  }
+
+  @Test
+  @DisplayName("Partial")
+  void partial() {
+    assertEquals("technical", category(end("partial", 200, List.of(503), null, new Trace("server.end"))));
+    assertEquals("business", category(end("partial", 200, List.of(503), "business", new Trace("server.end"))));
+    assertEquals("technical", category(end("partial", null, List.of(429), null, new Trace("consumer.end"))));
+  }
+
+  @Test
+  @DisplayName("Technical part")
+  void technicalPart() {
+    Trace trace = new Trace("server.end");
+    assertEquals("technical", category(end("partial", 200, List.of(404, 503), null, trace)));
+    assertTrue(trace.warnings.isEmpty(), trace.warnings.toString());
+  }
+
+  @Test
+  @DisplayName("Business parts or none")
+  void businessPartsOrNone() {
+    for (Object statuses : new Object[] {List.of(404, "409", 700), 503}) {
+      Trace trace = new Trace("server.end");
+      assertEquals("business", category(end("partial", 200, statuses, null, trace)));
+      assertEquals(1, trace.warnings.size(), trace.warnings.toString());
+      assertTrue(trace.warnings.get(0).startsWith("failedStatuses|"));
+      assertFalse(trace.warnings.get(0).contains("700"));
+    }
+    // "409" is a status; and only a partial end reads them.
+    Trace text = new Trace("server.end");
+    assertEquals("technical", category(end("partial", 200, List.of("503"), null, text)));
+    assertTrue(text.warnings.isEmpty());
+    Trace failure = new Trace("server.end");
+    end("failure", 422, "oops", null, failure);
+    assertTrue(failure.warnings.isEmpty());
+  }
 }

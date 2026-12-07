@@ -209,6 +209,11 @@ final class FlowStarts {
     record(eventId, summary -> summary.add(ready), warnings);
   }
 
+  /** Records the description of a logged error (Summary.describe) for the event's execution. */
+  void error(String eventId, Map<String, Object> described, Warnings warnings) {
+    record(eventId, summary -> summary.logged(described), warnings);
+  }
+
   /** Whether a stage or a call of this event would be recorded. */
   boolean recording(String eventId) {
     if (idle()) {

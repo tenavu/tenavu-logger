@@ -53,7 +53,8 @@ final class LogEvent {
   private static final String TRUNCATED = "tenavu.truncated";
   private static final String DEBUG_SESSION = "tenavu.debug_session";
   /** Dropped in this order when the line is too long. */
-  private static final List<String> DROPPABLE = List.of("tenavu.payload", "tenavu.content", STACK_TRACE);
+  private static final List<String> DROPPABLE =
+      List.of("tenavu.payload", "tenavu.content", STACK_TRACE, UpstreamBody.FIELD, Problem.CAUSES);
   private static final int MAX_MASKED_FIELDS = 50;
 
   /** What a call's fields never carry (contract section 1): a statement at any level. */
@@ -300,13 +301,22 @@ final class LogEvent {
     if (context.trail().masked()) {
       paths.add(BusinessKey.FIELD);
     }
+    // Masked by its own rules, so after the one pass: masking is not idempotent.
+    UpstreamBody upstream = UpstreamBody.read(policy, derived.upstream(), warnings);
+    if (upstream != null) {
+      event.put(UpstreamBody.FIELD, upstream.text());
+      if (upstream.masked()) {
+        paths.add(UpstreamBody.FIELD);
+      }
+    }
     if (!event.containsKey(OUTCOME) && derived.outcome() != null) {
       event.put(OUTCOME, derived.outcome());
     }
     // After the outcome: the category is the one of what the event really carries.
     if (TracePoints.endsFlow(tracePoint) && event.get(OUTCOME) instanceof String written) {
       Integer status = derived.fields().get("http.response.status_code") instanceof Integer code ? code : null;
-      putText(event, OUTCOME_CATEGORY, TracePointFields.category(tracePoint, written, status, derived.category()));
+      putText(event, OUTCOME_CATEGORY, TracePointFields.category(tracePoint, written, status, derived.category(),
+          derived.technicalParts()));
     }
     if (!paths.isEmpty()) {
       event.put("tenavu.masked_fields", paths.stream().limit(MAX_MASKED_FIELDS).toList());
@@ -388,7 +398,11 @@ final class LogEvent {
     boolean accepted = switch (key) {
       case BODY, FLOW_NAME, PROCESS_STAGE, "http.request.method", "http.route", "url.path",
           STACK_TRACE, "user.id" -> value instanceof String;
-      case "exception.message" -> value instanceof String;
+      case "exception.message", "tenavu.problem.type" -> value instanceof String;
+      case "tenavu.problem.code", "tenavu.problem.origin" -> value instanceof String text && !text.isEmpty();
+      // Checked against the schema when the problem was read; masking keeps their shape.
+      case Problem.CAUSES -> value instanceof List<?>;
+      case Problem.OMITTED -> isWhole(value) && ((BigDecimal) value).signum() > 0;
       case "tenavu.client.id", "tenavu.component.path" -> value instanceof String text && !text.isEmpty();
       case "tenavu.trigger" -> value instanceof String trigger && TRIGGERS.contains(trigger);
       case "tenavu.connector" -> value instanceof String name && CONNECTOR.matcher(name).matches();
@@ -488,7 +502,10 @@ final class LogEvent {
         break;
       }
       if (event.containsKey(field)) {
-        event.remove(field);
+        if (event.remove(field) instanceof List<?> causes && field.equals(Problem.CAUSES)) {
+          int before = event.get(Problem.OMITTED) instanceof Number number ? number.intValue() : 0;
+          event.put(Problem.OMITTED, before + causes.size());
+        }
         line = json(event);
       }
     }
@@ -513,7 +530,7 @@ final class LogEvent {
   }
 
   /** Line breaks inside strings are escaped, so an event is always one line. */
-  private static String json(Map<String, Object> event) {
+  static String json(Object event) {
     StringWriter out = new StringWriter();
     try (JsonGenerator generator = JSON.createGenerator(out)) {
       write(generator, event);

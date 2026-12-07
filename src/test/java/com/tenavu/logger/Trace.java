@@ -40,6 +40,8 @@ final class Trace {
   String outcome;
   String category;
   Map<String, Object> attributes;
+  ContentReader.Source problem;
+  Object failedStatuses;
   ContentReader.Source payloadValue;
   boolean payloadEnabled;
   String line;
@@ -62,14 +64,16 @@ final class Trace {
   /** Builds the event as the operation does and checks it against the schema. */
   JsonNode run() {
     Warnings sink = (field, rule, message) -> warnings.add(field + "|" + rule + "|" + message);
+    Problem body = Problem.of(tracePoint, problem, sink);
+    Severity written = body == null ? severity : body.severity(severity);
     TracePointFields.Derived derived = new TracePointFields(reader).derive(
-        new TracePointFields.Inputs(tracePoint, severity, messageAttributes, payload, error, status, duration,
-            source, headers, places, category), sink);
+        new TracePointFields.Inputs(tracePoint, written, messageAttributes, payload, error, status, duration,
+            source, headers, places, category, outcome, failedStatuses, body), sink);
     LogEvent.Context context = new LogEvent.Context("orders-api", "1.2.3", "test", "correlation-1",
         "orders-flow", payloadEnabled);
     LogEvent.Fields fields = new LogEvent.Fields("synthetic message", null, tracePoint, null, outcome, null,
         payloadValue, attributes, null, derived);
-    built = new LogEvent(POLICY, sink).build(context, severity, fields, Instant.parse("2026-12-03T10:15:30Z"));
+    built = new LogEvent(POLICY, sink).build(context, written, fields, Instant.parse("2026-12-03T10:15:30Z"));
     line = built.json();
     return EventSchema.valid(line);
   }
