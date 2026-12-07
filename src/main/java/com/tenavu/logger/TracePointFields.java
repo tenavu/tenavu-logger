@@ -16,8 +16,11 @@ import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -344,7 +347,7 @@ final class TracePointFields {
       }
       // A database's message repeats the row and the statement, a fault's is its reason, and a
       // stack trace prints every message of its causes (contract section 1, "The fields").
-      boolean quiet = repeatsData(error);
+      boolean quiet = repeatsData(error, warnings);
       if (!quiet) {
         put(fields, "exception.message", error.getDescription());
       }
@@ -360,35 +363,83 @@ final class TracePointFields {
     }
   }
 
-  /** How deep the child errors are followed; a composite error nests a few levels at most. */
+  /** How deep the child and suppressed errors are followed; they nest a few levels at most. */
   private static final int MAX_CHILD_DEPTH = 32;
+  /** The packages of the Database connector's own exceptions, its shaded ones included. */
+  private static final List<String> DB_CONNECTOR_PACKAGES = List.of("org.mule.db.", "org.mule.extension.db.");
+  /** Reads what only the runtime's own error class has: the public Error has no suppressed errors. */
+  private static final ContextReader RUNTIME_ERROR = new ContextReader();
 
   /**
-   * Whether the error's description and stack trace repeat data: a DB error, a SOAP fault, or a
-   * composite error (scatter-gather, parallel foreach) with one among its child errors, at any
-   * depth: its description repeats the message of each route. Each error is looked at once, so a
-   * graph that shares children is not walked again; past the depth limit it cannot tell, and it
-   * keeps the data out.
+   * Whether the error's description and stack trace repeat data: a DB error or a SOAP fault, by
+   * its type; a database exception among its causes, whatever type the application or a retry
+   * gave it; or one of these among its child errors (a composite error repeats the message of
+   * each route) or its suppressed errors (what a retry gave up on), at any depth. Each error is
+   * looked at once, so a graph that shares them is not walked again; past a depth limit, or when
+   * the suppressed errors cannot be read, it cannot tell, and it keeps the data out.
    */
-  static boolean repeatsData(Error error) {
-    return repeatsData(error, 0, Collections.newSetFromMap(new IdentityHashMap<>()));
+  static boolean repeatsData(Error error, Warnings warnings) {
+    return repeatsData(error, 0, Collections.newSetFromMap(new IdentityHashMap<>()), warnings);
   }
 
-  private static boolean repeatsData(Error error, int depth, Set<Error> seen) {
-    if (repeatsData(error.getErrorType())) {
+  private static boolean repeatsData(Error error, int depth, Set<Error> seen, Warnings warnings) {
+    if (repeatsData(error.getErrorType()) || fromDatabase(error.getCause())) {
       return true;
     }
-    List<Error> children = error.getChildErrors();
-    if (children == null || children.isEmpty()) {
+    List<Error> nested = new ArrayList<>();
+    if (error.getChildErrors() != null) {
+      nested.addAll(error.getChildErrors());
+    }
+    if (RUNTIME_ERROR.has(error, "getSuppressedErrors")) {
+      // A failed read is warned: without it, every message would disappear with no sign why.
+      if (!(RUNTIME_ERROR.read(error, "getSuppressedErrors", "exception.message", warnings)
+          instanceof List<?> suppressed)) {
+        return true;
+      }
+      for (Object one : suppressed) {
+        if (one instanceof Error other) {
+          nested.add(other);
+        }
+      }
+    }
+    if (nested.isEmpty()) {
       return false;
     }
     if (depth >= MAX_CHILD_DEPTH) {
       return true;
     }
-    for (Error child : children) {
-      if (child != null && seen.add(child) && repeatsData(child, depth + 1, seen)) {
+    for (Error one : nested) {
+      if (one != null && seen.add(one) && repeatsData(one, depth + 1, seen, warnings)) {
         return true;
       }
+    }
+    return false;
+  }
+
+  /**
+   * Whether a {@code SQLException} or an exception of the Database connector is among the causes
+   * and the suppressed exceptions, which a stack trace prints too; true past the limit.
+   */
+  private static boolean fromDatabase(Throwable cause) {
+    Deque<Throwable> next = new ArrayDeque<>();
+    Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+    if (cause != null) {
+      next.add(cause);
+    }
+    while (!next.isEmpty()) {
+      Throwable current = next.remove();
+      if (!seen.add(current)) {
+        continue;
+      }
+      String name = current.getClass().getName();
+      if (current instanceof SQLException || DB_CONNECTOR_PACKAGES.stream().anyMatch(name::startsWith)
+          || seen.size() > OutboundCall.CAUSE_LIMIT) {
+        return true;
+      }
+      if (current.getCause() != null) {
+        next.add(current.getCause());
+      }
+      Collections.addAll(next, current.getSuppressed());
     }
     return false;
   }
