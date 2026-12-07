@@ -702,8 +702,9 @@ warning, so an application that restarts after the end of its session starts as 
 
 The dependency and one property give the start and end of flows, and the events of outbound calls,
 with no element of the connector in the application (contract section 1, "Automatic events", which
-owns the behaviour). Both switches are off by default, and with both off nothing is required,
-listened to or intercepted.
+owns the behaviour). Both switches are off by default, and with both off nothing is required or
+listened to, and the only thing intercepted is a `log-request` in a global error handler, to hand it
+its error ([ADR 11](docs/adr/0011-error-of-a-scope-in-a-shared-handler.md)).
 
 ```properties
 tenavu.environment.name=prod
