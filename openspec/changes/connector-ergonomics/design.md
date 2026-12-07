@@ -12,6 +12,16 @@ Today the extension has no configuration (the Javadoc of `TenavuLoggerExtension`
 4. **`hashKey` stays out of the element.**
 5. **The rename is a plain rename.** `log-json` replaces `log-to-target` in the schema; the old name is not kept, because 1.0.0 is not published.
 
+## Spike result (task 1.2)
+
+Run with a throwaway `src/it` application whose only link to the element was the XML (kept as a patch in the session notes, not in this change):
+
+- The automatic events **can** read the element with no operation referring to it: the extension manager gives its configuration (`getConfigurationProvider(<name>)`), and `environmentName="${...}"` arrives already resolved.
+- It is **not available at `initialise`**: the provider is absent then and present at the first event. The component locator lists the element at `initialise` but gives neither its component nor its parameters.
+- So the deployment check for the environment cannot read the element. At `initialise` the locator tells whether an element exists; if it does, the check moves to the first event, which falls back to the property and, with neither, fails the flow's events with a warning once (never the application's own flow).
+
+Decision 3 becomes: the element is **recommended**, not required: an application with neither the element nor the property still fails at deployment, and one with the element and no property fails at its first event, not at deployment. Studio's display (task 1.1) is the owner's check with the installed connector.
+
 ## Risks
 
 - The element and the properties disagree (a literal in the element, another value in the property): the automatic events would use the property. The load fails the deployment when both are set to different values.

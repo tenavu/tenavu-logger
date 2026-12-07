@@ -3,7 +3,7 @@
 ## 1. Spike
 
 - [ ] 1.1 Build a configuration with `environmentName` and an operation that reads it; install the connector; in Studio check the list of a value provider on `level`, the example text, and that an expression is still accepted. Verified by: a note in the change with what Studio showed.
-- [ ] 1.2 Check whether `AutomaticRegistration` can read the element by type with no `config-ref`; record the answer in design.md (decision 3). Verified by: an integration application in `src/it` with the element and no operation.
+- [x] 1.2 Check whether `AutomaticRegistration` can read the element by type with no `config-ref`; record the answer in design.md (decision 3). Verified by: an integration application in `src/it` with the element and no operation (result in design.md, "Spike result").
 
 ## 2. Operations
 
