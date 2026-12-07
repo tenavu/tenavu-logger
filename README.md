@@ -6,8 +6,8 @@ Each trace point of a flow fills its own context from the Mule event, so you wri
 and the message. A business key finds the events of one record across applications
 ([business trail](#the-business-trail)), and the end of each execution
 says what it did and where it failed ([execution summary](#execution-summary)). It follows the
-[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/b6c096e/docs/contract.md)
-(commit `b6c096e`, the pin of the files copied here; see [Testing and verification](docs/testing.md)).
+[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/889f81b/docs/contract.md)
+(commit `889f81b`, the pin of the files copied here; see [Testing and verification](docs/testing.md)).
 
 **Status: nothing is published.** Build it from source.
 

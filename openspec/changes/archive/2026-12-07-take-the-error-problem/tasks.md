@@ -1,6 +1,6 @@
 ## 0. Contract
 
-- [ ] 0.1 `tenavu-contract` pull request with the six changes of the proposal; merged. Verify: its `scripts/check.py`.
+- [x] 0.1 `tenavu-contract` pull request with the six changes of the proposal; merged. Verify: its `scripts/check.py`.
 - [x] 0.2 Move the pin and copies. Verify: `scripts/contract-files.sh check <tenavu-contract>` (the new `partial` vectors fail until 2.6).
 
 ## 1. Probe
