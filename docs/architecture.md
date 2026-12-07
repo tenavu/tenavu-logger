@@ -262,6 +262,25 @@ sequenceDiagram
 - **Failures.** Matching and writing catch what they can and warn with the class only; a value of
   a property is never in a message.
 
+## The settings: the element and the properties
+
+The settings of an application come from the properties (`tenavu.*`) and, when it has one, from the
+global element `tenavu-logger:config` (`internal/TenavuLoggerConfig`, optional, seven fields; each
+field has the property of the same meaning). `Shared.load` checks and loads them as one `Shared.Loaded`:
+
+- The data policy and every value the properties give are loaded and checked at deployment, as
+  before. A wrong property fails the deployment.
+- The runtime builds an extension's configuration after the extension's own objects, so at
+  `initialise` the element's values are not there (measured on Mule CE 4.9.0: the configuration
+  provider is absent then and present at the first event; the component locator lists the element
+  but gives no parameters). With an element in the application, `Loaded` reads its values once, at
+  its first use, through the extension manager, and puts them in front of the properties
+  (`Shared.overlay`). Without one, everything is final at deployment.
+- A value the element and a property both give, and that differs, or a missing environment, makes
+  `Loaded.usable()` false: one warning, no event, and no flow raises an error (`log` returns, `log-json`
+  returns nothing, the scope runs its chain). Operations, the scope and the automatic events read
+  the element the same way, so there is one place for the final values.
+
 ## Module map
 
 `src/main/java/com/tenavu/logger/`:
@@ -336,13 +355,13 @@ sequenceDiagram
   ([limits](performance.md#business-keys-held)).
 - At DEBUG a real stack trace often passes the 7168-byte limit of an event and is dropped, with
   `tenavu.truncated`, after `tenavu.payload` and `tenavu.content` (contract section 1, "Size"; the
-  [README](../README.md#limits) says so for users). The size is measured on the JSON line.
+  [Limits](limits.md) says so for users). The size is measured on the JSON line.
 - Company files are read through an internal runtime API (ADR 1), and so is the declared
   attributes type of a wrapped operation (ADR 9).
 - The automatic events depend on a registration MuleSoft does not document and, to know which flows
   can log a start, on an internal annotation of the components (ADR 10).
-- Limits: [README](../README.md#limits) and
-  [what the floor does not cover](../README.md#what-the-floor-does-not-cover).
+- Limits: [Limits](limits.md) and
+  [what the floor does not cover](limits.md#what-the-floor-does-not-cover).
 
 ## Decisions
 

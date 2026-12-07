@@ -31,12 +31,21 @@
     <munit:execution>
       <http:request config-ref="self" method="GET" path="/served" doc:name="A request"/>
       <flow-ref name="logged" doc:name="The operation"/>
+      <flow-ref name="documented" doc:name="The README's examples"/>
     </munit:execution>
     <munit:validation>
       <flow-ref name="read-events" doc:name="Read the events"/>
       <munit-tools:assert-that doc:name="Events were written" expression='#[sizeOf(vars.events) > 1]' is='#[MunitTools::equalTo(true)]'/>
       <munit-tools:assert-that doc:name="Every event has the environment" expression='#[(vars.events map ((e) -> e."deployment.environment.name")) distinctBy $]' is='#[MunitTools::equalTo(["from-element"])]'/>
-      <munit-tools:assert-that doc:name="The operation gave it too" expression='#[read(vars.event, "application/json")."deployment.environment.name"]' is='#[MunitTools::equalTo("from-element")]'/>
+      <munit-tools:assert-that doc:name="The operation gave it too" expression='#[vars.event."deployment.environment.name"]' is='#[MunitTools::equalTo("from-element")]'/>
+      <munit-tools:assert-that doc:name="README start: tenavu.trace_point" expression='#[(vars.events filter ((e) -> e."otel.event.name" == "order.received"))[0]."tenavu.trace_point"]' is='#[MunitTools::equalTo("server.start")]'/>
+      <munit-tools:assert-that doc:name="README start: tenavu.process.stage" expression='#[(vars.events filter ((e) -> e."otel.event.name" == "order.received"))[0]."tenavu.process.stage"]' is='#[MunitTools::equalTo("payment_authorisation")]'/>
+      <munit-tools:assert-that doc:name="README start: tenavu.business.key" expression='#[(vars.events filter ((e) -> e."otel.event.name" == "order.received"))[0]."tenavu.business.key"]' is='#[MunitTools::equalTo("A-1")]'/>
+      <munit-tools:assert-that doc:name="README start: order.channel" expression='#[(vars.events filter ((e) -> e."otel.event.name" == "order.received"))[0]."order.channel"]' is='#[MunitTools::equalTo("web")]'/>
+      <munit-tools:assert-that doc:name="README start: content" expression='#[(vars.events filter ((e) -> e."otel.event.name" == "order.received"))[0]."tenavu.content".orderId]' is='#[MunitTools::equalTo("A-1")]'/>
+      <munit-tools:assert-that doc:name="README end: severity_text" expression='#[(vars.events filter ((e) -> e."tenavu.outcome" == "payment_declined"))[0]."severity_text"]' is='#[MunitTools::equalTo("WARN")]'/>
+      <munit-tools:assert-that doc:name="README end: tenavu.trace_point" expression='#[(vars.events filter ((e) -> e."tenavu.outcome" == "payment_declined"))[0]."tenavu.trace_point"]' is='#[MunitTools::equalTo("server.end")]'/>
+      <munit-tools:assert-that doc:name="README end: tenavu.outcome_category" expression='#[(vars.events filter ((e) -> e."tenavu.outcome" == "payment_declined"))[0]."tenavu.outcome_category"]' is='#[MunitTools::equalTo("business")]'/>
     </munit:validation>
   </munit:test>
 </mule>

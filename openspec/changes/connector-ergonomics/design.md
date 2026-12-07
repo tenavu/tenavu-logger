@@ -24,5 +24,11 @@ Decision 3 becomes: the element is **recommended**, not required: an application
 
 ## Risks
 
-- The element and the properties disagree (a literal in the element, another value in the property): the automatic events would use the property. The load fails the deployment when both are set to different values.
+- The element and the properties disagree (a literal in the element, another value in the property): nothing is written and one warning names the field, at the first use; the element is read after the deployment, so the check cannot fail it.
 - Studio's behaviour with providers is not documented for operations without a connection: the spike checks it before the tasks that depend on it.
+
+## Built as
+
+- The value providers are open (`isOpen`): the editor lists the values and takes another text or an expression.
+- The help text is `@Summary` and `@Example`: the build writes the Javadoc of the parameters into `target/generated-sources/annotations/tenavu-logger-extension-descriptions.xml` empty, so a Javadoc `@param` shows nothing in the editor.
+- The operations do not take `@Config`: they, the scope and the automatic events read the element the same way, from the extension manager at the first use, so one object holds the final values (`Shared.Loaded`).

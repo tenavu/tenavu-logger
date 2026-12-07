@@ -24,6 +24,16 @@
     <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
   </flow>
 
+  <!-- The example values of the README's tables, as they are written there. -->
+  <flow name="documented">
+    <set-payload value="#[{orderId: 'A-1', channel: 'web'}]" doc:name="An order"/>
+    <tenavu-logger:log tracePoint="server.start" message="Order received" eventName="order.received"
+        processStage="payment_authorisation" businessKey="#[payload.orderId]" content="#[{orderId: payload.orderId}]"
+        attributes="#[{'order.channel': 'web'}]" doc:name="Start"/>
+    <tenavu-logger:log tracePoint="server.end" level="WARN" message="Payment declined" outcome="payment_declined"
+        outcomeCategory="business" loggerCategory="orders.payment" doc:name="End"/>
+  </flow>
+
   <flow name="logged">
     <tenavu-logger:log-json message="from the operation" tracePoint="internal" target="event" doc:name="Log as JSON"/>
   </flow>

@@ -36,7 +36,7 @@
       <flow-ref name="read-events" doc:name="Read the events"/>
       <munit-tools:assert-that doc:name="Events were written" expression='#[sizeOf(vars.events) > 1]' is='#[MunitTools::equalTo(true)]'/>
       <munit-tools:assert-that doc:name="Every event has the environment" expression='#[(vars.events map ((e) -> e."deployment.environment.name")) distinctBy $]' is='#[MunitTools::equalTo(["same-value"])]'/>
-      <munit-tools:assert-that doc:name="The operation gave it too" expression='#[read(vars.event, "application/json")."deployment.environment.name"]' is='#[MunitTools::equalTo("same-value")]'/>
+      <munit-tools:assert-that doc:name="The operation gave it too" expression='#[vars.event."deployment.environment.name"]' is='#[MunitTools::equalTo("same-value")]'/>
     </munit:validation>
   </munit:test>
 </mule>
