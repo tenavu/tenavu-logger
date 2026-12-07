@@ -353,7 +353,7 @@ What a developer who sets the standard for a company's applications can do, with
 | The environment, the version and the layer of every event | The global element `tenavu-logger:config`, or the properties `tenavu.environment.name`, `tenavu.service.version` and `tenavu.api.layer` |
 | Whether the payload may be written at `DEBUG`, and which headers | `payloadEnabled` and `logHeaders` of the element, or `tenavu.payload.enabled` and `tenavu.log.headers` |
 | Whether the end of a flow carries the summary, and whether a received business key is adopted | `summaryEnabled` and `businessKeyAdopt` of the element, or their properties |
-| What is masked, and how | The data policy: `tenavu/policy.yaml` in the application, company policies in `tenavu/policies/`, packs in `tenavu/packs/`, `tenavu.policy.mode` (`default` or `strict`) and the key `tenavu.policy.hash_key`. A company puts its policies in a jar its applications depend on: [the data policy engine](#the-data-policy-engine) |
+| What is masked, and how | The data policy: `tenavu/policy.yaml` in the application, company policies in `tenavu/policies/`, packs in `tenavu/packs/`, `tenavu.policy.mode` (`default` or `strict`) and the key `tenavu.policy.hash_key`. A company puts its policies in a jar its applications depend on: [examples](#protecting-your-data-examples) and [the data policy engine](#the-data-policy-engine) |
 | Which events are written without any XML | `tenavu.trace.flows.enabled`, `tenavu.trace.calls.enabled` and the rest of [automatic events](#automatic-events) |
 | Turning on DEBUG for one client or one record, for a while | `tenavu.debug.*`: [debug one request](#debug-one-request) |
 
@@ -748,6 +748,103 @@ was loaded, or that none was found.
 
 What the connector leaves out, its limits and what no test has shown are in [Limits](docs/limits.md).
 
+## Protecting your data: examples
+
+What you pass in `content` (and, at `DEBUG`, the payload) is masked before it is written. Card numbers,
+passwords, tokens and the like are always protected, with no file at all. For your own fields, add
+`src/main/resources/tenavu/policy.yaml`. Every example below logs the same content:
+
+```xml
+<tenavu-logger:log message="Order received"
+    content="#[{orderId: 'A-1001', amount: 25.5, nickname: 'Janey', loyaltyId: 'LOY-778899'}]"/>
+```
+
+Without a policy file the four fields are written as they are. Each result below is what the event carries.
+
+**Hide one field, drop another.** `redact` is the default action of `personal`; `remove` leaves the field out.
+
+```yaml
+tenavu_policy: 1
+fields:
+  - { name: nickname, class: personal }
+  - { name: loyaltyId, class: personal, action: remove }
+```
+
+```json
+"tenavu.content": {"orderId": "A-1001", "amount": 25.5, "nickname": "[REDACTED]"},
+"tenavu.masked_fields": ["content.nickname", "content.loyaltyId"]
+```
+
+**Hash a field**, to follow the same customer across events without writing who it is. The key is the
+property `tenavu.policy.hash_key` (use a secure property); without a key the value is redacted. The hash
+below is the one of the example key `synthetic-key-for-the-example`: yours differs.
+
+```yaml
+tenavu_policy: 1
+fields:
+  - { name: loyaltyId, class: personal, action: hash }
+```
+
+```json
+"tenavu.content": {"orderId": "A-1001", "amount": 25.5, "nickname": "Janey", "loyaltyId": "hmac:7892a01aa586820a0fe0c3f2395089de"},
+"tenavu.masked_fields": ["content.loyaltyId"]
+```
+
+**Let only what you list pass** (`strict`). Also set per environment with `tenavu.policy.mode=strict`.
+
+```yaml
+tenavu_policy: 1
+mode: strict
+allow:
+  - content.orderId
+  - content.amount
+```
+
+```json
+"tenavu.content": {"orderId": "A-1001", "amount": 25.5, "nickname": "[REDACTED]", "loyaltyId": "[REDACTED]"},
+"tenavu.masked_fields": ["content.nickname", "content.loyaltyId"]
+```
+
+**One policy for the whole company.** Publish a jar that holds `tenavu/policies/acme-baseline.yaml`:
+
+```yaml
+tenavu_policy: 1
+fields:
+  - { name: loyaltyId, class: personal, action: remove }
+```
+
+Each application adds that jar as an ordinary dependency (no shared library setting) and extends it,
+adding what is its own:
+
+```yaml
+tenavu_policy: 1
+extends: [acme-baseline]
+fields:
+  - { name: nickname, class: personal }
+```
+
+The result is the same as in the first example. An application cannot go below what is always protected.
+
+**A pack of company field names.** A pack only says which names belong to which class; it fits a list of
+names that many policies share. Its name needs a `-`. In `tenavu/packs/acme-retail.yaml`:
+
+```yaml
+tenavu_pack: 1
+name: acme-retail
+names:
+  personal: [nickname, loyaltyId]
+```
+
+and in `tenavu/policy.yaml`:
+
+```yaml
+tenavu_policy: 1
+packs: [acme-retail]
+```
+
+Both fields become `[REDACTED]`. A name is matched ignoring case, `_`, `-` and `.`; to point at one
+place only, use a path such as `content.customer.nickname` instead of a name.
+
 ## The data policy engine
 
 It implements contract section 2, and the operations call it. The Java classes are internal
@@ -781,6 +878,7 @@ the invoker applications and the runtimes it was run on: [Testing and verificati
 
 ## More
 
+- [A payment, step by step](docs/example-payments.md): what each component writes
 - [Limits](docs/limits.md)
 - [Testing and verification](docs/testing.md)
 - [Architecture](docs/architecture.md)
