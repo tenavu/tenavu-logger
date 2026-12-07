@@ -41,6 +41,7 @@ above stands for it, and it calls the logger inside a `choice` on the first hand
    processor, or absent. Today it is "the flow that wrote the event".
 5. Section 1, size: causes dropped from `tenavu.problem.causes` are added to
    `tenavu.problem.causes_omitted`.
+6. Section 3, "In the log": a composite error has no `tenavu.upstream.body`.
 
 ## Out of Scope
 
@@ -85,7 +86,7 @@ New public names: parameters `problem` and `failedStatuses`, variables `tenavuOu
 1. **Severity:** with a usable `problem`, its status decides (`ERROR` from 500, `WARN` below) and
    `level` is ignored, so that event cannot be written at `DEBUG` (the debug session still adds its
    line). Recommended: accept.
-2. **The five contract changes above.** Recommended: yes, before the code.
+2. **The six contract changes above.** Recommended: yes, before the code.
 3. **Variable names** `tenavuOutcome` (only `partial` is read) and `tenavuFailedStatuses`.
    Recommended: accept; they cannot change after publication.
 4. **Flow name in a shared handler:** the flow where the failure happened, so a failure in a private

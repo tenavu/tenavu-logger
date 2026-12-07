@@ -58,18 +58,22 @@ On `error` with a `problem`, the body of the called system's error response SHAL
 - **THEN** there is no `tenavu.upstream.body`
 
 ### Requirement: Database codes on error
-On `error`, an error with an `SQLException` among its causes or suppressed errors SHALL add `db.response.status_code` and `tenavu.db.vendor_code` of the first `SQLException`, as section 1 states for `db` calls, and SHALL NOT add its message.
+On `error`, an error with an `SQLException` among its causes or suppressed errors SHALL add the codes of the first `SQLException`, as section 1 states for `db` calls, searched in the order and bound of "A database error under another type", then in child errors in route order, and SHALL NOT add its message.
 
 #### Scenario: Duplicate key after retries
 - **WHEN** an insert of a duplicate key inside `until-successful` is logged
 - **THEN** the event has the SQLSTATE and no part of the row or the statement
+
+#### Scenario: Database route of a composite
+- **WHEN** an HTTP route and then a database route of a `scatter-gather` fail
+- **THEN** the codes are those of the database route
 
 #### Scenario: No SQLException
 - **WHEN** the error is `DB:BAD_SQL_SYNTAX` raised by the connector itself
 - **THEN** neither field is added
 
 ### Requirement: Flow name in a referenced handler
-An event written by a component of a global `error-handler` or `on-error` SHALL have as `tenavu.flow.name` the flow or sub-flow of the error's failing component, and none when that is unknown. It SHALL never be the handler's name.
+Any event of a component of a global `error-handler` or `on-error` (`log`, `log-json`, `log-request` and automatic calls) SHALL have as `tenavu.flow.name` the flow or sub-flow of the error's failing component, and none when that is unknown. It SHALL never be the handler's name.
 
 #### Scenario: Default handler
 - **WHEN** `post-orders` fails and the default error handler logs `error`
@@ -79,12 +83,16 @@ An event written by a component of a global `error-handler` or `on-error` SHALL 
 - **WHEN** the failure is in a private flow and `on-error ref` logs it in the caller
 - **THEN** it is the private flow's name
 
+#### Scenario: Calls in a handler
+- **WHEN** a global handler publishes inside a `log-request`, and in another case with automatic calls on
+- **THEN** every event of the call has the failing flow's name
+
 #### Scenario: Unknown component
 - **WHEN** the error names no failing component
 - **THEN** the event has no `tenavu.flow.name`
 
 ### Requirement: Category of a partial
-On `server.end` and `consumer.end` with outcome `partial`, `failedStatuses` (default `#[vars.tenavuFailedStatuses]`, a list of statuses the failed parts answered) SHALL decide `tenavu.outcome_category` as section 1 "Outcome category" states. A given `outcomeCategory` wins; a value that is not a list, and entries that are not statuses (as `status` is read), are ignored. It is read, and may warn, only for a `partial` end.
+On `server.end` and `consumer.end` with outcome `partial`, `failedStatuses` (default `#[vars.tenavuFailedStatuses]`, a list of statuses the failed parts answered) SHALL decide `tenavu.outcome_category` as section 1 "Outcome category" states. A given `outcomeCategory` wins; a value that is not a list, and entries `status` would not accept, are ignored with one warning without the value. It is read only for a `partial` end.
 
 #### Scenario: Technical part
 - **WHEN** `server.end` has `partial` and `failedStatuses` `[404, 503]`
@@ -92,4 +100,4 @@ On `server.end` and `consumer.end` with outcome `partial`, `failedStatuses` (def
 
 #### Scenario: Business parts or none
 - **WHEN** the statuses are `[404, "409", 700]`, or the value is `503`, not a list
-- **THEN** the category is `business`
+- **THEN** the category is `business` and one warning names `failedStatuses` (`"409"` is a status; `700` and a non-list are not)
