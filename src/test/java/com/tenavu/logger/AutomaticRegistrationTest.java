@@ -23,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mule.runtime.api.component.ConfigurationProperties;
+import org.mule.runtime.api.component.location.ConfigurationComponentLocator;
 import org.mule.runtime.api.lifecycle.InitialisationException;
 import org.mule.runtime.api.notification.NotificationListenerRegistry;
 import org.mule.runtime.core.api.MuleContext;
@@ -54,6 +55,8 @@ class AutomaticRegistrationTest {
     ClassLoader application = new URLClassLoader(new URL[] {folder.toUri().toURL()}, null);
     registration.muleContext = proxy(MuleContext.class, Map.of("getExecutionClassLoader", application));
     registration.notifications = proxy(NotificationListenerRegistry.class, Map.of());
+    // An application with no element of the extension.
+    registration.locator = proxy(ConfigurationComponentLocator.class, Map.of("findAllLocations", java.util.List.of()));
     return registration;
   }
 
