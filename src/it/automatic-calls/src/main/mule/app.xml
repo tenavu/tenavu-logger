@@ -347,4 +347,16 @@
     <http:listener config-ref="listener" path="/debug-nothing" doc:name="Source"/>
     <set-payload value="mine" mimeType="text/plain" doc:name="Payload"/>
   </flow>
+
+  <!-- automatic-calls: a call in a handler declared outside any flow takes the failing flow's name. -->
+  <error-handler name="shared-handler">
+    <on-error-continue doc:name="Publish what failed">
+      <vm:publish config-ref="queues" queueName="sent" doc:name="Publish in the handler"/>
+    </on-error-continue>
+  </error-handler>
+
+  <flow name="fails-to-the-shared-handler">
+    <raise-error type="APP:BOOM" doc:name="Fail"/>
+    <error-handler ref="shared-handler"/>
+  </flow>
 </mule>

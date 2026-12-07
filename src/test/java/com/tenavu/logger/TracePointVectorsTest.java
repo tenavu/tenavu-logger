@@ -78,13 +78,17 @@ class TracePointVectorsTest {
     String given = input.has("application_category") ? input.get("application_category").asText() : null;
     JsonNode expected = vector.get("expected").get("outcome_category");
     String category = expected.isNull() ? null : expected.asText();
-    assertEquals(category, TracePointFields.category(point, outcome, status, given));
+    List<Integer> parts = new ArrayList<>();
+    if (input.has("cause_statuses")) {
+      input.get("cause_statuses").forEach(one -> parts.add(one.asInt()));
+    }
     // And as the event carries it, the vector's outcome being the one written.
     Trace trace = new Trace(point);
     trace.status = status;
     trace.error = input.get("error").asBoolean() ? Errors.of("APP", "FAILED", "synthetic", null, null) : null;
     trace.outcome = outcome;
     trace.category = given;
+    trace.failedStatuses = parts.isEmpty() ? null : parts;
     JsonNode event = trace.run();
     assertEquals(outcome, event.get("tenavu.outcome").asText());
     assertEquals(category, event.has("tenavu.outcome_category") ? event.get("tenavu.outcome_category").asText() : null);

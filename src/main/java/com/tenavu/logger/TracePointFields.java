@@ -21,6 +21,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,6 +40,7 @@ import org.mule.runtime.api.component.location.ConfigurationComponentLocator;
 import org.mule.runtime.api.component.location.Location;
 import org.mule.runtime.api.message.Error;
 import org.mule.runtime.api.message.ErrorType;
+import org.mule.runtime.api.message.Message;
 
 /** Derives the fields of a trace point. */
 final class TracePointFields {
@@ -55,7 +57,16 @@ final class TracePointFields {
   /** What one call gives a trace point; any reference may be null. */
   record Inputs(String tracePoint, Severity severity, Object messageAttributes, Held payload, Object error,
       Object status, Long durationMs, Triggers.Source source, List<String> headers,
-      Function<String, Place> places, String outcomeCategory) {
+      Function<String, Place> places, String outcomeCategory, String outcome, Object failedStatuses,
+      Problem problem) {
+
+    /** The inputs of a call that gives no outcome, failed statuses or problem. */
+    Inputs(String tracePoint, Severity severity, Object messageAttributes, Held payload, Object error,
+        Object status, Long durationMs, Triggers.Source source, List<String> headers,
+        Function<String, Place> places, String outcomeCategory) {
+      this(tracePoint, severity, messageAttributes, payload, error, status, durationMs, source, headers, places,
+          outcomeCategory, null, null, null);
+    }
 
     /** The inputs of a call that gives no outcomeCategory. */
     Inputs(String tracePoint, Severity severity, Object messageAttributes, Held payload, Object error,
@@ -75,12 +86,19 @@ final class TracePointFields {
   }
 
   /**
-   * The fields, the outcome to use when the application gives none, the keys the point owns and
-   * the outcome category the application gave, when this point takes it.
+   * The fields, the outcome to use when the application gives none, the keys the point owns, the
+   * outcome category the application gave, when this point takes it, whether a failed part of a
+   * partial is technical, and the response body of the error, not yet read.
    */
   record Derived(Map<String, Object> fields, String outcome, List<String> maskedPaths, Set<String> keys,
-      String prefix, String category) {
+      String prefix, String category, boolean technicalParts, ContentReader.Source upstream) {
     static final Derived NONE = new Derived(Map.of(), null, List.of(), Set.of(), null, null);
+
+    /** What is derived for an event that is neither an error nor a partial end. */
+    Derived(Map<String, Object> fields, String outcome, List<String> maskedPaths, Set<String> keys,
+        String prefix, String category) {
+      this(fields, outcome, maskedPaths, keys, prefix, category, false, null);
+    }
 
     boolean reserves(String key) {
       return keys.contains(key) || prefix != null && key.startsWith(prefix);
@@ -88,6 +106,7 @@ final class TracePointFields {
   }
 
   static final int MESSAGE_LIMIT = 500;
+  static final String PARTIAL = "partial";
   private static final String HEADER_PREFIX = "http.request.header.";
   private static final Pattern MEDIA_TYPE = Pattern.compile("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+");
   private static final String CLIENT_ID_HEADER = "client_id";
@@ -113,6 +132,8 @@ final class TracePointFields {
     String outcome = null;
     Set<String> keys = Set.of();
     String prefix = null;
+    boolean technicalParts = false;
+    ContentReader.Source upstream = null;
     switch (point) {
       case TracePoints.SERVER_START -> {
         keys = Set.of("http.request.method", "http.route", "http.request.body.size", "url.query");
@@ -132,9 +153,16 @@ final class TracePointFields {
       }
       case TracePoints.CONSUMER_END -> outcome = outcome(point, null, in.error() != null);
       case TracePoints.ERROR -> {
-        keys = Set.of("error.type", "exception.message", "code.file.path", "code.line.number",
-            "exception.stacktrace");
-        errorPoint(in, fields, warnings);
+        upstream = errorPoint(in, fields, warnings);
+        if (in.problem() != null) {
+          fields.putAll(in.problem().fields());
+          put(fields, "http.response.status_code", status(in.status(), warnings));
+        }
+        Set<String> owned = new HashSet<>(Set.of("error.type", "exception.message", "code.file.path",
+            "code.line.number", "exception.stacktrace"));
+        // Only when filled: without them an attribute of the application passes as before.
+        owned.addAll(fields.keySet());
+        keys = owned;
       }
       default -> {
         // internal: nothing.
@@ -142,11 +170,39 @@ final class TracePointFields {
     }
     if (TracePoints.endsFlow(point)) {
       put(fields, "tenavu.duration_ms", in.durationMs());
+      if (PARTIAL.equals(in.outcome())) {
+        outcome = PARTIAL;
+        technicalParts = technical(in.failedStatuses(), warnings);
+      }
     }
     if (TracePoints.isFlow(point) && !TracePoints.CONSUMER_END.equals(point)) {
       put(fields, "tenavu.media_type", mediaType(in.payload().mediaType()));
     }
-    return new Derived(fields, outcome, masked, keys, prefix, category);
+    return new Derived(fields, outcome, masked, keys, prefix, category, technicalParts, upstream);
+  }
+
+  /**
+   * Whether any of the statuses the failed parts of a partial answered is technical (contract
+   * section 1, "Outcome category"). What is not a list, or not a status, is ignored with a warning.
+   */
+  private static boolean technical(Object statuses, Warnings warnings) {
+    if (statuses == null) {
+      return false;
+    }
+    boolean technical = false;
+    boolean ignored = !(statuses instanceof List<?>);
+    if (statuses instanceof List<?> list) {
+      for (Object one : list) {
+        Integer status = usable(one);
+        ignored |= status == null;
+        technical |= status != null && (status >= 500 || TECHNICAL_CLIENT_STATUSES.contains(status));
+      }
+    }
+    if (ignored) {
+      warnings.warn("failedStatuses", "value",
+          "failedStatuses is ignored where it is not a list of statuses from 100 to 599");
+    }
+    return technical;
   }
 
   private static String givenCategory(String given, String point, Warnings warnings) {
@@ -336,9 +392,10 @@ final class TracePointFields {
 
   // error
 
-  private void errorPoint(Inputs in, Map<String, Object> fields, Warnings warnings) {
+  /** Fills the fields of the error; returns the response body to log, or null. */
+  private ContentReader.Source errorPoint(Inputs in, Map<String, Object> fields, Warnings warnings) {
     if (!(in.error() instanceof Error error)) {
-      return;
+      return null;
     }
     try {
       ErrorType type = error.getErrorType();
@@ -357,10 +414,94 @@ final class TracePointFields {
         error.getCause().printStackTrace(new PrintWriter(text));
         fields.put("exception.stacktrace", text.toString());
       }
+      SQLException sql = sql(error, 0, Collections.newSetFromMap(new IdentityHashMap<>()), warnings);
+      if (sql != null) {
+        CallFields.codes(sql, fields, warnings);
+      }
+      return quiet || in.problem() == null ? null : response(error, 0, warnings);
     } catch (RuntimeException | StackOverflowError | LinkageError e) {
       warnings.warn("error", "context", "the error could not be read (" + e.getClass().getName()
           + "): its fields are left out");
     }
+    return null;
+  }
+
+  /**
+   * The body of the error response the error carries: only an error with a response status has one,
+   * so a composite has none; a retry that gave up carries that of the error it retried.
+   */
+  private ContentReader.Source response(Error error, int depth, Warnings warnings) {
+    if (error.getChildErrors() != null && !error.getChildErrors().isEmpty()) {
+      return null;
+    }
+    Message message = error.getErrorMessage();
+    if (message != null && message.getAttributes() != null && reader.read(message.getAttributes().getValue(),
+        "getStatusCode", UpstreamBody.FIELD, warnings) instanceof Integer) {
+      return LogOperations.source(message.getPayload());
+    }
+    if (depth < MAX_CHILD_DEPTH) {
+      for (Error one : suppressed(error, warnings)) {
+        ContentReader.Source body = response(one, depth + 1, warnings);
+        if (body != null) {
+          return body;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static List<Error> suppressed(Error error, Warnings warnings) {
+    List<Error> errors = new ArrayList<>();
+    if (RUNTIME_ERROR.has(error, "getSuppressedErrors")
+        && RUNTIME_ERROR.read(error, "getSuppressedErrors", "exception.message", warnings) instanceof List<?> list) {
+      for (Object one : list) {
+        if (one instanceof Error other) {
+          errors.add(other);
+        }
+      }
+    }
+    return errors;
+  }
+
+  /**
+   * The first SQLException of the error: among its causes and their suppressed exceptions, then
+   * the errors a retry gave up on, then its child errors in route order; null when none.
+   */
+  private static SQLException sql(Error error, int depth, Set<Error> seen, Warnings warnings) {
+    Deque<Throwable> next = new ArrayDeque<>();
+    Set<Throwable> looked = Collections.newSetFromMap(new IdentityHashMap<>());
+    if (error.getCause() != null) {
+      next.add(error.getCause());
+    }
+    while (!next.isEmpty() && looked.size() <= OutboundCall.CAUSE_LIMIT) {
+      Throwable current = next.remove();
+      if (!looked.add(current)) {
+        continue;
+      }
+      if (current instanceof SQLException found) {
+        return found;
+      }
+      if (current.getCause() != null) {
+        next.add(current.getCause());
+      }
+      Collections.addAll(next, current.getSuppressed());
+    }
+    if (depth >= MAX_CHILD_DEPTH) {
+      return null;
+    }
+    List<Error> nested = new ArrayList<>(suppressed(error, warnings));
+    if (error.getChildErrors() != null) {
+      nested.addAll(error.getChildErrors());
+    }
+    for (Error one : nested) {
+      if (one != null && seen.add(one)) {
+        SQLException found = sql(one, depth + 1, seen, warnings);
+        if (found != null) {
+          return found;
+        }
+      }
+    }
+    return null;
   }
 
   /** How deep the child and suppressed errors are followed; they nest a few levels at most. */
@@ -509,11 +650,19 @@ final class TracePointFields {
    * success. {@code status} is null when the event has no usable one.
    */
   static String category(String tracePoint, String outcome, Integer status, String given) {
+    return category(tracePoint, outcome, status, given, false);
+  }
+
+  /** As above; {@code technicalParts} is whether a failed part of a partial is technical. */
+  static String category(String tracePoint, String outcome, Integer status, String given, boolean technicalParts) {
     if ("success".equals(outcome)) {
       return null;
     }
     if (given != null && CATEGORIES.contains(given)) {
       return given;
+    }
+    if (technicalParts && PARTIAL.equals(outcome)) {
+      return "technical";
     }
     if (!"failure".equals(outcome)) {
       return "business";
@@ -523,11 +672,20 @@ final class TracePointFields {
     return rejected ? "business" : "technical";
   }
 
-  /** The status when it is a whole number from 100 to 599, or a string of three digits in that range. */
+  /** The status when it is usable; else null, with a warning when a value was given. */
   private static Integer status(Object value, Warnings warnings) {
     if (value == null) {
       return null;
     }
+    Integer status = usable(value);
+    if (status == null) {
+      warnings.warn("status", "value", "status is left out: not a whole number from 100 to 599");
+    }
+    return status;
+  }
+
+  /** The status when it is a whole number from 100 to 599, or a string of three digits in that range. */
+  private static Integer usable(Object value) {
     Integer status = null;
     try {
       if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte
@@ -548,11 +706,7 @@ final class TracePointFields {
     } catch (NumberFormatException e) {
       status = null;
     }
-    if (status == null || status < 100 || status > 599) {
-      warnings.warn("status", "value", "status is left out: not a whole number from 100 to 599");
-      return null;
-    }
-    return status;
+    return status == null || status < 100 || status > 599 ? null : status;
   }
 
   /** The media type up to its first {@code ;}, trimmed, lowercase, as {@code type/subtype} with no wildcard. */

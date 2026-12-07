@@ -88,6 +88,8 @@ public class LogOperations implements Initialisable {
   private final Map<String, Triggers.Source> sources = new ConcurrentHashMap<>();
   /** For the location of a failing component, on an error event and in a summary. */
   private final Function<String, TracePointFields.Place> places = TracePointFields.places(() -> locator);
+  /** Whether a global name is a flow or a sub-flow, for the flow name in a global handler. */
+  private final java.util.function.Predicate<String> flows = HandlerFlow.flows(() -> locator);
   /** The operation each scope wraps and how its attributes are read, found at its first execution. */
   private final Targets targets = new Targets(() -> locator.findAllLocations(), this::extensions);
   private final CallFields callFields = new CallFields(reader);
@@ -129,7 +131,12 @@ public class LogOperations implements Initialisable {
    * @param attributes further top-level fields, with dotted keys
    * @param messageAttributes the message attributes, read for the trace point's fields
    * @param error the error of an error handler, read for the error and outcome fields
-   * @param status the HTTP status the flow answers with, for server.end
+   * @param status the HTTP status the flow answers with, for server.end, and for an error with a
+   *     problem
+   * @param problem the error body the flow answers with (contract section 3), for tracePoint error:
+   *     JSON text or an object; its status decides the severity
+   * @param failedStatuses the statuses the failed parts of a partial answered, for server.end and
+   *     consumer.end
    */
   public void log(CorrelationInfo correlation, ComponentLocation location,
       @Optional(defaultValue = "INFO") @OfValues(LevelValues.class) @Example("INFO") @org.mule.runtime.extension.api.annotation.param.display.Summary("How serious the event is. Pick one of the list; any other value is written as INFO, with a warning.") String level,
@@ -148,13 +155,18 @@ public class LogOperations implements Initialisable {
       @Optional @Example("#[{'order.channel': 'web'}]") @org.mule.runtime.extension.api.annotation.param.display.Summary("Further fields of the event, with dotted keys.") Map<String, Object> attributes,
       @Optional(defaultValue = "#[attributes]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The message attributes, read for the fields of the trace point. The default is the current attributes.") Object messageAttributes,
       @Optional(defaultValue = "#[error]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The error of an error handler, read for the error and outcome fields. The default is the current error.") Object error,
-      @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The HTTP status the flow answers with, for server.end. The default is vars.httpStatus.") Object status) {
+      @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The HTTP status the flow answers with, for server.end and for an error with a problem. The default is vars.httpStatus.") Object status,
+      // No references: a literal is the problem, not the name of an element.
+      @Optional @ParameterDsl(allowReferences = false) @Example("#[vars.problem]") @org.mule.runtime.extension.api.annotation.param.display.Summary("The error body the flow answers with, for tracePoint error: JSON text or an object. Its status decides the severity.") TypedValue<Object> problem,
+      @Optional(defaultValue = "#[vars.tenavuFailedStatuses]") @ParameterDsl(allowReferences = false) @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The statuses the failed parts of a partial answered, for server.end and consumer.end. The default is vars.tenavuFailedStatuses.") TypedValue<Object> failedStatuses) {
     // The element and the properties give no usable settings: one warning was written, nothing is.
     if (!loaded.usable()) {
       return;
     }
     Warnings warnings = warnings(location);
-    Severity severity = Severity.of(level, warnings);
+    // Before the level check: the status of a problem decides the severity.
+    Problem body = Problem.of(tracePoint, source(problem), warnings);
+    Severity severity = severity(level, body, warnings);
     // Asked first: with no session on this is one read, and nothing below looks at it.
     boolean debug = DEBUG.open();
     // Before the level check: a disabled end still forgets its start, a disabled start still takes
@@ -162,6 +174,7 @@ public class LogOperations implements Initialisable {
     String execution = byHand(tracePoint, correlation.getEventId());
     FlowStarts.Ended ended = flowStart(tracePoint, execution, warnings);
     stage(tracePoint, processStage, correlation.getEventId(), warnings);
+    logged(tracePoint, error, correlation.getEventId(), warnings);
     boolean boundary = TracePoints.startsFlow(tracePoint) || TracePoints.endsFlow(tracePoint);
     TracePointFields.Trail taken = boundary
         ? trail(tracePoint, businessKey, messageAttributes, execution, warnings)
@@ -182,16 +195,18 @@ public class LogOperations implements Initialisable {
       known = trail;
       LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
           processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
-          ended.durationMs()).with(summary(ended, error, warnings));
-      EventWriter.write(events, severity, build(correlation, location, severity, trail, fields, now, warnings),
+          ended.durationMs(), body, failedStatuses).with(summary(ended, error, warnings));
+      EventWriter.write(events, severity,
+          build(correlation, location, error, severity, trail, fields, now, warnings),
           warnings);
     }
     if (debug) {
       debugLines.line(correlation.getCorrelationId(), correlation.getEventId(), severity, written, now, known,
           () -> trail(tracePoint, businessKey, messageAttributes, execution, warnings),
-          trail -> context(correlation, location, trail),
+          trail -> context(correlation, location, trail, error),
           () -> fields(location, Severity.DEBUG, warnings, message, eventName, tracePoint, processStage, outcome,
-              outcomeCategory, content, payload, attributes, messageAttributes, error, status, ended.durationMs()),
+              outcomeCategory, content, payload, attributes, messageAttributes, error, status, ended.durationMs(), body,
+              failedStatuses),
           new LogEvent(loaded.policy(), warnings), warnings);
     }
   }
@@ -216,7 +231,9 @@ public class LogOperations implements Initialisable {
    * @param attributes further top-level fields, with dotted keys
    * @param messageAttributes the message attributes, read for the trace point's fields
    * @param error the error of an error handler, read for the error and outcome fields
-   * @param status the HTTP status the flow answers with, for server.end
+   * @param status the HTTP status the flow answers with, as in log
+   * @param problem the error body, as in log
+   * @param failedStatuses the statuses of the failed parts of a partial, as in log
    */
   // A String with a strict media type: Mule then adds no parameter besides target and
   // targetValue (no outputMimeType, no streamingStrategy).
@@ -238,25 +255,30 @@ public class LogOperations implements Initialisable {
       @Optional @Example("#[{'order.channel': 'web'}]") @org.mule.runtime.extension.api.annotation.param.display.Summary("Further fields of the event, with dotted keys.") Map<String, Object> attributes,
       @Optional(defaultValue = "#[attributes]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The message attributes, read for the fields of the trace point. The default is the current attributes.") Object messageAttributes,
       @Optional(defaultValue = "#[error]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The error of an error handler, read for the error and outcome fields. The default is the current error.") Object error,
-      @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The HTTP status the flow answers with, for server.end. The default is vars.httpStatus.") Object status) {
+      @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The HTTP status the flow answers with, for server.end and for an error with a problem. The default is vars.httpStatus.") Object status,
+      // No references: a literal is the problem, not the name of an element.
+      @Optional @ParameterDsl(allowReferences = false) @Example("#[vars.problem]") @org.mule.runtime.extension.api.annotation.param.display.Summary("The error body the flow answers with, for tracePoint error: JSON text or an object. Its status decides the severity.") TypedValue<Object> problem,
+      @Optional(defaultValue = "#[vars.tenavuFailedStatuses]") @ParameterDsl(allowReferences = false) @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The statuses the failed parts of a partial answered, for server.end and consumer.end. The default is vars.tenavuFailedStatuses.") TypedValue<Object> failedStatuses) {
     if (!loaded.usable()) {
       return null;
     }
     Warnings warnings = warnings(location);
-    Severity severity = Severity.of(level, warnings);
+    Problem body = Problem.of(tracePoint, source(problem), warnings);
+    Severity severity = severity(level, body, warnings);
     boolean debug = DEBUG.open();
     String execution = byHand(tracePoint, correlation.getEventId());
     FlowStarts.Ended ended = flowStart(tracePoint, execution, warnings);
     stage(tracePoint, processStage, correlation.getEventId(), warnings);
+    logged(tracePoint, error, correlation.getEventId(), warnings);
     TracePointFields.Trail trail = trail(tracePoint, businessKey, messageAttributes, execution, warnings);
     if (debug) {
       debugLines.markClient(tracePoint, execution, messageAttributes, warnings);
     }
     LogEvent.Fields fields = fields(location, severity, warnings, message, eventName, tracePoint,
         processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
-        ended.durationMs()).with(summary(ended, error, warnings));
+        ended.durationMs(), body, failedStatuses).with(summary(ended, error, warnings));
     Instant now = Instant.now();
-    LogEvent.Built event = build(correlation, location, severity, trail, fields, now, warnings);
+    LogEvent.Built event = build(correlation, location, error, severity, trail, fields, now, warnings);
     Logger events = CATEGORIES.operation(tracePoint, loggerCategory, warnings);
     boolean written = severity.isEnabled(events);
     if (written) {
@@ -265,9 +287,10 @@ public class LogOperations implements Initialisable {
     if (debug) {
       // The extra line goes to the logger only: the target holds the original.
       debugLines.line(correlation.getCorrelationId(), correlation.getEventId(), severity, written, now, trail, null,
-          known -> context(correlation, location, known),
+          known -> context(correlation, location, known, error),
           () -> fields(location, Severity.DEBUG, warnings, message, eventName, tracePoint, processStage, outcome,
-              outcomeCategory, content, payload, attributes, messageAttributes, error, status, ended.durationMs()),
+              outcomeCategory, content, payload, attributes, messageAttributes, error, status, ended.durationMs(), body,
+              failedStatuses),
           new LogEvent(loaded.policy(), warnings), warnings);
     }
     return event.json();
@@ -322,7 +345,9 @@ public class LogOperations implements Initialisable {
     Logger events = CATEGORIES.call(target.publish(), target.connector(), loggerCategory, warnings);
     // The key the execution holds before the call, for both events.
     TracePointFields.Trail held = trail(null, null, null, correlation.getEventId(), warnings);
-    new OutboundCall(new LogEvent(loaded.policy(), warnings), context(correlation, location, held), warnings,
+    // A scope has no error parameter: in a global handler its flow name needs the error.
+    Object handled = HandlerFlow.inHandler(location) ? HandlerFlow.errorOf(operations, warnings) : null;
+    new OutboundCall(new LogEvent(loaded.policy(), warnings), context(correlation, location, held, handled), warnings,
         new OutboundCall.Sink() {
           @Override
           public boolean isEnabled(Severity severity) {
@@ -373,14 +398,39 @@ public class LogOperations implements Initialisable {
   }
 
   private LogEvent.Context context(CorrelationInfo correlation, ComponentLocation location,
-      TracePointFields.Trail trail) {
-    return loaded.context(correlation.getCorrelationId(), location.getRootContainerName(), trail);
+      TracePointFields.Trail trail, Object error) {
+    return loaded.context(correlation.getCorrelationId(), HandlerFlow.name(location, () -> error, flows), trail);
   }
 
-  private LogEvent.Built build(CorrelationInfo correlation, ComponentLocation location, Severity severity,
+  private static Severity severity(String level, Problem problem, Warnings warnings) {
+    Severity given = Severity.of(level, warnings);
+    return problem == null ? given : problem.severity(given);
+  }
+
+  /**
+   * Records the error of an error event for the summary, whatever the level, so that an end given
+   * none, after a handler that continued too, can still say what failed.
+   */
+  private void logged(String tracePoint, Object error, String eventId, Warnings warnings) {
+    if (!TracePoints.ERROR.equals(tracePoint) || !(error instanceof org.mule.runtime.api.message.Error failed)
+        || !loaded.settings().summary()) {
+      return;
+    }
+    try {
+      if (STARTS.recording(eventId)) {
+        STARTS.error(eventId, Summary.describe(failed, places), warnings);
+      }
+    } catch (RuntimeException | StackOverflowError | LinkageError e) {
+      STARTS.lose(eventId);
+      warnings.warn("summary", "failed", "tenavu.summary is left out: an error could not be recorded ("
+          + e.getClass().getName() + ")");
+    }
+  }
+
+  private LogEvent.Built build(CorrelationInfo correlation, ComponentLocation location, Object error, Severity severity,
       TracePointFields.Trail trail, LogEvent.Fields fields, Instant now, Warnings warnings) {
-    return new LogEvent(loaded.policy(), warnings).build(context(correlation, location, trail), severity, fields,
-        now);
+    return new LogEvent(loaded.policy(), warnings).build(context(correlation, location, trail, error), severity,
+        fields, now);
   }
 
   /**
@@ -454,13 +504,34 @@ public class LogOperations implements Initialisable {
   private LogEvent.Fields fields(ComponentLocation location, Severity severity, Warnings warnings,
       TypedValue<String> message, String eventName, String tracePoint, String processStage, String outcome,
       String outcomeCategory, TypedValue<Object> content, TypedValue<Object> payload, Map<String, Object> attributes,
-      Object messageAttributes, Object error, Object status, Long duration) {
+      Object messageAttributes, Object error, Object status, Long duration, Problem problem,
+      TypedValue<Object> failedStatuses) {
+    // Read only for a partial end.
+    Object failed = TracePoints.endsFlow(tracePoint) && TracePointFields.PARTIAL.equals(outcome)
+        ? statuses(source(failedStatuses))
+        : null;
     TracePointFields.Derived derived = context.derive(new TracePointFields.Inputs(tracePoint, severity,
         messageAttributes, tracePoint != null && PAYLOAD_SIZE_POINTS.contains(tracePoint) ? held(payload) : TracePointFields.Held.NONE,
         error, status, duration, sourceOf(tracePoint, location),
-        loaded.settings().headers(), places, outcomeCategory), warnings);
+        loaded.settings().headers(), places, outcomeCategory, outcome, failed, problem), warnings);
     return new LogEvent.Fields(message.getValue(), eventName, tracePoint, processStage, outcome,
         source(content), source(payload), attributes, null, derived);
+  }
+
+  /**
+   * The value of failedStatuses: as it is, or read when it is JSON; what cannot be read stays as it
+   * is, which is not a list.
+   */
+  static Object statuses(ContentReader.Source source) {
+    if (source == null || source.value() == null || source.value() instanceof java.util.List<?>
+        || !source.mediaType().endsWith("json")) {
+      return source == null ? null : source.value();
+    }
+    try {
+      return com.tenavu.logger.internal.policy.DataPolicy.parseJson(ContentReader.text(source));
+    } catch (java.io.IOException | ContentReader.NotRead | RuntimeException e) {
+      return source.value();
+    }
   }
 
   /** What the runtime holds of the payload, without reading it. */

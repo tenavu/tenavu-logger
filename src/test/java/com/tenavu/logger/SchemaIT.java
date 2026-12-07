@@ -42,7 +42,7 @@ class SchemaIT {
   private static final String NAMESPACE = "http://tenavu.com/schema/mule/tenavu-logger";
   private static final List<String> PARAMETERS = List.of("level", "message", "eventName", "tracePoint",
       "processStage", "outcome", "outcomeCategory", "loggerCategory", "businessKey", "content", "payload", "attributes",
-      "messageAttributes", "error", "status");
+      "messageAttributes", "error", "status", "problem", "failedStatuses");
 
   @Test
   @DisplayName("Names in the schema")
@@ -133,7 +133,7 @@ class SchemaIT {
     // What Mule adds to every element: the model has no text of ours for them.
     Set<String> byMule = Set.of("target", "targetValue", "name", "expirationPolicy", "errorMappings");
     // The parameters that take their value from the message need no example: the default is the example.
-    Set<String> noExample = Set.of("payload", "messageAttributes", "error", "status");
+    Set<String> noExample = Set.of("payload", "messageAttributes", "error", "status", "failedStatuses");
     List<String> without = new ArrayList<>();
     List<String> seen = new ArrayList<>();
     List<ParameterModel> all = new ArrayList<>();
@@ -187,7 +187,7 @@ class SchemaIT {
   @DisplayName("Visible parameters: the context parameters default to the message and sit in the Advanced tab")
   void visibleParameters() throws Exception {
     Map<String, String> defaults = Map.of("payload", "#[payload]", "messageAttributes", "#[attributes]",
-        "error", "#[error]", "status", "#[vars.httpStatus]");
+        "error", "#[error]", "status", "#[vars.httpStatus]", "failedStatuses", "#[vars.tenavuFailedStatuses]");
     List<String> seen = new ArrayList<>();
     for (OperationModel operation : model().getOperationModels()) {
       for (ParameterModel parameter : operation.getAllParameterModels()) {
@@ -201,7 +201,7 @@ class SchemaIT {
         }
       }
     }
-    assertEquals(10, seen.size(), seen.toString());
+    assertEquals(12, seen.size(), seen.toString());
   }
 
   private static ExtensionModel model() throws IOException {

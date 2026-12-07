@@ -89,7 +89,7 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
       calls = new AutomaticCalls(loaded, automatic.connectors(), properties::resolveStringProperty,
           this::extensions, location -> FlowModel.parameters(locator, location.getLocation()),
           location -> FlowModel.written(locator, location.getLocation()), Shared.KEYS,
-          Shared.CATEGORIES, Shared.STARTS, Shared.DEBUG);
+          Shared.CATEGORIES, Shared.STARTS, Shared.DEBUG).flows(HandlerFlow.flows(() -> locator));
       if (automatic.connectors().contains("http")) {
         responseListener = listener(calls);
         notifications.registerListener(responseListener);

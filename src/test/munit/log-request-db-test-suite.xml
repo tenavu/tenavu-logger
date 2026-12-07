@@ -289,4 +289,31 @@ INSERT INTO customers VALUES (3, 'Caio', 'caio@example.com');]]></db:sql>
       <munit-tools:assert-that doc:name="One warning names log-request" expression='#[sizeOf((vars.everything splitBy "\n") filter ((line) -> line contains "log-request at run-database-then-file/processors/0"))]' is="#[MunitTools::equalTo(1)]"/>
     </munit:validation>
   </munit:test>
+
+  <!-- trace-point-context: Database codes on error -->
+
+  <flow name="db-duplicate-after-retries">
+    <until-successful maxRetries="1" millisBetweenRetries="10" doc:name="Twice">
+      <db:insert config-ref="db-h2" doc:name="A duplicate key">
+        <db:sql>INSERT INTO customers VALUES (3, 'Duplicated Person', 'dup@example.com')</db:sql>
+      </db:insert>
+    </until-successful>
+    <error-handler>
+      <on-error-continue>
+        <tenavu-logger:log eventName="db.duplicate" tracePoint="error" message="handled" problem="#[{status: 500}]" doc:name="Log it"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+
+  <munit:test name="duplicate-key-after-retries" description="Duplicate key after retries">
+    <munit:execution>
+      <flow-ref name="db-duplicate-after-retries" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="db.duplicate" doc:name="Marker"/>
+      <flow-ref name="find-db-events" doc:name="Find the event"/>
+      <munit-tools:assert-that doc:name="The SQLSTATE" expression="#[vars.events[0].'db.response.status_code']" is="#[MunitTools::equalTo('23505')]"/>
+      <munit-tools:assert-that doc:name="Nothing of the row or the statement" expression="#[(write(vars.events[0], 'application/json') contains 'Duplicated') or (write(vars.events[0], 'application/json') contains 'INSERT')]" is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
 </mule>

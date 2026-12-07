@@ -84,6 +84,11 @@ public final class DataPolicy {
     return out.length() == 0 ? null : out.toString();
   }
 
+  /** One JSON value as maps, lists, strings, booleans, nulls and BigDecimal numbers; not masked. */
+  public static Object parseJson(String json) throws IOException {
+    return JsonInput.read(json);
+  }
+
   /** Masks a value made of maps, lists, strings, numbers, booleans and nulls. */
   public Masked mask(Section section, Object value) {
     return new Masking(rules, text).section(section, value);

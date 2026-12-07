@@ -6,6 +6,7 @@ package com.tenavu.logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -15,6 +16,9 @@ import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mule.runtime.api.component.TypedComponentIdentifier;
+import org.mule.runtime.api.component.location.ComponentLocation;
+import org.mule.runtime.api.component.location.LocationPart;
 
 class ErrorPointTest {
 
@@ -269,5 +273,143 @@ class ErrorPointTest {
     Trace trace = new Trace("error");
     trace.error = "just a string";
     assertFalse(trace.run().has("error.type"));
+  }
+
+  private static final String PROBLEM = "{\"type\":\"urn:tenavu:problem:upstream\",\"status\":502}";
+
+  private static JsonNode withProblem(org.mule.runtime.api.message.Error error, Trace trace) {
+    trace.error = error;
+    trace.problem = new ContentReader.Source(PROBLEM, "application/java", java.nio.charset.StandardCharsets.UTF_8);
+    return trace.run();
+  }
+
+  private static org.mule.runtime.api.message.Error http(Object body, String mediaType) {
+    return Errors.answered(Errors.of("HTTP", "INTERNAL_SERVER_ERROR", "500", null, null), body, mediaType);
+  }
+
+  @Test
+  @DisplayName("JSON error body")
+  void jsonErrorBody() {
+    Trace trace = new Trace("error");
+    byte[] body = "{\"password\":\"s3cret\",\"reason\":\"down\"}".getBytes();
+    JsonNode event = withProblem(http(body, "application/json"), trace);
+    assertEquals("{\"reason\":\"down\"}", event.get("tenavu.upstream.body").asText());
+    assertTrue(event.get("tenavu.masked_fields").toString().contains("\"tenavu.upstream.body\""));
+    assertFalse(trace.line.contains("s3cret"));
+    // Other text is masked as a value outside content and payload.
+    Trace plain = new Trace("error");
+    event = withProblem(http("call failed with " + TOKEN, "text/plain"), plain);
+    assertFalse(plain.line.contains(TOKEN));
+    assertTrue(event.get("tenavu.masked_fields").toString().contains("\"tenavu.upstream.body\""));
+  }
+
+  @Test
+  @DisplayName("Long, binary and absent")
+  void longBinaryAndAbsent() {
+    String body = withProblem(http("x".repeat(5000), "text/xml"), new Trace("error"))
+        .get("tenavu.upstream.body").asText();
+    assertEquals("x".repeat(2000) + "...", body);
+    assertFalse(withProblem(http("abc", "application/octet-stream"), new Trace("error")).has("tenavu.upstream.body"));
+    assertFalse(withProblem(Errors.of("HTTP", "TIMEOUT", "x", null, null), new Trace("error"))
+        .has("tenavu.upstream.body"));
+    Trace large = new Trace("error");
+    assertFalse(withProblem(http("x".repeat(ContentReader.MAX_INPUT_BYTES + 1), "text/plain"), large)
+        .has("tenavu.upstream.body"));
+    assertFalse(large.warnings.isEmpty());
+    // Without a problem there is none.
+    Trace none = new Trace("error");
+    none.error = http("down", "text/plain");
+    assertFalse(none.run().has("tenavu.upstream.body"));
+  }
+
+  @Test
+  @DisplayName("Retried")
+  void retried() {
+    JsonNode event = withProblem(Errors.suppressing(
+        Errors.of("MULE", "RETRY_EXHAUSTED", "gave up", null, null), List.of(http("busy", "text/plain"))),
+        new Trace("error"));
+    assertEquals("busy", event.get("tenavu.upstream.body").asText());
+  }
+
+  @Test
+  @DisplayName("Database or SOAP")
+  void databaseOrSoap() {
+    org.mule.runtime.api.message.Error answered = http("row 42", "text/plain");
+    org.mule.runtime.api.message.Error db = Errors.of("DB", "QUERY_EXECUTION", "x", null, null);
+    for (List<org.mule.runtime.api.message.Error> routes : List.of(List.of(answered, db), List.of(answered, answered))) {
+      assertFalse(withProblem(Errors.of("MULE", "COMPOSITE_ROUTING", "x", null, null, routes), new Trace("error"))
+          .has("tenavu.upstream.body"));
+    }
+    // A composite has none, whatever its own message says.
+    assertFalse(withProblem(Errors.answered(
+        Errors.of("MULE", "COMPOSITE_ROUTING", "x", null, null, List.of(answered)), "row 42", "text/plain"),
+        new Trace("error")).has("tenavu.upstream.body"));
+    // A SOAP fault or a database error with a response of its own: it repeats data.
+    for (String[] type : new String[][] {{"WSC", "SOAP_FAULT"}, {"DB", "QUERY_EXECUTION"}}) {
+      assertFalse(withProblem(Errors.answered(Errors.of(type[0], type[1], "x", null, null), "row 42", "text/plain"),
+          new Trace("error")).has("tenavu.upstream.body"));
+    }
+  }
+
+  private static Throwable duplicate(String state, int code) {
+    return new IllegalStateException("wrapped",
+        new java.sql.SQLException("Duplicate key: VALUES (42, 'Jane Doe')", state, code));
+  }
+
+  @Test
+  @DisplayName("Duplicate key after retries")
+  void duplicateKeyAfterRetries() {
+    org.mule.runtime.api.message.Error db =
+        Errors.of("DB", "QUERY_EXECUTION", "Jane Doe", null, duplicate("23505", 23505));
+    Trace trace = new Trace("error");
+    trace.error = Errors.suppressing(Errors.of("MULE", "RETRY_EXHAUSTED", "Jane Doe", null, Errors.cause()),
+        List.of(db));
+    JsonNode event = trace.run();
+    assertEquals("23505", event.get("db.response.status_code").asText());
+    assertEquals(23505, event.get("tenavu.db.vendor_code").asInt());
+    assertFalse(trace.line.contains("Jane Doe"), trace.line);
+  }
+
+  @Test
+  @DisplayName("Database route of a composite")
+  void databaseRouteOfAComposite() {
+    Trace trace = new Trace("error");
+    trace.error = Errors.of("MULE", "COMPOSITE_ROUTING", "x", null, null, List.of(
+        Errors.of("HTTP", "NOT_FOUND", "x", null, Errors.cause()),
+        Errors.of("DB", "QUERY_EXECUTION", "x", null, duplicate("42S02", 0))));
+    JsonNode event = trace.run();
+    assertEquals("42S02", event.get("db.response.status_code").asText());
+    assertFalse(event.has("tenavu.db.vendor_code"));
+  }
+
+  @Test
+  @DisplayName("No SQLException")
+  void noSqlException() {
+    Trace trace = new Trace("error");
+    trace.error = Errors.of("DB", "BAD_SQL_SYNTAX", "x", null, Errors.cause());
+    JsonNode event = trace.run();
+    assertFalse(event.has("db.response.status_code"));
+    assertFalse(event.has("tenavu.db.vendor_code"));
+  }
+
+  /** A component whose root container is a global error handler. */
+  private static ComponentLocation inHandler() {
+    LocationPart root = Fakes.proxy(LocationPart.class, java.util.Map.of("getPartIdentifier",
+        java.util.Optional.of(Fakes.proxy(TypedComponentIdentifier.class,
+            java.util.Map.of("getType", TypedComponentIdentifier.ComponentType.ERROR_HANDLER)))));
+    return Fakes.proxy(ComponentLocation.class,
+        java.util.Map.of("getParts", List.of(root), "getRootContainerName", "default-handler"));
+  }
+
+  @Test
+  @DisplayName("Unknown component")
+  void unknownComponent() {
+    java.util.function.Predicate<String> flows = "post-orders"::equals;
+    assertEquals("post-orders", HandlerFlow.name(inHandler(),
+        () -> Errors.of("APP", "X", "x", "post-orders/processors/0 @ app:x.xml:1", null), flows));
+    for (String failing : new String[] {null, "", "default-handler/0/processors/0 @ app:x.xml:1"}) {
+      assertNull(HandlerFlow.name(inHandler(), () -> Errors.of("APP", "X", "x", failing, null), flows), failing);
+    }
+    assertNull(HandlerFlow.name(inHandler(), () -> null, flows));
   }
 }

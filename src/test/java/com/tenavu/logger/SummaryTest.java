@@ -521,4 +521,93 @@ class SummaryTest {
     }
     assertEquals(0, starts.done());
   }
+
+  private static final java.util.function.Function<String, TracePointFields.Place> PLACES =
+      path -> new TracePointFields.Place("orders.xml", 7, path);
+
+  private static org.mule.runtime.api.message.Error failure(String type) {
+    return Errors.of("HTTP", type, "GET https://x.example/?token=abcdef123456 failed",
+        "orders/processors/0 @ app:orders.xml:7", null);
+  }
+
+  /** What an "error" event records, as the operation does it. */
+  private void logged(String eventId, org.mule.runtime.api.message.Error error) {
+    starts.error(eventId, Summary.describe(error, PLACES), sink);
+  }
+
+  private Map<String, Object> summaryOf(String eventId, Object given) {
+    return Summary.of(starts.take(eventId).summary(), given, PLACES);
+  }
+
+  private static void assertError(Map<String, Object> summary, String type) {
+    Map<?, ?> error = (Map<?, ?>) summary.get("error");
+    assertEquals(type, error.get("error.type"));
+    assertEquals("orders.xml", error.get("code.file.path"));
+    assertEquals(7, error.get("code.line.number"));
+  }
+
+  @Test
+  @DisplayName("Failed expression")
+  void failedExpression() {
+    starts.start("e", sink);
+    assertError(summaryOf("e", failure("BAD_REQUEST")), "HTTP:BAD_REQUEST");
+  }
+
+  @Test
+  @DisplayName("Failed call")
+  void failedCall() {
+    starts.start("e", sink);
+    starts.call("e", call(1, "HTTP:TIMEOUT"), sink);
+    Map<String, Object> summary = summaryOf("e", failure("TIMEOUT"));
+    assertEquals(List.of("HTTP:TIMEOUT"), values(summary, "calls", "error.type"));
+    assertError(summary, "HTTP:TIMEOUT");
+  }
+
+  @Test
+  @DisplayName("No message")
+  void noMessage() {
+    starts.start("e", sink);
+    logged("e", failure("TIMEOUT"));
+    Map<String, Object> summary = summaryOf("e", null);
+    assertError(summary, "HTTP:TIMEOUT");
+    assertFalse(summary.toString().contains("token"), summary.toString());
+  }
+
+  @Test
+  @DisplayName("Handled error")
+  void handledError() {
+    starts.start("e", sink);
+    starts.call("e", call(1, "HTTP:TIMEOUT"), sink);
+    Map<String, Object> summary = summaryOf("e", null);
+    assertEquals(List.of("HTTP:TIMEOUT"), values(summary, "calls", "error.type"));
+    assertFalse(summary.containsKey("error"));
+  }
+
+  @Test
+  @DisplayName("Handled and logged")
+  void handledAndLogged() {
+    starts.start("e", sink);
+    logged("e", failure("NOT_FOUND"));
+    // The last one wins, a referenced flow's included.
+    logged("e_3", failure("TIMEOUT"));
+    assertError(summaryOf("e", null), "HTTP:TIMEOUT");
+    assertEquals(0, starts.held());
+  }
+
+  @Test
+  @DisplayName("Hand-written end after the handler")
+  void handWrittenEndAfterTheHandler() {
+    starts.start("e", sink);
+    logged("e", failure("TIMEOUT"));
+    // An error event with no error records nothing: the operation does not call.
+    assertError(summaryOf("e", null), "HTTP:TIMEOUT");
+  }
+
+  @Test
+  @DisplayName("Hand-written end in a handler")
+  void handWrittenEndInAHandler() {
+    starts.start("e", sink);
+    logged("e", failure("NOT_FOUND"));
+    assertError(summaryOf("e", failure("TIMEOUT")), "HTTP:TIMEOUT");
+  }
 }

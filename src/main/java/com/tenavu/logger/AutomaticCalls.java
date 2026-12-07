@@ -41,6 +41,8 @@ final class AutomaticCalls {
   static final int LIMIT = 10_000;
   private static final String TARGET = "target";
 
+  /** Whether a global name is a flow or a sub-flow; none until set, so no handler's name is written. */
+  private java.util.function.Predicate<String> flows = name -> false;
   private final Shared.Loaded loaded;
   private final Set<String> connectors;
   private final Function<String, java.util.Optional<String>> property;
@@ -232,6 +234,12 @@ final class AutomaticCalls {
     }
   }
 
+  /** For the flow name of a call in a global error handler (HandlerFlow). */
+  AutomaticCalls flows(java.util.function.Predicate<String> flows) {
+    this.flows = flows;
+    return this;
+  }
+
   /** Runs the call between its events. */
   CompletableFuture<InterceptionEvent> around(ComponentLocation location,
       Map<String, ProcessorParameterValue> parameters, InterceptionEvent event, InterceptionAction action) {
@@ -319,7 +327,8 @@ final class AutomaticCalls {
       boolean sends = sendsPayload(location, connector, operation);
       TracePointFields.Held held = sends ? LogOperations.held(message.getPayload()) : TracePointFields.Held.NONE;
       String key = keys.find(event.getContext().getId());
-      LogEvent.Context context = loaded.context(event.getCorrelationId(), location.getRootContainerName(),
+      LogEvent.Context context = loaded.context(event.getCorrelationId(),
+          HandlerFlow.name(location, () -> event.getError().orElse(null), flows),
           key == null ? TracePointFields.Trail.NONE : new TracePointFields.Trail(key, false));
       DebugSession.Probe probe = debug.probe(event.getCorrelationId(), key, keys, event.getContext().getId());
       // Only for the extra line of a matched execution, after the gate and the cap, and only when what

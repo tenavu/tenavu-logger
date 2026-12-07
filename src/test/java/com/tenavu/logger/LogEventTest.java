@@ -889,4 +889,30 @@ class LogEventTest {
     assertEquals(31, call.get("code.line.number").asInt());
     assertFalse(event.has("tenavu.masked_fields"), line);
   }
+
+  @Test
+  @DisplayName("Large body and causes")
+  void largeBodyAndCauses() {
+    List<Map<String, Object>> causes = java.util.Collections.nCopies(20, map("type", "urn:tenavu:problem:a",
+        "title", "t".repeat(400), "status", 500));
+    ContentReader.Source problem = source(map("status", 500, "causes", causes), "application/java");
+    Trace trace = new Trace("error");
+    trace.problem = problem;
+    trace.error = Errors.answered(Errors.of("HTTP", "INTERNAL_SERVER_ERROR", "500", null, null),
+        "b".repeat(1900), "text/plain");
+    JsonNode event = trace.run();
+    assertFalse(event.has("tenavu.upstream.body"));
+    assertFalse(event.has("tenavu.problem.causes"));
+    assertEquals(20, event.get("tenavu.problem.causes_omitted").asInt());
+    assertTrue(event.get("tenavu.truncated").asBoolean());
+    // The body goes first: causes that fit without it stay.
+    trace = new Trace("error");
+    trace.problem = source(map("status", 500, "causes", causes.subList(0, 11)), "application/java");
+    trace.error = Errors.answered(Errors.of("HTTP", "INTERNAL_SERVER_ERROR", "500", null, null),
+        "\u00e9".repeat(2000), "text/plain");
+    event = trace.run();
+    assertFalse(event.has("tenavu.upstream.body"));
+    assertEquals(11, event.get("tenavu.problem.causes").size());
+    assertTrue(event.get("tenavu.truncated").asBoolean());
+  }
 }

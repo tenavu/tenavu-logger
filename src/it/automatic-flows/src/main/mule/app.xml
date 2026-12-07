@@ -270,4 +270,23 @@
       <non-repeatable-stream/>
     </http:request>
   </flow>
+
+  <flow name="answers-partial">
+    <http:listener config-ref="listener" path="/partial" doc:name="Listener"/>
+    <set-variable variableName="tenavuOutcome" value="partial" doc:name="Part of it failed"/>
+    <set-variable variableName="tenavuFailedStatuses" value="#[[500]]" doc:name="What the part answered"/>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="handles-and-logs">
+    <http:listener config-ref="listener" path="/handled-logged" doc:name="Listener"/>
+    <try doc:name="Go on">
+      <raise-error type="APP:BOOM" doc:name="Fail"/>
+      <error-handler>
+        <on-error-continue doc:name="Log below the level">
+          <tenavu-logger:log level="DEBUG" tracePoint="error" message="quiet" doc:name="Log"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
 </mule>

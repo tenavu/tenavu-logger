@@ -200,4 +200,45 @@ class AutomaticFlowsTest {
     assertNull(executions.get("a_1"));
     assertEquals(1, executions.size());
   }
+
+  /** The end of an execution that answers 200 with these variables. */
+  private JsonNode endWith(Map<String, Object> variables, boolean error) {
+    logger.messages.clear();
+    AutomaticFlows flows = flows(executions, nothingByHand());
+    Event started = event("v", "orders", new Request("ORD-1"));
+    flows.started("orders", started);
+    Map<String, TypedValue<?>> typed = new HashMap<>();
+    variables.forEach((name, value) -> typed.put(name, TypedValue.of(value)));
+    flows.ended("orders", proxy(Event.class, Map.of("getContext", started.getContext(), "getCorrelationId", "c",
+        "getMessage", Fakes.message("body", null), "getVariables", typed)), error);
+    return line(logger.messages.size() - 1);
+  }
+
+  @Test
+  @DisplayName("Partial")
+  void partial() {
+    JsonNode end = endWith(Map.of("httpStatus", 200, "tenavuOutcome", "partial", "tenavuFailedStatuses",
+        List.of(500)), false);
+    assertEquals("server.end", end.get("tenavu.trace_point").asText());
+    assertEquals("partial", end.get("tenavu.outcome").asText());
+    assertEquals("technical", end.get("tenavu.outcome_category").asText());
+  }
+
+  @Test
+  @DisplayName("Error left the flow")
+  void errorLeftTheFlow() {
+    JsonNode end = endWith(Map.of("tenavuOutcome", "partial"), true);
+    assertEquals("failure", end.get("tenavu.outcome").asText());
+  }
+
+  @Test
+  @DisplayName("Another value")
+  void anotherValue() {
+    JsonNode end = endWith(Map.of("httpStatus", 200, "tenavuOutcome", "done"), false);
+    assertEquals("success", end.get("tenavu.outcome").asText());
+    List<String> warnings = CapturingLogs.messages().stream().filter(message -> message.startsWith("WARN")).toList();
+    assertEquals(1, warnings.size(), warnings.toString());
+    assertTrue(warnings.get(0).contains("tenavuOutcome"));
+    assertFalse(warnings.get(0).contains("done"));
+  }
 }

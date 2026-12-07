@@ -258,4 +258,15 @@
       <munit-tools:assert-that doc:name="The stage and the call" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "summary-own-start" and e."tenavu.trace_point" == "server.end"))[0]."tenavu.summary" then [$.stages, $.calls map ((c) -> c."tenavu.connector")]]' is='#[MunitTools::equalTo([["referenced"], ["http"]])]'/>
     </munit:validation>
   </munit:test>
+
+  <munit:test name="proves-call-in-a-shared-handler" description="Calls in a handler">
+    <munit:execution>
+      <flow-ref name="fails-to-the-shared-handler" doc:name="Run it"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The failing flow, not the handler" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "fails-to-the-shared-handler")) map ((e) -> e."tenavu.trace_point")]' is='#[MunitTools::equalTo(["producer.send"])]'/>
+      <munit-tools:assert-that doc:name="No handler name" expression='#[sizeOf(vars.events filter ((e) -> e."tenavu.flow.name" == "shared-handler"))]' is='#[MunitTools::equalTo(0)]'/>
+    </munit:validation>
+  </munit:test>
 </mule>

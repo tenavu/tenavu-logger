@@ -46,7 +46,7 @@ CI runs `mvn clean verify`, the contract copies check below, `openspec validate`
 every pull request. CI accepts only a pinned commit that is on `tenavu-contract`'s `main`. It holds no credential.
 
 The files copied from `tenavu-contract` (the `uk` pack, the schemas, and the masking, pack, trace
-point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `5596b5b`
+point and call vectors) are pinned to the commit in `src/test/resources/contract/commit`, `5049e08`
 (the merge of [tenavu-contract#22](https://github.com/tenavu/tenavu-contract/pull/22)). To check the
 copies, with a checkout of that repository:
 

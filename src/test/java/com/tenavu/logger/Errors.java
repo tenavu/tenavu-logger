@@ -4,10 +4,13 @@
 package com.tenavu.logger;
 
 import java.util.List;
+import java.util.Map;
 
 import org.mule.runtime.api.message.Error;
 import org.mule.runtime.api.message.ErrorType;
 import org.mule.runtime.api.message.Message;
+import org.mule.runtime.api.metadata.DataType;
+import org.mule.runtime.api.metadata.TypedValue;
 
 final class Errors {
 
@@ -68,6 +71,24 @@ final class Errors {
         return suppressed;
       }
     };
+  }
+
+  /** The response attributes of an HTTP error. */
+  public static final class Response {
+    public int getStatusCode() {
+      return 500;
+    }
+  }
+
+  /** The error with the response it received, as a failed http:request carries it. */
+  static Error answered(Error error, Object body, String mediaType) {
+    String[] type = mediaType.split("/");
+    DataType data = Fakes.proxy(DataType.class,
+        Map.of("getMediaType", org.mule.runtime.api.metadata.MediaType.create(type[0], type[1])));
+    Message message = Fakes.proxy(Message.class, Map.of("getPayload", new TypedValue<>(body, data),
+        "getAttributes", TypedValue.of(new Response())));
+    return Fakes.proxy(Error.class, Map.of("getErrorType", error.getErrorType(), "getDescription",
+        error.getDescription(), "getErrorMessage", message, "getChildErrors", error.getChildErrors()));
   }
 
   static Error of(String namespace, String identifier, String description, String failingComponent,
