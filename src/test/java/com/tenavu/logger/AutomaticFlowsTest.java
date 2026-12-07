@@ -2,7 +2,8 @@
  * What a flow cannot set up for the automatic flow events: more executions than the bounded maps
  * hold, a notification that cannot be read, a dropped execution, an application that stops while
  * a start is held. The notified events are fakes; the maps, the policy and the event builder are
- * real. The MUnit applications of src/it prove the rest in a runtime.
+ * real. The applications of
+ * tenavu/tenavu-tests, src/it/tenavu-logger, prove the rest in a runtime.
  */
 package com.tenavu.logger;
 

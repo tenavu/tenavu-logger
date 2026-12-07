@@ -9,28 +9,17 @@ Java 17 and Maven 3.9. Public repositories only (Maven Central and MuleSoft's re
 ```bash
 mvn clean verify
 mvn clean verify -Punit
-mvn clean verify -Pintegration
 ```
 
 The first runs, in order, the JUnit tests, the MUnit suites of `src/test/munit` on Mule CE, and the
-checks of the generated schema and of every line the suites wrote (`SchemaIT`, `EmittedLineIT`). The
-second runs only the applications of `src/it` against the installed connector (it installs the
-snapshot, and the applications, into the local repository); it takes about three minutes. `-Punit` runs
-only the JUnit tests (about ten seconds). CI runs `unit / verify` and the first on every pull
-request (`build / verify`) and the second (`integration / verify`) on the
-release pull request and on a manual run, since a version is decided there. The ones that need a
-property of their own are applications there, because all the suites of the connector's own build
-are one application. Each runs once for each set of properties (an invocation), since MUnit runs
-once in a Maven session:
+checks of the generated schema and of every line the suites wrote (`SchemaIT`, `EmittedLineIT`).
+`-Punit` runs only the JUnit tests (about ten seconds). CI runs both as `unit / verify` and
+`build / verify` on every pull request.
 
-| Application | What only an application proves |
-| --- | --- |
-| `header-list` | an own header list and a hash key as a plain property, with the payload off |
-| `debug-session` | the debug session, with and without the payload |
-| `automatic-calls`, `automatic-flows`, `automatic-registration` | the automatic events, whose properties are read at deployment |
-| `summary` | the execution summary on, and off |
-| `company-policy` | a company jar of the policy |
-| `fail-automatic-switch`, `fail-debug-session` | a deployment that must fail |
+All the suites are one application, so what needs a property of its own at deployment is not tested
+here. Whole-application tests, alone or with tenavu-errors, are in
+[`tenavu/tenavu-tests`](https://github.com/tenavu/tenavu-tests) (`src/it/tenavu-logger`), run on
+demand; they block no pull request or tag.
 
 The cost of an event is measured by `mvn -Pbench verify`, which is not part of the build or of CI:
 [Performance](performance.md) has the figures and says how to rerun them. JMH is in test scope
@@ -58,17 +47,17 @@ scripts/contract-files.sh check ../tenavu-contract
 
 | Runtime | How |
 |---|---|
-| Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit and the applications of `src/it`; the [execution summary](../README.md#execution-summary) on hand-written and automatic ends, with HTTP, VM and DB on H2; the fields per connector with HTTP 1.11.3, Web Service Consumer 2.1.4, DB 1.16.0 on H2 2.2, JMS 1.10.3 on ActiveMQ 5.19 (`vm://`), File 1.5.5 and SFTP 2.7.3 on Apache MINA SSHD; the business trail: the key across private flows, sub-flows, `scatter-gather`, `choice`, `try`, `foreach`, `parallel-foreach`, `until-successful`, `async`, error handlers and the scope, an HTTP and a JMS hop, no key over VM, and the two DataWeave functions; the logger of each event and a level set for one [category](../README.md#categories) |
+| Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit; the [execution summary](../README.md#execution-summary) on a hand-written end (automatic ends, with HTTP, VM and DB on H2, in `tenavu/tenavu-tests`); the fields per connector with HTTP 1.11.3, Web Service Consumer 2.1.4, DB 1.16.0 on H2 2.2, JMS 1.10.3 on ActiveMQ 5.19 (`vm://`), File 1.5.5 and SFTP 2.7.3 on Apache MINA SSHD; the business trail: the key across private flows, sub-flows, `scatter-gather`, `choice`, `try`, `foreach`, `parallel-foreach`, `until-successful`, `async`, error handlers and the scope, an HTTP and a JMS hop, no key over VM, and the two DataWeave functions; the logger of each event and a level set for one [category](../README.md#categories) |
 | CloudHub 2.0, Mule 4.9.17 LTS, Java 17 | The two operations, with a throwaway application on 2026-12-03: the event as one line, a company policy from a jar, the hash key as a protected property, and a deployment stopped by an invalid policy. The scope on 2026-12-04, with the [payments example](https://github.com/tenavu/tenavu-examples) and the trace point names of that day (`BEFORE_REQUEST` and `AFTER_REQUEST` are today's `client.start` and `client.end`): 21 events of its requests, all valid against the contract's event schema |
 
-Automatic events: verified on Mule CE 4.9.0 only, by this build (HTTP 1.11.3, VM 2.0.1, DB 1.16.0,
-JMS 1.10.3, File 1.5.5 and APIkit 1.13.7). Not verified: their registration and behaviour on Mule
+Automatic events: verified on Mule CE 4.9.0 only, by the applications now in `tenavu/tenavu-tests`
+(HTTP 1.11.3, VM 2.0.1, DB 1.16.0, JMS 1.10.3, File 1.5.5 and APIkit 1.13.7), not by this build. Not verified: their registration and behaviour on Mule
 4.10, on 4.11 (a spike ran the registration locally, not this code) and on CloudHub 2.0 (a spike ran
 the registration there, not this code); the calls of WSC, SFTP and Anypoint MQ (their operations are
 in the table and its vectors, but no application ran them traced); the status of a targeted request
 with another HTTP connector version; API Manager autodiscovery.
 
-Not verified: the [debug session](../README.md#debug-one-request) on any runtime but Mule CE 4.9.0 in this build,
+Not verified: the [debug session](../README.md#debug-one-request) on any runtime but Mule CE 4.9.0 (`tenavu/tenavu-tests`),
 a level set for `tenavu.logger.debug` in Runtime Manager on CloudHub 2.0, and what a caller can turn on
 with its own correlation id, client id or key (capped at 1,000 lines for each value).
 

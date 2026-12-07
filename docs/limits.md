@@ -135,6 +135,12 @@ Also in this engine:
 
 What only a runtime or a module that is not here could show.
 
+- This build deploys one application (the MUnit suites), so it no longer proves on a runtime: the
+  automatic events through the real notifications and interception, a policy from a company jar, the
+  debug session, that an own header list drops the defaults it leaves out ("Own list"), and a
+  deployment refused for a wrong setting. They are checked on demand in
+  `tenavu/tenavu-tests` (`src/it/tenavu-logger`), which blocks no pull request or tag.
+
 - The error handling of `error` events was tried on Mule CE 4.9.0 only: no later runtime and no
   enterprise runtime.
 - `tenavu.upstream.body` was tried with the HTTP connector's errors only; another connector whose
@@ -145,8 +151,8 @@ What only a runtime or a module that is not here could show.
 
 ### The debug session
 
-- A level set for `tenavu.logger.debug` in Runtime Manager on CloudHub 2.0 (the build changes the
-  category at run time on Mule CE 4.9.0 only).
+- A level set for `tenavu.logger.debug` in Runtime Manager on CloudHub 2.0 (the category was changed
+  at run time on Mule CE 4.9.0 only, in `tenavu/tenavu-tests`).
 - A caller that chooses the correlation id, the `client_id` header or the business key turns the
   session on for its own requests, within the cap of 1,000 lines for each value: the value comes in
   the request and no authentication is added here. Keep `until` short and the list of values short.

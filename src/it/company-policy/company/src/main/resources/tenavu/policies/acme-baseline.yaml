@@ -1,4 +1,0 @@
-tenavu_policy: 1
-fields:
-  - { name: customerReference, class: personal }
-  - { name: loyaltyId, class: personal, action: hash }

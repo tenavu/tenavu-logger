@@ -5,9 +5,8 @@
   give is set here. Public repositories only: Maven Central and MuleSoft's releases.
 
   mvn clean verify runs, in this order: JUnit (surefire), the MUnit suites of src/test/munit and
-  the checks of the generated schema and of the written lines (failsafe). mvn clean verify
-  -Pintegration runs only the applications of src/it against the installed connector (invoker),
-  so that CI can run both as two jobs.
+  the checks of the generated schema and of the written lines (failsafe). Whole-application tests
+  are not here: they are in tenavu/tenavu-tests.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -46,7 +45,7 @@
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <!-- The minimum runtime, and the one MUnit and the invoker applications run on. -->
+    <!-- The minimum runtime, and the one MUnit and the loops of src/bench run on. -->
     <mule.version>4.9.0</mule.version>
     <mule-api.version>1.9.0</mule-api.version>
     <mule-sdk-api.version>0.11.0</mule-sdk-api.version>
@@ -81,8 +80,6 @@
     <mule-jms-connector.version>1.10.3</mule-jms-connector.version>
     <mule-wsc-connector.version>2.1.4</mule-wsc-connector.version>
     <mule-sftp-connector.version>2.7.3</mule-sftp-connector.version>
-    <!-- The APIkit router, for the application of src/it that proves the automatic events with it. -->
-    <mule-apikit-module.version>1.13.7</mule-apikit-module.version>
     <!-- Their embedded backends: an in-memory database, a broker on vm:// and an SFTP server. -->
     <h2.version>2.2.224</h2.version>
     <activemq.version>5.19.8</activemq.version>
@@ -362,6 +359,9 @@
             <!-- A logger category given by a property (log-categories-suite). -->
             <tenavu.test.category>orders.from-property</tenavu.test.category>
             <tenavu.payload.enabled>true</tenavu.payload.enabled>
+            <!-- A synthetic key for the one field src/test/resources/tenavu/policy.yaml hashes
+                 (log-content-test-suite). -->
+            <tenavu.policy.hash_key>synthetic-hash-key</tenavu.policy.hash_key>
             <tenavu.test.sftp.root>${project.build.directory}/sftp-root</tenavu.test.sftp.root>
           </systemPropertyVariables>
         </configuration>
@@ -489,7 +489,7 @@
       mvn -Prelease deploy: what Maven Central asks of a release, and only then, so that the default
       build stays light: the sources and the javadoc as jars, the signature (gpg) and the upload to
       the Central Portal (server id "central", its token). The release workflow runs it on a tag,
-      with -DskipTests (the tests ran on the release pull request and in the workflow's gate).
+      with -DskipTests (the tests are the required checks the workflow's gate reads).
       -Dgpg.skip builds the same files without signing, to look at them.
     -->
     <profile>
@@ -569,64 +569,6 @@
         <skipITs>true</skipITs>
         <skipMunitTests>true</skipMunitTests>
       </properties>
-    </profile>
-    <!--
-      mvn -Pintegration verify: the applications of src/it against the installed connector, what
-      only a deployed application shows, and nothing else (JUnit, MUnit and the checks of the lines
-      are the default build's). Not in the default build: that one is what a change to the
-      connector waits for; CI runs the two as jobs of their own.
-    -->
-    <profile>
-      <id>integration</id>
-      <properties>
-        <skipTests>true</skipTests>
-        <skipITs>true</skipITs>
-        <skipMunitTests>true</skipMunitTests>
-      </properties>
-      <build>
-        <plugins>
-          <plugin>
-            <groupId>org.apache.maven.plugins</groupId>
-            <artifactId>maven-invoker-plugin</artifactId>
-            <version>3.10.1</version>
-            <configuration>
-              <projectsDirectory>src/it</projectsDirectory>
-              <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
-              <!-- The applications are independent and take most of the build (12 of 13.5 minutes in CI
-                   when run one by one); 4 threads saved 5 minutes on the 4-vCPU runner but one application failed under the load (SW-359). -->
-              <parallelThreads>2</parallelThreads>
-              <pomIncludes>
-                <pomInclude>*/pom.xml</pomInclude>
-              </pomIncludes>
-              <goals>
-                <goal>test</goal>
-              </goals>
-              <postBuildHookScript>verify</postBuildHookScript>
-              <filterProperties>
-                <mule.version>${mule.version}</mule.version>
-                <munit.version>${munit.version}</munit.version>
-                <mule-http-connector.version>${mule-http-connector.version}</mule-http-connector.version>
-                <mule-vm-connector.version>${mule-vm-connector.version}</mule-vm-connector.version>
-                <mule-db-connector.version>${mule-db-connector.version}</mule-db-connector.version>
-                <mule-jms-connector.version>${mule-jms-connector.version}</mule-jms-connector.version>
-                <mule-file-connector.version>${mule-file-connector.version}</mule-file-connector.version>
-                <mule-apikit-module.version>${mule-apikit-module.version}</mule-apikit-module.version>
-                <h2.version>${h2.version}</h2.version>
-                <activemq.version>${activemq.version}</activemq.version>
-              </filterProperties>
-            </configuration>
-            <executions>
-              <execution>
-                <goals>
-                  <goal>install</goal>
-                  <goal>run</goal>
-                  <goal>verify</goal>
-                </goals>
-              </execution>
-            </executions>
-          </plugin>
-        </plugins>
-      </build>
     </profile>
     <!--
       mvn -Pbench verify: the build, then the MUnit loops (the applications of src/bench) and the

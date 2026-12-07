@@ -1,3 +1,0 @@
-tenavu_policy: 1
-fields:
-  - { name: loyaltyId, class: personal, action: hash }

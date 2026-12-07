@@ -913,7 +913,7 @@ In YAML flow style, quote a path that has `[]`: `{ path: "content.items[].email"
 ## Build
 
 Java 17 and Maven 3.9, public repositories only, no credential: `mvn clean verify`. What each check proves,
-the invoker applications and the runtimes it was run on: [Testing and verification](docs/testing.md).
+where the whole-application tests are and the runtimes it was run on: [Testing and verification](docs/testing.md).
 
 ## More
 

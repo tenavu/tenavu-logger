@@ -97,7 +97,7 @@
     </munit:validation>
   </munit:test>
 
-  <munit:test name="info-has-no-payload" description="INFO or not enabled: INFO (the absent property is in src/it/company-policy)">
+  <munit:test name="info-has-no-payload" description="INFO or not enabled: INFO (the absent property is in tenavu/tenavu-tests, src/it/tenavu-logger)">
     <munit:execution>
       <flow-ref name="read-non-repeatable" doc:name="A payload that can be read once"/>
       <tenavu-logger:log-json level="INFO" message="info" target="event" payload="#[payload]" doc:name="Log the payload at INFO"/>
@@ -181,6 +181,17 @@
     <munit:validation>
       <munit-tools:assert-that doc:name="Written whole" expression="#[sizeOf(vars.event.body)]" is="#[MunitTools::equalTo(8000)]"/>
       <munit-tools:assert-that expression="#[vars.event.'tenavu.truncated']" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <!-- data-policy: the policy file of the test classpath, with the key from a property. -->
+  <munit:test name="hash-with-a-key-from-a-property" description="A field under hash, with the key from the property tenavu.policy.hash_key">
+    <munit:execution>
+      <tenavu-logger:log-json message="hash" target="event" content="#[{loyaltyId: 'synthetic-loyalty'}]" doc:name="Log a hashed field"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="HMAC-SHA256 of the value with the application's key"
+        expression="#[vars.event.'tenavu.content'.loyaltyId]" is="#[MunitTools::equalTo('hmac:9b91c80c791f840cfad8f7dc0ce7bff0')]"/>
     </munit:validation>
   </munit:test>
 </mule>

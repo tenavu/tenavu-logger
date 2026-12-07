@@ -34,7 +34,7 @@ get it), and rendering before the size limit (the two renderings would drop diff
 - The MDC is written and restored on every `text` event; the cost is in [performance](../performance.md).
 - A failure of an appender is warned about and never reaches the flow; the MDC is restored all the same.
 - The property is the application's: all suites of the connector's own build are one application, so
-  the `text` rendering is tested in the application `src/it/text-rendering`.
+  the `text` rendering was tested in the application `src/it/text-rendering` (since removed).
 - An appender that needs the line in JSON must use `tenavu.log.format=json`; the `text` line is for
   people and is never parsed (contract).
 

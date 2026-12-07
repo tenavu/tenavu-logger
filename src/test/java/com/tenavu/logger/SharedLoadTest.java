@@ -1,6 +1,7 @@
 /*
  * The properties an application must give for the connector to deploy, read by Shared.load without
- * a runtime. Each test is a failed deployment of a src/it application that this class replaces: the
+ * a runtime. Each test is a failed deployment of an application this class replaced (whole ones are in
+ * tenavu/tenavu-tests, src/it/tenavu-logger): the
  * message that names the property, and nothing loaded when a property is wrong.
  */
 package com.tenavu.logger;

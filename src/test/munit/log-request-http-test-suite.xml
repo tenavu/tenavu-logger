@@ -454,4 +454,27 @@
       <munit-tools:assert-that doc:name="The scope's own payload" expression="#[vars.events[0].'http.request.body.size']" is="#[MunitTools::equalTo(4)]"/>
     </munit:validation>
   </munit:test>
+
+  <!-- execution-summary: Summary on the end. -->
+  <flow name="hand-written-summary">
+    <tenavu-logger:log tracePoint="server.start" message="start" doc:name="Start"/>
+    <tenavu-logger:log processStage="Received" message="step" doc:name="Stage"/>
+    <tenavu-logger:log-request doc:name="Wrap">
+      <http:request config-ref="self" method="GET" path="/stock" doc:name="Call"/>
+    </tenavu-logger:log-request>
+    <tenavu-logger:log-json tracePoint="server.end" message="end" target="event" doc:name="End"/>
+  </flow>
+
+  <munit:test name="hand-written-end" description="Hand-written end">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="hand-written-summary" doc:name="Run the flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The stage" expression="#[vars.event.'tenavu.summary'.stages]" is="#[MunitTools::equalTo(['received'])]"/>
+      <munit-tools:assert-that doc:name="The call" expression="#[vars.event.'tenavu.summary'.calls map ((c) -> [c.'tenavu.connector', c.'http.response.status_code'])]" is="#[MunitTools::equalTo([['http', 200]])]"/>
+    </munit:validation>
+  </munit:test>
 </mule>

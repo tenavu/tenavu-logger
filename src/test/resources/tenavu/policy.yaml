@@ -1,0 +1,4 @@
+# The policy of the one application the MUnit suites are: only loyaltyId, so no other test changes.
+tenavu_policy: 1
+fields:
+  - { name: loyaltyId, class: personal, action: hash }

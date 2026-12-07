@@ -3,8 +3,8 @@
  * the size, no empty line) and what the scope of an outbound call gives it (the payload only of a
  * call whose connector is known and is not db, the response headers of a failed call, no line for
  * an event written at DEBUG). The session, the scope and the builder are real; the chain and the
- * message are fakes. Each test is named after a scenario of the debug-session spec; the MUnit
- * applications of src/it prove the rest in a runtime.
+ * message are fakes. Each test is named after a scenario of the debug-session spec; the applications of
+ * tenavu/tenavu-tests, src/it/tenavu-logger, prove the rest in a runtime.
  */
 package com.tenavu.logger;
 

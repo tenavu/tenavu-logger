@@ -2,7 +2,8 @@
  * The record of an execution for its summary, without a runtime: the limits, the bound across
  * executions, a call that cannot be read and the property off. The map of starts, the record,
  * the scope's recording and the event builder are real. Each test is named after a scenario of
- * the execution-summary spec; the MUnit applications of src/it prove the rest in a runtime.
+ * the execution-summary spec; the applications of
+ * tenavu/tenavu-tests, src/it/tenavu-logger, prove the rest in a runtime.
  */
 package com.tenavu.logger;
 
