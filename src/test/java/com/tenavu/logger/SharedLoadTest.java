@@ -6,6 +6,7 @@
 package com.tenavu.logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -80,5 +81,80 @@ class SharedLoadTest {
     assertTrue(message.contains("tenavu-logger cannot load the data policy. Invalid "), message);
     assertTrue(message.contains("tenavu/policy.yaml"), message);
     assertTrue(message.contains("unknown key 'mood'"), message);
+  }
+
+  /** With the element: its values are read at the first use, the properties given now are checked now. */
+  private Shared.Loaded withElement(Map<String, String> properties, Map<String, String> element) throws IOException {
+    Map<String, String> all = new HashMap<>(Map.of("app.name", "orders"));
+    all.putAll(properties);
+    ClassLoader application = new URLClassLoader(new URL[] {folder.toUri().toURL()}, null);
+    return Shared.load(name -> Optional.ofNullable(all.get(name)), () -> application, () -> element);
+  }
+
+  @Test
+  @DisplayName("The element gives the environment and the property is not set")
+  void environmentFromTheElement() throws IOException {
+    Shared.Loaded loaded = withElement(Map.of(), Map.of("tenavu.environment.name", "prod"));
+    assertTrue(loaded.usable());
+    assertEquals("prod", loaded.environment());
+  }
+
+  @Test
+  @DisplayName("The element and the property give the same value")
+  void sameValue() throws IOException {
+    Shared.Loaded loaded = withElement(Map.of("tenavu.environment.name", "prod"),
+        Map.of("tenavu.environment.name", "prod"));
+    assertEquals("prod", loaded.environment());
+  }
+
+  @Test
+  @DisplayName("The element and the property give different values: the field and the property are named, not the values")
+  void differentValues() throws IOException {
+    Shared.Loaded loaded = withElement(Map.of("tenavu.environment.name", "prod"),
+        Map.of("tenavu.environment.name", "test"));
+    assertFalse(loaded.usable());
+    String message = assertThrows(IllegalStateException.class, loaded::environment).getMessage();
+    assertTrue(message.contains("environmentName of tenavu-logger:config and the property tenavu.environment.name "
+        + "give different values"), message);
+    assertFalse(message.contains("prod") || message.contains("test"), message);
+  }
+
+  @Test
+  @DisplayName("An element with no environment and no property: nothing is usable, and the message names both")
+  void nothingAnywhere() throws IOException {
+    Shared.Loaded loaded = withElement(Map.of(), Map.of());
+    assertFalse(loaded.usable());
+    String message = assertThrows(IllegalStateException.class, loaded::environment).getMessage();
+    assertTrue(message.contains("tenavu.environment.name"), message);
+  }
+
+  @Test
+  @DisplayName("A wrong property is still a failed deployment when the application has the element")
+  void wrongPropertyWithElement() {
+    assertThrows(IllegalStateException.class, () -> withElement(Map.of("tenavu.api.layer", "middle"),
+        Map.of("tenavu.environment.name", "prod")));
+  }
+
+  @Test
+  @DisplayName("Every other field of the element is read: version, layer, switches and headers")
+  void otherFields() throws IOException {
+    Shared.Loaded loaded = withElement(Map.of(), Map.of("tenavu.environment.name", "prod",
+        "tenavu.service.version", "1.4.2", "tenavu.api.layer", "system", "tenavu.payload.enabled", "true",
+        "tenavu.summary.enabled", "false", "tenavu.business_key.adopt", "false", "tenavu.log.headers", "x-one"));
+    assertEquals("1.4.2", loaded.serviceVersion());
+    assertEquals("system", loaded.settings().apiLayer());
+    assertTrue(loaded.payloadEnabled());
+    assertFalse(loaded.settings().summary());
+    assertFalse(loaded.settings().adopt());
+    assertEquals(java.util.List.of("x-one"), loaded.settings().headers());
+  }
+
+  @Test
+  @DisplayName("A wrong value in the element fails with the property's own message, at its first use")
+  void wrongValueInTheElement() throws IOException {
+    Shared.Loaded loaded = withElement(Map.of(), Map.of("tenavu.environment.name", "prod", "tenavu.api.layer", "middle"));
+    assertFalse(loaded.usable());
+    assertTrue(assertThrows(IllegalStateException.class, loaded::settings).getMessage()
+        .contains("tenavu.api.layer must be experience, process or system"));
   }
 }

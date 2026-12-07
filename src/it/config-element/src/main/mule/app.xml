@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The element gives the environment: tenavu.test.environment is the property of the deployment,
+  and tenavu.environment.name, the one the connector reads without the element, is set only by
+  the profiles that test it.
+-->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:tenavu-logger="http://tenavu.com/schema/mule/tenavu-logger"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://tenavu.com/schema/mule/tenavu-logger http://tenavu.com/schema/mule/tenavu-logger/current/mule-tenavu-logger.xsd">
+
+  <tenavu-logger:config name="Tenavu_Logger_Config" environmentName="${tenavu.test.environment}" doc:name="Tenavu Logger Config"/>
+
+  <http:listener-config name="listener" doc:name="Listener">
+    <http:listener-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:listener-config>
+
+  <flow name="served">
+    <http:listener config-ref="listener" path="/served" doc:name="Served"/>
+    <set-payload value="served" mimeType="text/plain" doc:name="Answer"/>
+  </flow>
+
+  <flow name="logged">
+    <tenavu-logger:log-json message="from the operation" tracePoint="internal" target="event" doc:name="Log as JSON"/>
+  </flow>
+</mule>

@@ -73,7 +73,9 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
     }
     Shared.Loaded loaded;
     try {
-      loaded = Shared.load(properties::resolveStringProperty, muleContext::getExecutionClassLoader);
+      String element = Shared.elementName(locator);
+      loaded = Shared.load(properties::resolveStringProperty, muleContext::getExecutionClassLoader,
+          element == null ? null : Shared.elementValues(muleContext, element));
     } catch (IllegalStateException e) {
       throw failure(e.getMessage(), e);
     }

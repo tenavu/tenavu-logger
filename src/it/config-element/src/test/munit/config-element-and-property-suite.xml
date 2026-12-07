@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+  <munit:config name="config-element-and-property-suite.xml"/>
+
+  <http:request-config name="self" doc:name="Request">
+    <http:request-connection host="127.0.0.1" port="${tenavu.test.port}"/>
+  </http:request-config>
+
+  <sub-flow name="read-events">
+    <set-variable variableName="settled" value="#[%dw 2.0 import * from dw::Runtime --- true wait 700]" doc:name="An end may follow the answer"/>
+    <set-variable variableName="events" doc:name="Every event so far"
+      value='#[output application/java --- (((readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") default "") as String) splitBy "\n") filter ((line) -> line startsWith "{") map ((line) -> read(line, "application/json"))]'/>
+    <set-variable variableName="warnings" doc:name="Every line that is not an event"
+      value='#[output application/java --- (readUrl("file://" ++ p("tenavu.warnings"), "text/plain") default "") as String]'/>
+  </sub-flow>
+
+  <munit:test name="proves-automatic-events-and-operation" description="The element and the property give the same value">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="served"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="GET" path="/served" doc:name="A request"/>
+      <flow-ref name="logged" doc:name="The operation"/>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="Events were written" expression='#[sizeOf(vars.events) > 1]' is='#[MunitTools::equalTo(true)]'/>
+      <munit-tools:assert-that doc:name="Every event has the environment" expression='#[(vars.events map ((e) -> e."deployment.environment.name")) distinctBy $]' is='#[MunitTools::equalTo(["same-value"])]'/>
+      <munit-tools:assert-that doc:name="The operation gave it too" expression='#[read(vars.event, "application/json")."deployment.environment.name"]' is='#[MunitTools::equalTo("same-value")]'/>
+    </munit:validation>
+  </munit:test>
+</mule>
