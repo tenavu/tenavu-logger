@@ -157,4 +157,57 @@ class SharedLoadTest {
     assertTrue(assertThrows(IllegalStateException.class, loaded::settings).getMessage()
         .contains("tenavu.api.layer must be experience, process or system"));
   }
+
+  @Test
+  @DisplayName("An element that cannot be read is not kept as one with no value: the next use reads it")
+  void unreadElementIsReadLater() throws IOException {
+    int[] reads = {0};
+    ClassLoader application = new URLClassLoader(new URL[] {folder.toUri().toURL()}, null);
+    Shared.Loaded loaded = Shared.load(name -> Optional.ofNullable(Map.of("app.name", "orders").get(name)),
+        () -> application, () -> {
+          if (reads[0]++ == 0) {
+            throw new Shared.Unread("tenavu-logger: not there yet");
+          }
+          return Map.of("tenavu.environment.name", "prod");
+        });
+    assertFalse(loaded.usable());
+    assertTrue(loaded.usable());
+    assertEquals("prod", loaded.environment());
+  }
+
+  @Test
+  @DisplayName("Any other failure of the element is unusable settings, never an exception of the flow")
+  void otherFailure() throws IOException {
+    ClassLoader application = new URLClassLoader(new URL[] {folder.toUri().toURL()}, null);
+    Shared.Loaded loaded = Shared.load(name -> Optional.ofNullable(Map.of("app.name", "orders").get(name)),
+        () -> application, () -> {
+          throw new IllegalArgumentException("a value");
+        });
+    assertFalse(loaded.usable());
+    String message = assertThrows(IllegalStateException.class, loaded::environment).getMessage();
+    assertTrue(message.contains("IllegalArgumentException") && !message.contains("a value"), message);
+  }
+
+  @Test
+  @DisplayName("Two elements fail the deployment and both are named; one or none do not")
+  void twoElements() {
+    assertEquals(null, Shared.elementName(java.util.List.of()));
+    assertEquals("one", Shared.elementName(java.util.List.of(element("one"))));
+    String message = assertThrows(IllegalStateException.class,
+        () -> Shared.elementName(java.util.List.of(element("second"), element("first")))).getMessage();
+    assertTrue(message.contains("has 2: first, second"), message);
+  }
+
+  private static org.mule.runtime.api.component.location.ComponentLocation element(String name) {
+    var identifier = org.mule.runtime.api.component.ComponentIdentifier.builder().namespace("tenavu-logger")
+        .name("config").build();
+    var typed = proxy(org.mule.runtime.api.component.TypedComponentIdentifier.class, Map.of("getIdentifier", identifier));
+    return proxy(org.mule.runtime.api.component.location.ComponentLocation.class,
+        Map.of("getLocation", name, "getComponentIdentifier", typed));
+  }
+
+  private static <T> T proxy(Class<T> type, Map<String, Object> answers) {
+    return type.cast(java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type},
+        (self, method, arguments) -> answers.get(method.getName())));
+  }
 }

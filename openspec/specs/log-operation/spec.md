@@ -195,7 +195,7 @@ Once Mule has evaluated the parameters, a failure while masking or building SHAL
 - **THEN** the flow continues, `tenavu.content` is `[REDACTED]`, one warning names the field and the error class, and no log line holds the value
 
 ### Requirement: Policy loading
-The policy SHALL be loaded at deployment, once per application, from the application's resources and those of its jars, with no `sharedLibraries`, and the log SHALL say which `tenavu/policy.yaml` was loaded or that none was found. A policy or pack that cannot load SHALL fail the deployment.
+The policy SHALL be loaded at deployment, once per application, from the application's resources and those of its jars, with no configuration element and no `sharedLibraries`, and the log SHALL say which `tenavu/policy.yaml` was loaded or that none was found. A policy or pack that cannot load SHALL fail the deployment.
 
 #### Scenario: Company policy from a jar
 - **WHEN** the application's policy extends a policy that a dependency jar holds

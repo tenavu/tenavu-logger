@@ -36,6 +36,7 @@
       <flow-ref name="read-events" doc:name="Read the events"/>
       <munit-tools:assert-that doc:name="No event was written" expression='#[sizeOf(vars.events)]' is='#[MunitTools::equalTo(0)]'/>
       <munit-tools:assert-that doc:name="The warning names the field and the property" expression='#[vars.warnings contains "environmentName of tenavu-logger:config and the property tenavu.environment.name give different values"]' is='#[MunitTools::equalTo(true)]'/>
+      <munit-tools:assert-that doc:name="Said once, with one prefix" expression='#[(vars.warnings splitBy "\n") filter ((line) -> (line contains "give different values") or (line contains "could not be written"))]' is='#[MunitTools::equalTo(["WARN  com.tenavu.logger: tenavu-logger: environmentName of tenavu-logger:config and the property tenavu.environment.name give different values"])]'/>
       <munit-tools:assert-that doc:name="Neither value is in the output" expression='#[(vars.warnings contains "from-element") or (vars.warnings contains "from-property")]' is='#[MunitTools::equalTo(false)]'/>
     </munit:validation>
   </munit:test>

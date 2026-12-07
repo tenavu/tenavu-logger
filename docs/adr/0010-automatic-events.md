@@ -49,5 +49,5 @@ included, and shares the in-memory state of the operations.
 
 ## Links
 
-[The change](../../openspec/changes/add-automatic-events/) and the contract's section 1,
+[The change](../../openspec/changes/archive/2026-12-05-add-automatic-events/) and the contract's section 1,
 "Automatic events" ([tenavu-contract#19](https://github.com/tenavu/tenavu-contract/pull/19)).

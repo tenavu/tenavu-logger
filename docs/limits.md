@@ -38,14 +38,12 @@ what it does; this page is for the person who must know where it stops.
 - The operations run on Mule's default thread type for them (CPU light), reading included: an
   input close to 1 MiB takes tens of milliseconds of that thread (estimated from ADR 2).
 - The platform or the application's `log4j2.xml` may add text around the line.
-- The XML schema also lists a `tenavu-logger:config` element, which the Java SDK adds to every
-  extension without a configuration. Nothing refers to it; do not declare it.
 
 ## Limits of the automatic events
 
 - The registration (a `registry-bootstrap.properties` in the extension's jar) is not documented by
   MuleSoft: a runtime upgrade may stop loading it with no error. The sign is the missing deployment
-  line ([ADR 10](docs/adr/0010-automatic-events.md)).
+  line ([ADR 10](adr/0010-automatic-events.md)).
 - A held start is lost if the process dies before it is written, and a hung execution shows none
   until then. A held start keeps the time of the beginning, so the order of the lines is not the
   order of time. Holding applies only to flows with an APIkit router or that can reach a
@@ -81,7 +79,7 @@ what it does; this page is for the person who must know where it stops.
 - Only APIkit's `apikit:router` is followed; the APIkit for SOAP router was not tried.
 - Mule calls the listener on the flow's thread (the start of a flow on the HTTP I/O thread): the
   event is built and masked there. Use an asynchronous appender; the cost is in
-  [Performance](docs/performance.md#automatic-events).
+  [Performance](performance.md#automatic-events).
 - At most 10,000 executions are traced at once; past that the eldest has no automatic end, with one
   warning.
 
@@ -124,6 +122,9 @@ Also in this engine:
 ## Not verified
 
 What only a runtime or a module that is not here could show.
+
+- How Anypoint Studio shows the lists of values (whether a list still takes another text or an
+  expression) and the help text: no test here opens Studio.
 
 ### The debug session
 

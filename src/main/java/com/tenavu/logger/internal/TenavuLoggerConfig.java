@@ -3,9 +3,10 @@
  * global configuration for what an application must set, with the property that fills it as the
  * example. Every field is optional and takes the value of the property of the same meaning, so an
  * application with the properties only works as before. How to use: name the properties the
- * deployment sets, for example environmentName="${tenavu.environment.name}". What can go wrong:
- * a field and its property that give different values fail the deployment, naming the field. The
- * key of the hash is not a field: it stays a secure property.
+ * deployment sets, for example environmentName="${tenavu.environment.name}"; a field takes a text or
+ * a property, never an expression, so the configuration is the same for every event. What can go
+ * wrong: a field and its property that give different values are warned about once, naming the
+ * field, and nothing is written. The key of the hash is not a field: it stays a secure property.
  */
 package com.tenavu.logger.internal;
 
@@ -13,6 +14,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
+import org.mule.runtime.api.meta.ExpressionSupport;
+import org.mule.runtime.extension.api.annotation.Expression;
 import org.mule.runtime.extension.api.annotation.param.Optional;
 import org.mule.runtime.extension.api.annotation.param.Parameter;
 import org.mule.runtime.extension.api.annotation.param.display.Example;
@@ -37,6 +40,7 @@ public class TenavuLoggerConfig {
   /** deployment.environment.name of every event; the property each environment sets. Required: here or as the property. */
   @Parameter
   @Optional
+  @Expression(ExpressionSupport.NOT_SUPPORTED)
   @Summary("The environment of every event (deployment.environment.name). Give the property each environment sets, as in the example. Required: here or as the property.")
   @Example("${tenavu.environment.name}")
   String environmentName;
@@ -44,6 +48,7 @@ public class TenavuLoggerConfig {
   /** service.version of every event; absent when neither this nor the property gives one. */
   @Parameter
   @Optional
+  @Expression(ExpressionSupport.NOT_SUPPORTED)
   @Summary("The version of the service (service.version) of every event; left out when neither this nor the property gives one.")
   @Example("${tenavu.service.version}")
   String serviceVersion;
@@ -51,6 +56,7 @@ public class TenavuLoggerConfig {
   /** The API-led layer of the application: experience, process or system; see the README's API layer. */
   @Parameter
   @Optional
+  @Expression(ExpressionSupport.NOT_SUPPORTED)
   @Summary("The API-led layer of the application: experience, process or system.")
   @OfValues(ApiLayerValues.class)
   @Example("process")
@@ -59,6 +65,7 @@ public class TenavuLoggerConfig {
   /** Whether the message payload may be written at DEBUG on the flows' ends; false when not set. */
   @Parameter
   @Optional
+  @Expression(ExpressionSupport.NOT_SUPPORTED)
   @Summary("Whether the message payload may be written at DEBUG on the flows' ends. false when not set.")
   @OfValues(BooleanValues.class)
   @Example("false")
@@ -67,6 +74,7 @@ public class TenavuLoggerConfig {
   /** Whether the ends of a flow carry the execution summary; true when not set. */
   @Parameter
   @Optional
+  @Expression(ExpressionSupport.NOT_SUPPORTED)
   @Summary("Whether the ends of a flow carry the execution summary. true when not set.")
   @OfValues(BooleanValues.class)
   @Example("true")
@@ -75,6 +83,7 @@ public class TenavuLoggerConfig {
   /** Whether a received business key is adopted; true, and false on the experience layer, when not set. */
   @Parameter
   @Optional
+  @Expression(ExpressionSupport.NOT_SUPPORTED)
   @Summary("Whether a business key received from a caller is adopted. true when not set, false on the experience layer.")
   @OfValues(BooleanValues.class)
   @Example("true")
@@ -83,6 +92,7 @@ public class TenavuLoggerConfig {
   /** The headers an event at DEBUG carries, separated by commas. */
   @Parameter
   @Optional
+  @Expression(ExpressionSupport.NOT_SUPPORTED)
   @Summary("The headers an event at DEBUG carries, separated by commas.")
   @Example("content-type,accept,x-correlation-id")
   String logHeaders;

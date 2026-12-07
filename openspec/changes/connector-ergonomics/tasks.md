@@ -20,4 +20,4 @@
 
 - [x] 4.1 README for the developer: fields with an example column and the line each example writes, the fields filled by themselves, scenarios, what a company configures, the dependencies table. Verified by: the examples in the README are the ones the integration tests run.
 - [x] 4.2 `docs/testing.md`, `docs/limits.md` and the architecture page take what leaves the README; the other specs and AGENTS.md follow the new name. Verified by: `openspec validate --all --strict`, and no link of the repository points at a moved heading.
-- [ ] 4.3 tenavu-examples uses `log-json` and the element. Verified by: its MUnit and the collection against the Docker run.
+- [x] 4.3 tenavu-examples uses `log-json` and the element. Verified by: its MUnit and the collection against the Docker run.

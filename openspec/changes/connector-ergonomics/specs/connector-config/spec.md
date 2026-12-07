@@ -5,6 +5,13 @@ The global configuration element of the connector, where a developer sees and se
 
 ## ADDED Requirements
 
+### Requirement: No expression in the element
+A field of `tenavu-logger:config` SHALL take a text or a property and never an expression.
+
+#### Scenario: A property
+- **WHEN** `environmentName` is `${tenavu.environment.name}`
+- **THEN** the events carry the property's value
+
 ### Requirement: The configuration element
 The extension SHALL give the global element `tenavu-logger:config` with the optional fields `environmentName`, `serviceVersion`, `apiLayer`, `payloadEnabled`, `summaryEnabled`, `businessKeyAdopt` and `logHeaders`. Each field SHALL take its value from the property of the same meaning (`tenavu.environment.name`, `tenavu.service.version`, `tenavu.api.layer`, `tenavu.payload.enabled`, `tenavu.summary.enabled`, `tenavu.business_key.adopt`, `tenavu.log.headers`) when the element does not set it.
 
@@ -24,8 +31,19 @@ The extension SHALL give the global element `tenavu-logger:config` with the opti
 - **WHEN** the element does not set `environmentName` and no property gives it
 - **THEN** the deployment succeeds, the first use writes one warning that names `tenavu.environment.name`, and no event is written
 
+### Requirement: One element, read once
+An application SHALL have at most one `tenavu-logger:config`; more SHALL fail the deployment naming them, when it has an operation of the extension or automatic events. A deployment line SHALL say whether the settings come from the element or the properties. An element that cannot be read SHALL give one warning and no event, and be read again at the next use.
+
+#### Scenario: Two elements
+- **WHEN** an application with an operation declares two `tenavu-logger:config`
+- **THEN** the deployment fails and the message names both
+
+#### Scenario: Not there yet
+- **WHEN** the element cannot be read at one use and can at the next
+- **THEN** the first writes nothing and the second writes with the element's values
+
 ### Requirement: Element and properties agree
-When the element and a property both give a value for a field and the values differ, the first use SHALL write one warning naming the field and the property, never the values, and no event; flows SHALL go on. The hash key SHALL NOT be a field of the element.
+When the element and a property both give a value for a field and the values differ, the first use SHALL write one warning naming the field and the property, never the values, and no event, however many components and flows use it; `log-json` SHALL return null; flows SHALL go on. The hash key SHALL NOT be a field of the element.
 
 #### Scenario: Different values
 - **WHEN** the element has `environmentName="test"` and `tenavu.environment.name` is `prod`
@@ -51,7 +69,7 @@ The automatic events SHALL use the settings the operations use, from the element
 
 #### Scenario: The list
 - **WHEN** the value provider of `tracePoint` is asked
-- **THEN** it lists `server.start`, `server.end`, `consumer.start`, `consumer.end`, `internal` and `error`, and for the scope the three it writes
+- **THEN** it lists `server.start`, `server.end`, `consumer.start`, `consumer.end`, `internal` and `error`
 
 #### Scenario: A value outside the list
 - **WHEN** `level` is `FATAL`

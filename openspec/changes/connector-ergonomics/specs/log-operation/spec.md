@@ -16,7 +16,7 @@ The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http:
 - **THEN** the XML is valid and `payload`, `messageAttributes`, `error` and `status` take their defaults
 
 ### Requirement: Returning the event
-`log-json` SHALL build the same event and return it as `application/json`, also when the level is not enabled in the log. As any Mule operation that returns a value, without `target` it replaces the payload.
+`log-json` SHALL build the same event and return it as `application/json`, also when the level is not enabled in the log. As any Mule operation that returns a value, without `target` it replaces the payload. While the settings cannot be used (connector-config) it SHALL return null.
 
 #### Scenario: Target
 - **WHEN** a flow uses `log-json` with `target`
@@ -29,3 +29,22 @@ The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http:
 #### Scenario: Level disabled
 - **WHEN** the logger is at `INFO` and `log-json` runs at `DEBUG`
 - **THEN** nothing is written and the event is returned
+
+#### Scenario: Unusable settings
+- **WHEN** the element and a property differ and a flow uses `log-json` without `target`
+- **THEN** the payload is null and the flow goes on
+
+### Requirement: Policy loading
+The policy SHALL be loaded at deployment, once per application, from the application's resources and those of its jars, with no `sharedLibraries`, and the log SHALL say which `tenavu/policy.yaml` was loaded or that none was found. A policy or pack that cannot load SHALL fail the deployment.
+
+#### Scenario: Company policy from a jar
+- **WHEN** the application's policy extends a policy that a dependency jar holds
+- **THEN** the application deploys, the jar's rules mask and one log line names the `tenavu/policy.yaml` loaded
+
+#### Scenario: Invalid policy
+- **WHEN** the application's policy is invalid
+- **THEN** the deployment fails naming the file
+
+#### Scenario: Several operations
+- **WHEN** an application with many operations that ask for `hash` without a key masks values
+- **THEN** one warning about the key is logged

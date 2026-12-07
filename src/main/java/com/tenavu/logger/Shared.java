@@ -45,6 +45,10 @@ final class Shared {
   /** The executions the automatic flow events trace; empty unless they are on. */
   static final Executions EXECUTIONS = new Executions(Executions.LIMIT);
 
+  /** What every processor and the registration of one application share; see {@link #of}. */
+  private static Loaded loadedOnce;
+  private static MuleContext loadedFor;
+
   private static final String ENVIRONMENT = "tenavu.environment.name";
   private static final String VERSION = "tenavu.service.version";
   private static final String PAYLOAD_ENABLED = "tenavu.payload.enabled";
@@ -66,8 +70,9 @@ final class Shared {
     private final DataPolicy policy;
     private final Supplier<Late> late;
     private volatile Late resolved;
-    private volatile RuntimeException failure;
-    private volatile boolean warned;
+    private volatile IllegalStateException failure;
+    /** The texts already warned about. */
+    private final Set<String> said = new java.util.HashSet<>();
 
     Loaded(DataPolicy policy, Settings settings, String serviceName, String serviceVersion, String environment,
         boolean payloadEnabled) {
@@ -133,32 +138,68 @@ final class Shared {
       if (value != null) {
         return value;
       }
-      RuntimeException failed = failure;
-      if (failed == null) {
-        synchronized (this) {
-          if (resolved != null) {
-            return resolved;
-          }
-          if (failure == null) {
-            try {
-              resolved = late.get();
-              return resolved;
-            } catch (IllegalStateException e) {
-              failure = e;
-            }
-          }
-          failed = failure;
+      synchronized (this) {
+        if (resolved != null) {
+          return resolved;
         }
+        if (failure == null) {
+          try {
+            resolved = late.get();
+            return resolved;
+          } catch (Unread e) {
+            // The element may be there at the next use: nothing is kept.
+            throw said(e);
+          } catch (IllegalStateException e) {
+            failure = e;
+          } catch (RuntimeException e) {
+            // The class only: the message can quote a value.
+            failure = new IllegalStateException(
+                "tenavu-logger: the settings could not be read (" + e.getClass().getName() + ")", e);
+          }
+        }
+        throw said(failure);
       }
-      if (!warned) {
-        warned = true;
-        warn("tenavu-logger: {}", failed.getMessage());
+    }
+
+    /** One warning for each text, however many components ask. */
+    private IllegalStateException said(IllegalStateException e) {
+      String message = e.getMessage();
+      if (said.add(message)) {
+        warn("{}", message.startsWith("tenavu-logger") ? message : "tenavu-logger: " + message);
       }
-      throw failed;
+      return e;
+    }
+  }
+
+  /** The element is in the configuration and its values cannot be read, now. */
+  static final class Unread extends IllegalStateException {
+
+    private static final long serialVersionUID = 1L;
+
+    Unread(String message) {
+      super(message);
     }
   }
 
   private Shared() {
+  }
+
+  /**
+   * The one load of this application: every processor and the registration share it, so what is
+   * wrong with the settings is said once. Says at the first load where the settings come from.
+   */
+  static synchronized Loaded of(Function<String, Optional<String>> property, MuleContext context,
+      ConfigurationComponentLocator locator) {
+    if (loadedOnce == null || loadedFor != context) {
+      String element = elementName(locator.findAllLocations());
+      Loaded loaded = load(property, context::getExecutionClassLoader,
+          element == null ? null : elementValues(context, element));
+      LOG.info("tenavu-logger: settings from {}", element == null ? "the properties: there is no tenavu-logger:config"
+          : "the element " + element + " (tenavu-logger:config), and from the properties for the fields it leaves out");
+      loadedOnce = loaded;
+      loadedFor = context;
+    }
+    return loadedOnce;
   }
 
   /** As {@link #load(Function, Supplier, Supplier)}, for an application without the element. */
@@ -233,34 +274,45 @@ final class Shared {
   }
 
   /**
-   * The name of the application's element of the extension, null when it has none. The locator
-   * lists it at deployment; its values are not there yet (see {@link #elementValues}).
+   * The name of the application's element of the extension, null when it has none; two or more
+   * fail the deployment, since one of them would be ignored. The locator lists them at
+   * deployment; their values are not there yet (see {@link #elementValues}).
    */
-  static String elementName(ConfigurationComponentLocator locator) {
-    for (ComponentLocation location : locator.findAllLocations()) {
+  static String elementName(Iterable<ComponentLocation> locations) {
+    java.util.TreeSet<String> names = new java.util.TreeSet<>();
+    for (ComponentLocation location : locations) {
       ComponentIdentifier id = location.getComponentIdentifier().getIdentifier();
       if (id.getNamespace().equals("tenavu-logger") && id.getName().equals("config")) {
-        return location.getLocation();
+        names.add(location.getLocation());
       }
     }
-    return null;
+    if (names.size() > 1) {
+      throw new IllegalStateException("tenavu-logger takes one tenavu-logger:config element, and the application has "
+          + names.size() + ": " + String.join(", ", names));
+    }
+    return names.isEmpty() ? null : names.first();
   }
 
   /**
    * The values of the element, read when first needed: the runtime builds the configuration after
-   * the extension's own objects, so at deployment the provider is not there yet. An element the
-   * manager does not know gives none.
+   * the extension's own objects, so at deployment the provider is not there yet. An element that
+   * cannot be read is {@link Unread}, never an element with no value.
    */
   static Supplier<Map<String, String>> elementValues(MuleContext context, String name) {
-    return () -> context.getExtensionManager().getConfigurationProvider(name)
-        .map(provider -> {
-          try {
-            return provider.get(null).getValue() instanceof TenavuLoggerConfig config ? config.values()
-                : Map.<String, String>of();
-          } catch (RuntimeException e) {
-            return Map.<String, String>of();
-          }
-        }).orElse(Map.of());
+    return () -> {
+      String cause;
+      try {
+        var provider = context.getExtensionManager().getConfigurationProvider(name);
+        if (provider.isPresent() && provider.get().get(null).getValue() instanceof TenavuLoggerConfig config) {
+          return config.values();
+        }
+        cause = "the runtime gives no configuration for it";
+      } catch (RuntimeException e) {
+        cause = e.getClass().getName();
+      }
+      throw new Unread("tenavu-logger: the element " + name + " (tenavu-logger:config) cannot be read (" + cause
+          + "); nothing is written until it can");
+    };
   }
 
   /** A warning of com.tenavu.logger that never throws: warnings are written where a flow is running. */

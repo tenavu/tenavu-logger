@@ -33,7 +33,7 @@ once in a Maven session:
 | `fail-automatic-switch`, `fail-debug-session` | a deployment that must fail |
 
 The cost of an event is measured by `mvn -Pbench verify`, which is not part of the build or of CI:
-[Performance](docs/performance.md) has the figures and says how to rerun them. JMH is in test scope
+[Performance](performance.md) has the figures and says how to rerun them. JMH is in test scope
 of that profile only and is not shipped.
 
 The build and the tests need no credential and no licence: everything comes from public repositories.
@@ -91,4 +91,4 @@ is covered by a unit test only), any later runtime, more than one replica, and r
 failed deployment CloudHub 2.0 kept restarting the replica and did not report it as failed
 for the ten minutes watched: read the application's log for the reason. The company-jar
 mechanism uses an internal runtime API
-([ADR 1](docs/adr/0001-policy-on-the-classpath.md)), so check it on each new runtime version.
+([ADR 1](adr/0001-policy-on-the-classpath.md)), so check it on each new runtime version.

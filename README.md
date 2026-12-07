@@ -65,7 +65,7 @@ of your runtime.
 | Operation | What it does |
 |---|---|
 | `tenavu-logger:log` | writes one event; the Mule message is not changed |
-| `tenavu-logger:log-json` | writes the same event and returns its JSON as `application/json`, also when the level is not enabled. Use `target`: without it the event replaces the payload |
+| `tenavu-logger:log-json` | writes the same event and returns its JSON as `application/json`, also when the level is not enabled. Use `target`: without it the event replaces the payload. While the settings cannot be used (see [configuring it](#configuring-it-for-a-company)) it returns null |
 | `tenavu-logger:log-request` | a scope around an outbound call: see [below](#the-scope-around-an-outbound-call) |
 
 A flow writes the trace point and the message; the rest comes from the Mule event:
@@ -358,12 +358,15 @@ What a developer who sets the standard for a company's applications can do, with
 | Turning on DEBUG for one client or one record, for a while | `tenavu.debug.*`: [debug one request](#debug-one-request) |
 
 The element and the property of the same meaning may both be set; when they give different values
-the connector writes one warning, naming the field and the property, and no event. The key of the
+the connector writes one warning, naming the field and the property, and no event: `log` writes
+nothing, `log-json` returns null (so without `target` the payload becomes null) and the flow goes on. The key of the
 hash is only a property, so it is never in the XML.
 
 The element is read after the application has deployed, so a wrong value in it (and a missing
 environment, when the element does not set it) is told in the log at the first event, not by a
-failed deployment; a wrong *property* still fails the deployment.
+failed deployment; a wrong *property* still fails the deployment. A field of the element takes a
+text or a property, never an expression, and an application has one `tenavu-logger:config` at most:
+two fail the deployment.
 
 ## The scope around an outbound call
 

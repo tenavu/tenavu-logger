@@ -100,9 +100,7 @@ public class LogOperations implements Initialisable {
   public void initialise() throws InitialisationException {
     try {
       // The application's loader: the extension's own does not see the files of a company jar.
-      String element = Shared.elementName(locator);
-      loaded = Shared.load(properties::resolveStringProperty, muleContext::getExecutionClassLoader,
-          element == null ? null : Shared.elementValues(muleContext, element));
+      loaded = Shared.of(properties::resolveStringProperty, muleContext, locator);
     } catch (IllegalStateException e) {
       throw new InitialisationException(I18nMessageFactory.createStaticMessage(e.getMessage()), e, this);
     }

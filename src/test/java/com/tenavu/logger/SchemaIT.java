@@ -153,6 +153,9 @@ class SchemaIT {
       if ((example == null || example.isBlank()) && !noExample.contains(name)) {
         without.add(name + ": example");
       }
+      if (name.equals("processStage") || name.equals("outcome")) {
+        assertEquals(true, example.matches("[a-z0-9]+(_[a-z0-9]+)*"), name + ": " + example);
+      }
       if (lists.containsKey(name)) {
         seen.add(name);
         // An open list: the editor offers the values and takes another text, or an expression.
@@ -162,6 +165,10 @@ class SchemaIT {
       }
     }
     assertEquals(List.of(), without);
+    // No expression in the element, so its configuration is the same for every event.
+    model().getConfigurationModels().forEach(config -> config.getAllParameterModels().stream()
+        .filter(parameter -> !byMule.contains(parameter.getName()))
+        .forEach(parameter -> assertEquals("NOT_SUPPORTED", parameter.getExpressionSupport().name(), parameter.getName())));
     assertEquals(true, seen.containsAll(lists.keySet()), seen.toString());
   }
 

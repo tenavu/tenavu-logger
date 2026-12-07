@@ -68,6 +68,10 @@ final class AutomaticFlows {
   /** PROCESS_START of {@code flow}. */
   void started(String flow, Event event) {
     try {
+      // Unusable settings are warned about once (Shared); nothing is written and nothing else is said.
+      if (!loaded.usable()) {
+        return;
+      }
       String id = event.getContext().getId();
       Executions.Execution open = executions.find(id);
       if (open != null) {
