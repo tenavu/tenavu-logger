@@ -126,7 +126,7 @@ When the first operation inside the scope is `publish` of `jms`, `anypoint-mq`, 
 - **THEN** one `producer.send` event is written at `ERROR` with `error.type`
 
 ### Requirement: Response fields
-On `client.start` the scope SHALL add `tenavu.media_type` and, for `http`, `http.request.body.size` of `payload` without reading it. On a successful `client.end` of `http` it SHALL add `http.response.body.size` (the result's byte length, or else its `Content-Length` header) only when the result's attributes are the call's own (requirement "Attributes of the call").
+`client.start` SHALL add `tenavu.media_type` and, for `http`, `http.request.body.size` of `payload`, unread. When the operation sends something that is not `#[payload]` and the scope's XML names no `payload`, it SHALL add neither, nor `tenavu.payload`. A successful `http` `client.end` SHALL add `http.response.body.size` (the result's length, or its `Content-Length`) only when the attributes are the call's own.
 
 #### Scenario: HTTP answer
 - **WHEN** the scope wraps a GET that answers `200` with a 14-byte JSON body and `Content-Length: 14`
@@ -135,6 +135,14 @@ On `client.start` the scope SHALL add `tenavu.media_type` and, for `http`, `http
 #### Scenario: Write after a call
 - **WHEN** a scope wraps `file:write` after an HTTP call in the same flow
 - **THEN** its `client.end` has no `http.*` field
+
+#### Scenario: The call builds its body
+- **WHEN** the scope wraps an `http:request` with its own `http:body` and names no `payload`
+- **THEN** `client.start` has no `http.request.body.size` and no `tenavu.media_type`
+
+#### Scenario: The scope names the payload
+- **WHEN** the scope sets `payload` to what the call sends
+- **THEN** `client.start` has the size and media type of it
 
 ### Requirement: DEBUG in the scope
 When the scope writes at DEBUG or TRACE, a successful `client.end` of `http` SHALL add the listed response headers (contract §1 "DEBUG"); with `tenavu.payload.enabled` `true`, `client.start` SHALL add `payload` as `tenavu.payload` and a successful `client.end` the result's payload, masked when it is repeatable or already in memory and `[REDACTED]` with a warning otherwise. At INFO or above it SHALL read none of them.
