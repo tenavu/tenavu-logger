@@ -208,6 +208,42 @@ class ErrorPointTest {
   }
 
   @Test
+  @DisplayName("Database error under another type")
+  void databaseErrorUnderAnotherType() {
+    String leak = "Table not found: SELECT id FROM missing WHERE email = 'ana@example.com'";
+    Throwable sql = new java.sql.SQLException(leak);
+    Throwable wrapped = new IllegalStateException("wrapped", sql);
+    Throwable aside = Errors.cause();
+    aside.addSuppressed(wrapped);
+    Throwable endless = Errors.cause();
+    for (int i = 0; i < 100; i++) {
+      endless = new IllegalStateException("level " + i, endless);
+    }
+    org.mule.runtime.api.message.Error db = Errors.of("DB", "BAD_SQL_SYNTAX", leak, null, Errors.cause());
+    org.mule.runtime.api.message.Error mapped = Errors.of("APP", "LOOKUP", leak, null, wrapped);
+    for (org.mule.runtime.api.message.Error error : List.of(mapped,
+        Errors.of("APP", "LOOKUP", leak, null, aside),
+        Errors.of("APP", "LOOKUP", leak, null, endless),
+        Errors.suppressing(Errors.of("MULE", "RETRY_EXHAUSTED", leak, null, Errors.cause()), List.of(db)),
+        Errors.of("MULE", "COMPOSITE_ROUTING", leak, null, Errors.cause(), List.of(mapped)))) {
+      Trace trace = new Trace("error").at(Severity.DEBUG);
+      trace.error = error;
+      JsonNode event = trace.run();
+      assertTrue(event.has("error.type"));
+      assertFalse(event.has("exception.message"), trace.line);
+      assertFalse(event.has("exception.stacktrace"), trace.line);
+      assertFalse(trace.line.contains("ana@example.com"), trace.line);
+    }
+    // A retry that gave up on another error keeps its description and its stack trace.
+    Trace trace = new Trace("error").at(Severity.DEBUG);
+    trace.error = Errors.suppressing(Errors.of("MULE", "RETRY_EXHAUSTED", "not found", null, Errors.cause()),
+        List.of(Errors.of("HTTP", "NOT_FOUND", "not found", null, Errors.cause())));
+    JsonNode event = trace.run();
+    assertTrue(event.has("exception.message"));
+    assertTrue(event.has("exception.stacktrace"));
+  }
+
+  @Test
   @DisplayName("Unknown failing component")
   void unknownFailingComponent() {
     for (String failing : new String[] {null, "", " @ x", "other-flow/processors/9 @ app:x.xml:1", "@@"}) {

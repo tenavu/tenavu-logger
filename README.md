@@ -196,7 +196,7 @@ it; a field it does not hold is left out, never guessed.
 | `client.end` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.duration_ms`, `error.type` when the call failed, and the [fields per connector](#fields-per-connector); for `http` also `http.response.body.size` |
 | `producer.send` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `messaging.system.name`, `tenavu.duration_ms`, `error.type` when it failed |
 | `internal` | `log` | nothing |
-| `error` | `log` | `error.type`, `exception.message` (masked, cut at 500 characters; never for a `DB` error, a `WSC:SOAP_FAULT` or an error with child errors (a composite error, `MULE:COMPOSITE_ROUTING`, from a scatter-gather or a parallel `foreach`) that holds one among them, at any depth (past 32 levels it counts as one): their description repeats a row, a statement, the fault's reason or the message of a route), and the failing processor's location |
+| `error` | `log` | `error.type`, `exception.message` (masked, cut at 500 characters; never for a `DB` error, a `WSC:SOAP_FAULT` or an error with child errors (a composite error, `MULE:COMPOSITE_ROUTING`, from a scatter-gather or a parallel `foreach`) that holds one among them, at any depth (past 32 levels it counts as one); never either for a database error under another type (a `SQLException` or a Database connector exception among its causes, or one of these errors among its suppressed errors, as after `until-successful`): their description repeats a row, a statement, the fault's reason or the message of a route), and the failing processor's location |
 
 The location of a call or of a failing processor is `code.file.path` (the Mule configuration file),
 `code.line.number` and `tenavu.component.path` (the path in the flow). It is found in the
@@ -448,9 +448,12 @@ the call's own result or error, never from what the message held before it:
   is left out with a warning.
 - A publish writes `producer.send` with its own `messaging.system.name` and none of these fields:
   the result of `jms:publish` holds neither the destination nor the message id.
-- What these rules do not cover: an error the application re-typed in an `on-error`,
-  `MULE:RETRY_EXHAUSTED` around a database error, a `FILE:` or `SFTP:` error whose description names
-  the path, and what the application itself passes in `attributes` or `content`.
+- On `error`, a database error stays without message and stack trace under another type too (an
+  `error-mapping`, `MULE:RETRY_EXHAUSTED` after `until-successful`).
+- What these rules do not cover: a SOAP fault the application re-typed in an `error-mapping`, a text
+  of an error that the application copies into one of its own (`raise-error`), a `FILE:` or `SFTP:`
+  error whose description names the path, and what the application itself passes in `attributes` or
+  `content`.
 - The duration covers everything inside the scope, so keep only the call there.
 - Inside `until-successful`, each attempt writes its own pair of events.
 

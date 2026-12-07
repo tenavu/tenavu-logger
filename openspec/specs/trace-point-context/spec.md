@@ -220,3 +220,18 @@ The `error` trace point SHALL leave out `exception.message` and `exception.stack
 #### Scenario: Nested past the limit, and shared children
 - **WHEN** 40 composite errors are nested over an `HTTP:NOT_FOUND`, and in another case 20 levels each list the next one twice
 - **THEN** the first event has neither field, and the second is decided at once
+
+### Requirement: A database error under another type
+The `error` trace point SHALL also leave out `exception.message` and `exception.stacktrace` when, whatever the error's type, a `java.sql.SQLException` or an exception of the Database connector is among its causes or their suppressed exceptions, or a suppressed error is one whose message is left out.
+
+#### Scenario: Database error after retries
+- **WHEN** a `db:select` inside `until-successful` fails and the handler of `MULE:RETRY_EXHAUSTED` logs `error` at DEBUG
+- **THEN** the event holds `MULE:RETRY_EXHAUSTED` and neither `exception.message` nor `exception.stacktrace`
+
+#### Scenario: Database error the application re-typed
+- **WHEN** a `db:select` with an `error-mapping` to `APP:LOOKUP` fails and the handler logs `error` at DEBUG
+- **THEN** the event holds `APP:LOOKUP` and neither `exception.message` nor `exception.stacktrace`
+
+#### Scenario: Another error after retries
+- **WHEN** `until-successful` gives up on an error that is not a database's and the handler logs `error`
+- **THEN** the event keeps `exception.message`

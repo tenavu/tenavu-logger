@@ -160,6 +160,111 @@ INSERT INTO customers VALUES (3, 'Caio', 'caio@example.com');]]></db:sql>
     </munit:validation>
   </munit:test>
 
+  <flow name="db-retried-select">
+    <try doc:name="Handle">
+      <until-successful maxRetries="1" millisBetweenRetries="10" doc:name="Retry">
+        <db:select config-ref="db-h2" doc:name="A table that does not exist">
+          <db:sql>SELECT id FROM missing WHERE email = 'jane@example.com'</db:sql>
+        </db:select>
+      </until-successful>
+      <error-handler>
+        <on-error-continue logException="false" doc:name="Handle">
+          <set-variable variableName="description" value="#[error.description]" doc:name="The description"/>
+          <tenavu-logger:log-json level="DEBUG" tracePoint="error" message="#['The call failed']" eventName="db-retried-select" target="errorEvent" doc:name="Log the error at DEBUG"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+  <munit:test name="database-error-after-retries" description="Database error after retries">
+    <munit:execution>
+      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "DEBUG")]' doc:name="tenavu.logger at DEBUG"/>
+      <flow-ref name="db-retried-select" doc:name="Run the failing query"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The type" expression="#[vars.errorEvent.'error.type']" is="#[MunitTools::equalTo('MULE:RETRY_EXHAUSTED')]"/>
+      <munit-tools:assert-that doc:name="The description holds the value" expression="#[vars.description contains 'jane@example.com']" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="No message" expression="#[vars.errorEvent.'exception.message' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="No stack trace" expression="#[vars.errorEvent.'exception.stacktrace' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="No value" expression='#[(write(vars.errorEvent, "application/json") as String) contains "jane@example.com"]' is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
+  <flow name="db-mapped-select">
+    <try doc:name="Handle">
+      <db:select config-ref="db-h2" doc:name="A table that does not exist">
+          <error-mapping sourceType="DB:BAD_SQL_SYNTAX" targetType="APP:LOOKUP"/>
+          <db:sql>SELECT id FROM missing WHERE email = 'jane@example.com'</db:sql>
+        </db:select>
+      <error-handler>
+        <on-error-continue logException="false" doc:name="Handle">
+          <set-variable variableName="description" value="#[error.description]" doc:name="The description"/>
+          <tenavu-logger:log-json level="DEBUG" tracePoint="error" message="#['The call failed']" eventName="db-mapped-select" target="errorEvent" doc:name="Log the error at DEBUG"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+  <munit:test name="database-error-mapped" description="Database error the application re-typed">
+    <munit:execution>
+      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "DEBUG")]' doc:name="tenavu.logger at DEBUG"/>
+      <flow-ref name="db-mapped-select" doc:name="Run the failing query"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The type" expression="#[vars.errorEvent.'error.type']" is="#[MunitTools::equalTo('APP:LOOKUP')]"/>
+      <munit-tools:assert-that doc:name="The description holds the value" expression="#[vars.description contains 'jane@example.com']" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="No message" expression="#[vars.errorEvent.'exception.message' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="No stack trace" expression="#[vars.errorEvent.'exception.stacktrace' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="No value" expression='#[(write(vars.errorEvent, "application/json") as String) contains "jane@example.com"]' is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
+  <flow name="db-mapped-wrong-type">
+    <try doc:name="Handle">
+      <db:select config-ref="db-h2" doc:name="Not a select">
+          <error-mapping sourceType="ANY" targetType="APP:LOOKUP"/>
+          <db:sql>UPDATE customers SET email = 'jane@example.com'</db:sql>
+        </db:select>
+      <error-handler>
+        <on-error-continue logException="false" doc:name="Handle">
+          <set-variable variableName="description" value="#[error.description]" doc:name="The description"/>
+          <tenavu-logger:log-json level="DEBUG" tracePoint="error" message="#['The call failed']" eventName="db-mapped-wrong-type" target="errorEvent" doc:name="Log the error at DEBUG"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+  <munit:test name="database-error-mapped-without-sql-exception" description="Re-typed database error with no SQLException">
+    <munit:execution>
+      <set-variable variableName="debug" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger", "DEBUG")]' doc:name="tenavu.logger at DEBUG"/>
+      <flow-ref name="db-mapped-wrong-type" doc:name="Run the failing query"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The type" expression="#[vars.errorEvent.'error.type']" is="#[MunitTools::equalTo('APP:LOOKUP')]"/>
+      <munit-tools:assert-that doc:name="The description holds the value" expression="#[vars.description contains 'jane@example.com']" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="No message" expression="#[vars.errorEvent.'exception.message' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="No stack trace" expression="#[vars.errorEvent.'exception.stacktrace' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that doc:name="No value" expression='#[(write(vars.errorEvent, "application/json") as String) contains "jane@example.com"]' is="#[MunitTools::equalTo(false)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <flow name="db-retried-other-error">
+    <try doc:name="Handle">
+      <until-successful maxRetries="1" millisBetweenRetries="10" doc:name="Retry">
+        <raise-error type="APP:UNAVAILABLE" description="Not available" doc:name="No database"/>
+      </until-successful>
+      <error-handler>
+        <on-error-continue logException="false" doc:name="Handle">
+          <tenavu-logger:log-json tracePoint="error" message="#['The call failed']" target="errorEvent" doc:name="Log the error"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+  <munit:test name="other-error-after-retries" description="Another error after retries keeps its message">
+    <munit:execution>
+      <flow-ref name="db-retried-other-error" doc:name="Run"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The type" expression="#[vars.errorEvent.'error.type']" is="#[MunitTools::equalTo('MULE:RETRY_EXHAUSTED')]"/>
+      <munit-tools:assert-that doc:name="The message stays" expression="#[vars.errorEvent.'exception.message' != null]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+
   <!-- outbound-request-logging: Several operations in one scope -->
 
   <flow name="run-database-then-file">

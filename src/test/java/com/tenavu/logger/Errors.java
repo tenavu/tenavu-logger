@@ -21,6 +21,52 @@ final class Errors {
     return cause;
   }
 
+  /** The runtime's own error class, which also holds what a retry gave up on. */
+  public interface Suppressing extends Error {
+    List<Error> getSuppressedErrors();
+  }
+
+  static Error suppressing(Error error, List<Error> suppressed) {
+    return new Suppressing() {
+      private static final long serialVersionUID = 1L;
+
+      @Override
+      public String getDescription() {
+        return error.getDescription();
+      }
+
+      @Override
+      public String getDetailedDescription() {
+        return error.getDetailedDescription();
+      }
+
+      @Override
+      public ErrorType getErrorType() {
+        return error.getErrorType();
+      }
+
+      @Override
+      public Throwable getCause() {
+        return error.getCause();
+      }
+
+      @Override
+      public Message getErrorMessage() {
+        return null;
+      }
+
+      @Override
+      public List<Error> getChildErrors() {
+        return error.getChildErrors();
+      }
+
+      @Override
+      public List<Error> getSuppressedErrors() {
+        return suppressed;
+      }
+    };
+  }
+
   static Error of(String namespace, String identifier, String description, String failingComponent,
       Throwable cause) {
     return of(namespace, identifier, description, failingComponent, cause, List.of());
