@@ -359,8 +359,7 @@ field has the property of the same meaning). `Shared.load` checks and loads them
   `tenavu.truncated`, after `tenavu.payload` and `tenavu.content` (contract section 1, "Size"; the
   [Limits](limits.md) says so for users). The size is measured on the JSON line.
 - Company files are read through an internal runtime API (ADR 1), and so is the declared
-  attributes type of a wrapped operation (ADR 9) and the error of a scope in a shared error handler
-  (ADR 11).
+  attributes type of a wrapped operation (ADR 9).
 - The automatic events depend on a registration MuleSoft does not document and, to know which flows
   can log a start, on an internal annotation of the components (ADR 10).
 - Limits: [Limits](limits.md) and
@@ -378,4 +377,4 @@ field has the property of the same meaning). `Shared.load` checks and loads them
 - [ADR 7](adr/0007-renderings-and-the-mdc.md): the renderings, and the fields in the MDC; superseded by ADR 8.
 - [ADR 8](adr/0008-json-only.md): one JSON line, and nothing in the thread context.
 - [ADR 10](adr/0010-automatic-events.md): automatic events, registered by `registry-bootstrap.properties`.
-- [ADR 11](adr/0011-error-of-a-scope-in-a-shared-handler.md): the error of a scope in a shared error handler is read from the runtime's chain executor.
+- [ADR 11](adr/0011-error-of-a-scope-in-a-shared-handler.md): the error of a scope in a shared error handler is handed to it by the processor interceptor.

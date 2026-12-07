@@ -346,7 +346,7 @@ public class LogOperations implements Initialisable {
     // The key the execution holds before the call, for both events.
     TracePointFields.Trail held = trail(null, null, null, correlation.getEventId(), warnings);
     // A scope has no error parameter: in a global handler its flow name needs the error.
-    Object handled = HandlerFlow.inHandler(location) ? HandlerFlow.errorOf(operations, warnings) : null;
+    Object handled = HandlerFlow.inHandler(location) ? HandlerFlow.handed(correlation.getEventId(), warnings) : null;
     new OutboundCall(new LogEvent(loaded.policy(), warnings), context(correlation, location, held, handled), warnings,
         new OutboundCall.Sink() {
           @Override

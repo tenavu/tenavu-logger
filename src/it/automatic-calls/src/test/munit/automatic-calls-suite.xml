@@ -269,4 +269,20 @@
       <munit-tools:assert-that doc:name="No handler name" expression='#[sizeOf(vars.events filter ((e) -> e."tenavu.flow.name" == "shared-handler"))]' is='#[MunitTools::equalTo(0)]'/>
     </munit:validation>
   </munit:test>
+
+  <munit:test name="proves-default-handler" description="Default handler">
+    <munit:execution>
+      <try doc:name="It propagates">
+        <flow-ref name="post-orders" doc:name="Run it"/>
+        <error-handler>
+          <on-error-continue doc:name="Caught"/>
+        </error-handler>
+      </try>
+    </munit:execution>
+    <munit:validation>
+      <flow-ref name="read-events" doc:name="Read the events"/>
+      <munit-tools:assert-that doc:name="The failing flow" expression='#[(vars.events filter ((e) -> e."tenavu.flow.name" == "post-orders" and e."tenavu.trace_point" == "error")) map ((e) -> e.body)]' is='#[MunitTools::equalTo(["failed"])]'/>
+      <munit-tools:assert-that doc:name="No handler name" expression='#[sizeOf(vars.events filter ((e) -> e."tenavu.flow.name" == "default-handler"))]' is='#[MunitTools::equalTo(0)]'/>
+    </munit:validation>
+  </munit:test>
 </mule>

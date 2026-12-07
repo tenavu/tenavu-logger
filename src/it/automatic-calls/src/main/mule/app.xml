@@ -51,6 +51,8 @@
 
   <file:config name="files" doc:name="Files"/>
 
+  <configuration defaultErrorHandler-ref="default-handler" doc:name="Default error handler"/>
+
   <flow name="service">
     <http:listener config-ref="listener" path="/service" doc:name="Service">
       <http:response statusCode="201"/>
@@ -354,6 +356,22 @@
       <vm:publish config-ref="queues" queueName="sent" doc:name="Publish in the handler"/>
     </on-error-continue>
   </error-handler>
+
+  <!-- The default handler of every flow with none of its own: it logs for post-orders only. -->
+  <error-handler name="default-handler">
+    <on-error-propagate doc:name="Default">
+      <choice doc:name="Only post-orders">
+        <when expression="#[vars.logTheFailure default false]">
+          <tenavu-logger:log tracePoint="error" message="failed" doc:name="Log in the default handler"/>
+        </when>
+      </choice>
+    </on-error-propagate>
+  </error-handler>
+
+  <flow name="post-orders">
+    <set-variable variableName="logTheFailure" value="#[true]" doc:name="Log it"/>
+    <raise-error type="APP:BOOM" doc:name="Fail"/>
+  </flow>
 
   <flow name="fails-to-the-shared-handler">
     <raise-error type="APP:BOOM" doc:name="Fail"/>

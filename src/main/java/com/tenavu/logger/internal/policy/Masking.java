@@ -50,7 +50,8 @@ final class Masking {
   private static final String MASKED_FIELDS = "tenavu.masked_fields";
   private static final String SUMMARY = "tenavu.summary";
   private static final String PROBLEM_CAUSES = "tenavu.problem.causes";
-  /** The members of a cause the contract does not mask (section 3, "In the log"). */
+  /** The members of a cause the contract does not mask (section 3, "In the log").
+   * "route" is an integer, the index of the composite's route, which the connector reads. */
   private static final Set<String> CAUSE_PASSES = Set.of("type", "status", "route");
   /** The patterns the event schema gives a summary's connector and error type, at most 64 long. */
   private static final Pattern CONNECTOR = Pattern.compile("[a-z][a-z0-9-]{0,63}");

@@ -2,15 +2,15 @@
  * tenavu.flow.name for a component of an error handler declared outside any flow (contract section
  * 1): its root container is the handler's name, so the name is that of the flow or sub-flow of the
  * error's failing component, or none. Measured on CE 4.9.0 (design.md of take-the-error-problem).
- * The log-request scope has no error parameter, so its error is read from the event the runtime's
- * chain executor holds: internal API. What can go wrong: on a runtime without that field the
- * events of the scope in such a handler have no flow name; nothing is thrown.
+ * The log-request scope has no error parameter, so the processor interceptor hands it the error of
+ * its event (ADR 11). What can go wrong: on a runtime that does not intercept the scope its events
+ * in such a handler have no flow name; nothing is thrown.
  */
 package com.tenavu.logger;
 
-import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -21,14 +21,13 @@ import org.mule.runtime.api.component.location.ComponentLocation;
 import org.mule.runtime.api.component.location.ConfigurationComponentLocator;
 import org.mule.runtime.api.component.location.LocationPart;
 import org.mule.runtime.api.component.location.Location;
-import org.mule.runtime.api.event.Event;
 import org.mule.runtime.api.message.Error;
 
 /** The flow name of an event. */
 final class HandlerFlow {
 
-  /** The field of the runtime's chain executors that holds the event the scope received. */
-  private static final String EVENT_FIELD = "originalEvent";
+  /** The errors of the log-request scopes running in a global handler, by event id. */
+  private static final Map<String, Object> HANDED = new ConcurrentHashMap<>();
 
   private HandlerFlow() {
   }
@@ -83,23 +82,32 @@ final class HandlerFlow {
     });
   }
 
-  /** The error of the event a scope received, from its chain; null when it cannot be read. */
-  static Object errorOf(Object chain, Warnings warnings) {
-    try {
-      for (Class<?> type = chain.getClass(); type != null; type = type.getSuperclass()) {
-        for (Field field : type.getDeclaredFields()) {
-          if (field.getName().equals(EVENT_FIELD)) {
-            field.setAccessible(true);
-            return field.get(chain) instanceof Event event ? event.getError().orElse(null) : null;
-          }
-        }
-      }
-      warnings.warn("flowName", "chain",
-          "tenavu.flow.name is left out: this runtime does not give the scope's error");
-    } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-      warnings.warn("flowName", "chain",
-          "tenavu.flow.name is left out: the scope's error could not be read (" + e.getClass().getName() + ")");
+  /**
+   * Runs a scope with the error of its event held under the event's id, for {@link #handed}; released
+   * however it ends. The SDK gives a scope no event, and the interceptor has it.
+   */
+  static <T> CompletableFuture<T> handing(String eventId, Object error, Supplier<CompletableFuture<T>> proceed) {
+    if (error == null) {
+      return proceed.get();
     }
-    return null;
+    HANDED.put(eventId, error);
+    CompletableFuture<T> running = null;
+    try {
+      running = proceed.get();
+    } finally {
+      if (running == null) {
+        HANDED.remove(eventId);
+      }
+    }
+    return running.whenComplete((result, thrown) -> HANDED.remove(eventId));
+  }
+
+  /** The error held for the scope running under this event id; null, with a warning, when none is. */
+  static Object handed(String eventId, Warnings warnings) {
+    Object error = HANDED.get(eventId);
+    if (error == null) {
+      warnings.warn("flowName", "scope", "tenavu.flow.name is left out: the scope's error was not handed to it");
+    }
+    return error;
   }
 }

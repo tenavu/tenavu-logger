@@ -25,9 +25,9 @@ what it does; this page is for the person who must know where it stops.
   of `log` and `log-json`: a failure raised by a processor of the handler itself, or an `error` the
   application replaces by something else, leaves no name. It is the flow of the failing processor,
   so a failure in a private flow shows the private flow, also on an end a shared handler writes.
-- The scope `log-request` in such a handler reads the error from a field of the runtime's chain
-  executor ([ADR 11](adr/0011-error-of-a-scope-in-a-shared-handler.md)): on a runtime without it
-  its events have no flow name, with a warning.
+- The scope `log-request` in such a handler is handed the error by the connector's processor
+  interceptor ([ADR 11](adr/0011-error-of-a-scope-in-a-shared-handler.md)): on a runtime that does
+  not intercept it, its events have no flow name, with a warning.
 - Business keys are kept in memory, for at most 10,000 executions with no end (past that the least
   recently used one is dropped, with one warning, and its later events have no key) and, apart from
   them, the last 1,000 ended ones. An `async` block that logs after more than 1,000 other executions
@@ -136,11 +136,9 @@ Also in this engine:
 What only a runtime or a module that is not here could show.
 
 - The error handling of `error` events was tried on Mule CE 4.9.0 only: no later runtime and no
-  enterprise runtime, where the flow name of a scope in a shared handler depends on internal API.
+  enterprise runtime.
 - `tenavu.upstream.body` was tried with the HTTP connector's errors only; another connector whose
   error carries a response with a status was not tried.
-- The default error handler (`defaultErrorHandler-ref`) was tried once by hand; the tests use a
-  global handler by `ref`, which behaved the same.
 
 - How Anypoint Studio shows the lists of values (whether a list still takes another text or an
   expression) and the help text: no test here opens Studio.

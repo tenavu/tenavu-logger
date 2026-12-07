@@ -118,7 +118,7 @@ text or an expression too.
 | Field | Example | Written as | What it is |
 |---|---|---|---|
 | `message` | `Order received` | `body` | The text of the event. The only required field |
-| `level` | `INFO` | `severity_text` | `TRACE`, `DEBUG`, `INFO` (default), `WARN` or `ERROR`; any other value is written as `INFO`, with a warning |
+| `level` | `INFO` | `severity_text` | `TRACE`, `DEBUG`, `INFO` (default), `WARN` or `ERROR`; any other value is written as `INFO`, with a warning. The status of a `problem` overrides it |
 | `tracePoint` | `server.start` | `tenavu.trace_point` | Where in the flow the event is written: [the trace points](#trace-points). Each one fills its own fields |
 | `eventName` | `order.received` | `otel.event.name` | A fixed, lowercase, dotted name, to search the logs by |
 | `processStage` | `payment_authorisation` | `tenavu.process.stage` | The business step, lowercase snake_case: `Card Authorisation` becomes `card_authorisation` |
@@ -223,7 +223,7 @@ it; a field it does not hold is left out, never guessed.
 | `client.end` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `tenavu.duration_ms`, `error.type` when the call failed, and the [fields per connector](#fields-per-connector); for `http` also `http.response.body.size` |
 | `producer.send` | `log-request` | `tenavu.connector`, `server.service.name`, the call's location, `messaging.system.name`, `tenavu.duration_ms`, `error.type` when it failed |
 | `internal` | `log` | nothing |
-| `error` | `log` | `error.type`, `exception.message` (masked, cut at 500 characters; never for a `DB` error, a `WSC:SOAP_FAULT` or an error with child errors (a composite error, `MULE:COMPOSITE_ROUTING`, from a scatter-gather or a parallel `foreach`) that holds one among them, at any depth (past 32 levels it counts as one, and so does a chain of more than 64 exceptions); never either for a database error under another type (a `SQLException` or a Database connector exception among its causes, or one of these errors among its suppressed errors, as after `until-successful`): their description repeats a row, a statement, the fault's reason or the message of a route), and the failing processor's location |
+| `error` | `log` | `error.type`, `exception.message` (masked, cut at 500 characters; never for a `DB` error, a `WSC:SOAP_FAULT` or an error with child errors (a composite error, `MULE:COMPOSITE_ROUTING`, from a scatter-gather or a parallel `foreach`) that holds one among them, at any depth (past 32 levels it counts as one, and so does a chain of more than 64 exceptions); never either for a database error under another type (a `SQLException` or a Database connector exception among its causes, or one of these errors among its suppressed errors, as after `until-successful`): their description repeats a row, a statement, the fault's reason or the message of a route), and the failing processor's location; for a database error `db.response.status_code` and `tenavu.db.vendor_code`; `tenavu.upstream.body`; with a `problem`, [its fields](#an-error-with-the-problem-you-answer) and `http.response.status_code` |
 
 The location of a call or of a failing processor is `code.file.path` (the Mule configuration file),
 `code.line.number` and `tenavu.component.path` (the path in the flow). It is found in the
@@ -611,8 +611,9 @@ and the rules). It is on by default; `tenavu.summary.enabled=false` turns it off
 - **Limits.** At most 20 stages, 20 calls and 5 causes; the rest are counted in `stages_omitted`,
   `calls_omitted` and `causes_omitted`, and a failed call takes the place of a successful one. A path
   over 256 characters, or another string over 64, is left out, never cut.
-- **Size.** On an event over 7168 bytes, after the payload, content and stack trace, the stages go,
-  then the successful calls, the other calls, the causes and then the whole summary.
+- **Size.** On an event over 7168 bytes, after the payload, content and stack trace,
+  `tenavu.upstream.body` and `tenavu.problem.causes` go, then the summary's stages, its successful
+  calls, the other calls, its causes and then the whole summary.
 - **Memory.** At most 20,000 stages, calls and logged errors are held across executions; past that the eldest
   execution loses its summary, with one warning. At the bound that is about 8 to 30 MB of heap
   ([measured](docs/performance.md#execution-summaries-held)).

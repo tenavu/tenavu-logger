@@ -34,7 +34,7 @@ A throwaway MUnit suite with the connector temporarily instrumented.
   that flow, so the caller never sees it.
 - **Error of a scope:** `log-request` has no `error` parameter and the SDK gives it no event. The
   chain it receives (`ImmutableProcessorChildContextChainExecutor`) holds it in the field
-  `originalEvent`, read by reflection ([ADR 11](../../../docs/adr/0011-error-of-a-scope-in-a-shared-handler.md)).
+  `originalEvent`, which only reflection reaches.
 - **`errorMessage` of an HTTP error:** with the default streaming it is a `CursorStreamProvider`, read
   with a cursor of our own, and the handler still reads the whole body. With
   `non-repeatable-stream` it is a plain `InputStream`, which is not read.
@@ -42,3 +42,6 @@ A throwaway MUnit suite with the connector temporarily instrumented.
   message and status, is its suppressed error.
 - **Composite:** the error's message is the routing result, with no response attributes, and each
   child holds its own response.
+
+After review, the scope does not read that field: the processor interceptor hands it the error of its
+event, through public API, with the automatic events on or off (ADR 11).
