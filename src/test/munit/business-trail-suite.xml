@@ -413,7 +413,7 @@
   <!-- business-trail: Sent -->
 
   <flow name="bt-sender">
-    <tenavu-logger:log-to-target tracePoint="server.start" businessKey=" ORD-1 " message="start" eventName="bt.sent" target="event" doc:name="Start"/>
+    <tenavu-logger:log-json tracePoint="server.start" businessKey=" ORD-1 " message="start" eventName="bt.sent" target="event" doc:name="Start"/>
     <set-variable variableName="key" value="#[vars.event.'tenavu.business.key']" doc:name="The key the events hold"/>
     <http:request config-ref="bt-self" method="GET" path="/bt/stock" doc:name="Call with the key">
       <http:headers>#[TenavuLogger::businessHeaders(vars.key)]</http:headers>

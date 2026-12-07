@@ -32,7 +32,7 @@
 
   <flow name="rnd-headers">
     <http:listener config-ref="rnd-listener" path="/rnd/headers" doc:name="Listener"/>
-    <tenavu-logger:log-to-target level="DEBUG" tracePoint="server.start" message="Own list" target="event" doc:name="Server start at DEBUG"/>
+    <tenavu-logger:log-json level="DEBUG" tracePoint="server.start" message="Own list" target="event" doc:name="Server start at DEBUG"/>
     <set-payload value="#[vars.event]" doc:name="Answer with the event"/>
   </flow>
 

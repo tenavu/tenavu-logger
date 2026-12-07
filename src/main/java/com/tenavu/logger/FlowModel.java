@@ -247,7 +247,7 @@ final class FlowModel {
   }
 
   private static boolean isLog(String namespace, String name) {
-    return "tenavu-logger".equals(namespace) && ("log".equals(name) || "log-to-target".equals(name));
+    return "tenavu-logger".equals(namespace) && ("log".equals(name) || "log-json".equals(name));
   }
 
   private static boolean isFlowRef(String namespace, String name) {

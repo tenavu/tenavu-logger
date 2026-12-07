@@ -66,7 +66,7 @@ class SchemaIT {
         assertEquals(Set.of("name"), parameters(element).keySet());
       }
     }
-    assertEquals(Set.of("log", "log-to-target", "log-request"), topLevel.keySet(), topLevel.toString());
+    assertEquals(Set.of("log", "log-json", "log-request"), topLevel.keySet(), topLevel.toString());
     assertEquals(List.of("config"), others);
 
     String scope = topLevel.remove("log-request");
@@ -79,7 +79,7 @@ class SchemaIT {
       Element type = complexType(root, operation.getValue());
       Map<String, Boolean> parameters = parameters(type);
       List<String> expected = new ArrayList<>(PARAMETERS);
-      if (operation.getKey().equals("log-to-target")) {
+      if (operation.getKey().equals("log-json")) {
         expected.add("target");
         expected.add("targetValue");
       }

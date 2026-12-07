@@ -143,7 +143,7 @@
     </munit:validation>
   </munit:test>
 
-  <munit:test name="proves-log-to-target" description="Log to target">
+  <munit:test name="proves-log-json" description="Log to target">
     <munit:execution>
       <set-payload value='#[output application/json --- {order: "A-7"}]' doc:name="A body"/>
       <flow-ref name="to-target" doc:name="Run"/>

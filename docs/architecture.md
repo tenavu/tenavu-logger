@@ -16,7 +16,7 @@ flowchart LR
   company["Company jar<br/>policies and packs"]
   contract["tenavu-contract<br/>schemas, vectors, uk pack"]
   logs["Application's log4j2<br/>logger tenavu.logger and its children"]
-  app -- "log, log-to-target, log-request" --> connector
+  app -- "log, log-json, log-request" --> connector
   app -- "policy and properties" --> connector
   company -- "extends, packs" --> connector
   contract -. "pinned copies" .-> connector
@@ -272,9 +272,9 @@ sequenceDiagram
 | `TraceFunctions` | the two DataWeave functions that give the business key of a call |
 | `BusinessKey` | the key's value rule, how an expression's value is read, the data policy check and what may be sent |
 | `BusinessKeys` | the two bounded maps of keys by Mule event id: executions in progress and the last ended ones; the `client_id` mark of the debug session sits in the same entries |
-| `DebugLines` | what `log` and `log-to-target` ask of the session: the client mark at a `server.start` and the extra line of an event, each behind the gate; the key is looked up only for business keys, or after a match |
+| `DebugLines` | what `log` and `log-json` ask of the session: the client mark at a `server.start` and the extra line of an event, each behind the gate; the key is looked up only for business keys, or after a match |
 | `DebugSession` | the properties of a debug session and their limits, the gate, the matching, the cap of lines for each value, and the write to `tenavu.logger.debug` |
-| `LogOperations` | `log`, `log-to-target` and the `log-request` scope, initialisation, once-only warnings; the parameters with default expressions |
+| `LogOperations` | `log`, `log-json` and the `log-request` scope, initialisation, once-only warnings; the parameters with default expressions |
 | `TracePoints`, `TracePointFields` | the nine trace points; what each fills from the references it is given (the fields, the outcome and its category, DEBUG extras); which business key an event has |
 | `ContextReader` | reads the attributes of other connectors by getter name, the `Method` cached per class |
 | `Triggers` | `tenavu.trigger` and `messaging.system.name` from the XML name of a flow's source |
@@ -349,7 +349,7 @@ sequenceDiagram
 - [ADR 1](adr/0001-policy-on-the-classpath.md): the policy is a file on the classpath, read through the application's class loader.
 - [ADR 2](adr/0002-synchronous-masking.md): masking runs in the caller's thread, with a cheap pre-check.
 - [ADR 3](adr/0003-shipped-packs-cannot-be-replaced.md): a shipped pack cannot be replaced.
-- [ADR 4](adr/0004-two-operations.md): two operations, `log` and `log-to-target`.
+- [ADR 4](adr/0004-two-operations.md): two operations, `log` and `log-json`.
 - [ADR 5](adr/0005-scope-around-outbound-calls.md): the scope around outbound calls.
 - [ADR 6](adr/0006-context-from-default-parameters.md): the trace point context comes from parameters with default expressions, and the start of a flow from a static map.
 - [ADR 9](adr/0009-declared-attributes-type.md): the attributes after a call are read as the operation's declared type allows, from the runtime's extension model.

@@ -130,7 +130,7 @@ The property `tenavu.business_key.adopt` (`true` or `false`) SHALL say whether a
 `TenavuLogger::businessHeaders(value)` SHALL return `{"x-tenavu-business-key": v}` and `TenavuLogger::businessProperties(value)` `{"tenavu_business_key": v}`, `v` being the value after the value rule, as a string. Each SHALL return `{}`, never an error, when the rule leaves the value out, it holds a comma, it holds a character outside printable ASCII or it matches a floor or neutral detector.
 
 #### Scenario: Sent
-- **WHEN** an `http:request` has `TenavuLogger::businessHeaders(vars.key)` in its headers, `vars.key` being read from the target of `log-to-target` at `server.start`
+- **WHEN** an `http:request` has `TenavuLogger::businessHeaders(vars.key)` in its headers, `vars.key` being read from the target of `log-json` at `server.start`
 - **THEN** the receiver gets the header `x-tenavu-business-key` with the key the events hold
 
 #### Scenario: Nothing to send

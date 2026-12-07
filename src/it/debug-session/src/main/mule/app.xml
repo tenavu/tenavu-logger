@@ -64,7 +64,7 @@
 
   <flow name="to-target">
     <tenavu-logger:log tracePoint="server.start" businessKey="ORDER-8841" loggerCategory="orders" eventName="ds.target.start" message="start" doc:name="Start"/>
-    <tenavu-logger:log-to-target tracePoint="server.end" loggerCategory="orders" eventName="ds.target.end" message="end" target="logged" doc:name="End to a variable"/>
+    <tenavu-logger:log-json tracePoint="server.end" loggerCategory="orders" eventName="ds.target.end" message="end" target="logged" doc:name="End to a variable"/>
   </flow>
 
   <!-- tenavu.logger.loud is at DEBUG: the original is written at DEBUG, and there is one line only. -->

@@ -109,7 +109,7 @@ An execution SHALL match when its correlation id, the `tenavu.business.key` its 
 - **THEN** its events are as without a session
 
 ### Requirement: The extra line
-For each event of a matched execution, a connector SHALL write one more event: the same trace point and fields, severity `DEBUG`, what `DEBUG` adds at that trace point, and `tenavu.debug_session` `true`, with no `tenavu.summary`. It SHALL be written whether or not the original is, SHALL take, record and release nothing, and SHALL NOT be returned or put in a target by `log-to-target`.
+For each event of a matched execution, a connector SHALL write one more event: the same trace point and fields, severity `DEBUG`, what `DEBUG` adds at that trace point, and `tenavu.debug_session` `true`, with no `tenavu.summary`. It SHALL be written whether or not the original is, SHALL take, record and release nothing, and SHALL NOT be returned or put in a target by `log-json`.
 
 #### Scenario: Below the level
 - **WHEN** a matched execution logs an event at `INFO` and `tenavu.logger.server` is at `WARN`
@@ -120,7 +120,7 @@ For each event of a matched execution, a connector SHALL write one more event: t
 - **THEN** the end's duration and summary are those of an unmatched one, and the extra lines carry the original's duration and no summary
 
 #### Scenario: Log to target
-- **WHEN** `log-to-target` runs in a matched execution
+- **WHEN** `log-json` runs in a matched execution
 - **THEN** the target holds the original event only
 
 ### Requirement: Automatic events

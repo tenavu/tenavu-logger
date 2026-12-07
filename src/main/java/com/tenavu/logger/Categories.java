@@ -33,7 +33,7 @@ final class Categories {
   }
 
   /**
-   * The logger of an event of log or log-to-target. A trace point the event does not keep (an
+   * The logger of an event of log or log-json. A trace point the event does not keep (an
    * unknown one, or one only the scope writes) counts as none.
    */
   Logger operation(String tracePoint, String loggerCategory, Warnings warnings) {

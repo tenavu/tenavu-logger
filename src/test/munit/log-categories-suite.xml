@@ -68,7 +68,7 @@
     <tenavu-logger:log tracePoint="consumer.start" eventName="#[vars.run ++ '.consumerstart']" message="m" doc:name="consumer.start"/>
     <tenavu-logger:log tracePoint="error" eventName="#[vars.run ++ '.error']" message="m" doc:name="error"/>
     <tenavu-logger:log tracePoint="server.end" eventName="#[vars.run ++ '.serverend']" message="m" doc:name="server.end"/>
-    <tenavu-logger:log-to-target tracePoint="internal" eventName="#[vars.run ++ '.target']" message="m" target="kept" doc:name="To a target"/>
+    <tenavu-logger:log-json tracePoint="internal" eventName="#[vars.run ++ '.target']" message="m" target="kept" doc:name="To a target"/>
     <tenavu-logger:log-request eventName="#[vars.run ++ '.http']" doc:name="An HTTP call">
       <http:request config-ref="cat-self" method="GET" path="/categories/answer" doc:name="Call"/>
     </tenavu-logger:log-request>
@@ -131,7 +131,7 @@
     <munit:execution>
       <set-variable variableName="run" value="cat.own" doc:name="Run"/>
       <tenavu-logger:log tracePoint="internal" loggerCategory="orders.payment" eventName="cat.own.log" message="m" doc:name="log"/>
-      <tenavu-logger:log-to-target tracePoint="internal" loggerCategory="orders.payment" eventName="cat.own.target" message="m" target="kept" doc:name="log-to-target"/>
+      <tenavu-logger:log-json tracePoint="internal" loggerCategory="orders.payment" eventName="cat.own.target" message="m" target="kept" doc:name="log-json"/>
       <tenavu-logger:log-request loggerCategory="orders.payment" eventName="cat.own.scope" doc:name="The scope">
         <http:request config-ref="cat-self" method="GET" path="/categories/answer" doc:name="Call"/>
       </tenavu-logger:log-request>
@@ -224,7 +224,7 @@
     <munit:execution>
       <set-variable variableName="off" value='#[java!com::tenavu::logger::Levels::set("tenavu.logger.internal", "OFF")]' doc:name="internal off"/>
       <set-variable variableName="run" value="cat.off" doc:name="Run"/>
-      <tenavu-logger:log-to-target tracePoint="internal" eventName="cat.off.target" message="kept" target="kept" doc:name="To a target"/>
+      <tenavu-logger:log-json tracePoint="internal" eventName="cat.off.target" message="kept" target="kept" doc:name="To a target"/>
       <tenavu-logger:log eventName="cat.off.other" message="m" doc:name="Another logger still writes"/>
     </munit:execution>
     <munit:validation>

@@ -1,6 +1,6 @@
 /*
  * The two operations and the scope. Why two operations: an operation that returns a value
- * replaces the payload when it has no target, so "log" returns nothing and "log-to-target"
+ * replaces the payload when it has no target, so "log" returns nothing and "log-json"
  * returns the event. "log-request" wraps an outbound call (OutboundCall); it lives here to
  * share the properties, the policy and the warnings (ADR 5).
  *
@@ -209,7 +209,7 @@ public class LogOperations implements Initialisable {
   // A String with a strict media type: Mule then adds no parameter besides target and
   // targetValue (no outputMimeType, no streamingStrategy).
   @MediaType(MediaType.APPLICATION_JSON)
-  public String logToTarget(CorrelationInfo correlation, ComponentLocation location,
+  public String logJson(CorrelationInfo correlation, ComponentLocation location,
       @Optional(defaultValue = "INFO") String level,
       TypedValue<String> message,
       @Optional String eventName,

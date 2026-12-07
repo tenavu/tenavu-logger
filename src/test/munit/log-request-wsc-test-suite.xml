@@ -74,7 +74,7 @@
   <error-handler name="wsc-handle-the-fault">
     <on-error-continue type="WSC:SOAP_FAULT" logException="false" doc:name="Handle the fault">
       <set-variable variableName="handled" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Remember"/>
-      <tenavu-logger:log-to-target level="DEBUG" tracePoint="error" message="#['The call failed']" eventName="#[vars.marker ++ '.error']" target="errorEvent" doc:name="Log the error at DEBUG"/>
+      <tenavu-logger:log-json level="DEBUG" tracePoint="error" message="#['The call failed']" eventName="#[vars.marker ++ '.error']" target="errorEvent" doc:name="Log the error at DEBUG"/>
     </on-error-continue>
   </error-handler>
 

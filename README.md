@@ -55,7 +55,7 @@ of your runtime.
 | Operation | What it does |
 |---|---|
 | `tenavu-logger:log` | writes one event; the Mule message is not changed |
-| `tenavu-logger:log-to-target` | writes the same event and returns its JSON as `application/json`, also when the level is not enabled. Use `target`: without it the event replaces the payload |
+| `tenavu-logger:log-json` | writes the same event and returns its JSON as `application/json`, also when the level is not enabled. Use `target`: without it the event replaces the payload |
 | `tenavu-logger:log-request` | a scope around an outbound call: see [below](#the-scope-around-an-outbound-call) |
 
 A flow writes the trace point and the message; the rest comes from the Mule event:
@@ -72,7 +72,7 @@ A flow writes the trace point and the message; the rest comes from the Mule even
     </error-handler>
 </flow>
 
-<tenavu-logger:log-to-target level="ERROR" message="#[error.description]" target="event"/>
+<tenavu-logger:log-json level="ERROR" message="#[error.description]" target="event"/>
 ```
 
 | Parameter | Event field | Note |
@@ -92,7 +92,7 @@ A flow writes the trace point and the message; the rest comes from the Mule even
 | `messageAttributes` | | Advanced tab, default `#[attributes]`: the attributes of the message, read for the fields of `server.start` (an HTTP request) and `consumer.start` (a VM message), and for the [business key received](#business-key) |
 | `error` | | Advanced tab, default `#[error]`: read on `error`, `server.end` and `consumer.end`, where it is also the error of the [execution summary](#execution-summary) |
 | `status` | `http.response.status_code` | Advanced tab, default `#[vars.httpStatus]`, used on `server.end`: a whole number from 100 to 599, or a string of three digits. Anything else is left out, with a warning. Set the variable in the flow, or give `status` |
-| `target`, `targetValue` | | `log-to-target` only, as in any Mule operation |
+| `target`, `targetValue` | | `log-json` only, as in any Mule operation |
 
 The event also holds `timestamp`, `service.name` (the application name), `service.version`,
 `deployment.environment.name`, `tenavu.contract.version`, `tenavu.correlation_id`,
@@ -197,9 +197,9 @@ wins:
 A level in the configuration only lets an event through: the event's own `level` still says how it
 is written, so `DEBUG` extras need a call or an operation written at `level="DEBUG"`. Whether an
 event is written, and what is read only for `DEBUG` and `TRACE`, follows the level of the event's
-own logger. `log-to-target` returns the event whatever that level is.
+own logger. `log-json` returns the event whatever that level is.
 
-**Your own category.** `loggerCategory="orders.payment"` on `log`, `log-to-target` or `log-request`
+**Your own category.** `loggerCategory="orders.payment"` on `log`, `log-json` or `log-request`
 replaces the whole suffix: `tenavu.logger.orders.payment`, for both events of the scope. It is words
 of `a-z`, `0-9`, `_` and `-` joined by `.`, at most 64 characters; another value is ignored, with a
 warning that does not repeat it, and the event goes to the logger of its trace point. It takes a
@@ -346,7 +346,7 @@ Give the key once, at the start of the flow:
 ```xml
 <flow name="orders-main">
     <http:listener config-ref="api" path="/orders"/>
-    <tenavu-logger:log-to-target tracePoint="server.start" message="Order received"
+    <tenavu-logger:log-json tracePoint="server.start" message="Order received"
         businessKey="#[payload.orderId]" target="start"/>
     <flow-ref name="create-order"/>
     <tenavu-logger:log tracePoint="server.end" message="Order answered"/>
@@ -439,7 +439,7 @@ and the rules). It is on by default; `tenavu.summary.enabled=false` turns it off
 
 | Part | Holds |
 |---|---|
-| `stages` | the `processStage` of the execution's `log`, `log-to-target` and `log-request`, in order; a stage equal to the one before it is there once; the end's own is not added |
+| `stages` | the `processStage` of the execution's `log`, `log-json` and `log-request`, in order; a stage equal to the one before it is there once; the end's own is not added |
 | `calls` | one entry for each call of a `log-request` or of the [automatic calls](#automatic-events), publishes included, in the order they finished: `tenavu.connector`, `server.service.name`, `tenavu.duration_ms`, `error.type`, `tenavu.component.path`, `code.file.path`, `code.line.number`, and `http.response.status_code`, `db.response.status_code` or `rpc.status_code`. What a call does not give is left out |
 | `error` | the error the end is given (the `error` parameter of a hand-written end; the one that left the flow on an automatic end): `error.type`, `tenavu.component.path`, `code.file.path`, `code.line.number`, and `causes` for the errors of a `scatter-gather` and others with child errors |
 
@@ -524,7 +524,7 @@ warning, so an application that restarts after the end of its session starts as 
 - **No empty line.** None for an original written at `DEBUG` or `TRACE`, and none when `DEBUG` adds
   no field (an `internal` event with no headers and no payload).
 - **It takes nothing.** It starts, records and releases nothing: not the duration, not the summary
-  and not the business key. `log-to-target` never returns it.
+  and not the business key. `log-json` never returns it.
 - **Automatic events.** The extra line of an automatic `client.start` has the payload only when the
   sending parameter in the XML is written as the literal `#[payload]` (`<http:body>#[payload]</http:body>`:
   `#[ payload ]`, an expression, or a body left out has none, whatever the default); the payload of
