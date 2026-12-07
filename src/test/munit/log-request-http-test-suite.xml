@@ -416,4 +416,42 @@
         is='#[MunitTools::containsString("payload is a stream that is not repeatable")]'/>
     </munit:validation>
   </munit:test>
+  <!-- outbound-request-logging: Response fields, what the call sends -->
+
+  <flow name="sent-bodies">
+    <set-payload value='#[output application/json --- {"order": "A-1", "note": "kept in the application"}]' doc:name="The message"/>
+    <tenavu-logger:log-request eventName="http.own.body" target="a" doc:name="The call builds its body">
+      <http:request config-ref="self" method="POST" path="/stock" doc:name="Call">
+        <http:body>#[output application/json --- {order: payload.order}]</http:body>
+      </http:request>
+    </tenavu-logger:log-request>
+    <tenavu-logger:log-request eventName="http.default.body" target="b" doc:name="The call sends the payload">
+      <http:request config-ref="self" method="POST" path="/stock" doc:name="Call"/>
+    </tenavu-logger:log-request>
+    <tenavu-logger:log-request eventName="http.named.payload" payload="#['four']" target="c" doc:name="The scope names the payload">
+      <http:request config-ref="self" method="POST" path="/stock" doc:name="Call">
+        <http:body>#['four']</http:body>
+      </http:request>
+    </tenavu-logger:log-request>
+  </flow>
+
+  <munit:test name="sent-body-size" description="The size on client.start is of what is sent, or absent">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="stock-service"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="sent-bodies" doc:name="Run the calls"/>
+    </munit:execution>
+    <munit:validation>
+      <set-variable variableName="marker" value="http.own.body" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="No size of another body" expression="#[vars.events[0].'http.request.body.size' == null and vars.events[0].'tenavu.media_type' == null]" is="#[MunitTools::equalTo(true)]"/>
+      <set-variable variableName="marker" value="http.default.body" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The payload is sent" expression="#[vars.events[0].'tenavu.media_type']" is="#[MunitTools::equalTo('application/json')]"/>
+      <set-variable variableName="marker" value="http.named.payload" doc:name="Marker"/>
+      <flow-ref name="find-http-events" doc:name="Find the events"/>
+      <munit-tools:assert-that doc:name="The scope's own payload" expression="#[vars.events[0].'http.request.body.size']" is="#[MunitTools::equalTo(4)]"/>
+    </munit:validation>
+  </munit:test>
 </mule>

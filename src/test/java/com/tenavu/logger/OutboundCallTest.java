@@ -608,4 +608,17 @@ class OutboundCallTest {
     assertTrue(warnings.stream().anyMatch(warning -> warning.startsWith("db.response.status_code|context|")),
         warnings.toString());
   }
+
+  @Test
+  @DisplayName("outbound-request-logging: a call that builds its body gives client.start no size of the payload")
+  void buildsBody() {
+    CallFields.Target request = new CallFields.Target("http", "request", null, false, AttributesRule.HTTP_ONLY, false);
+    CallFields.Target insert = new CallFields.Target("db", "insert", null, false, AttributesRule.HTTP_ONLY, false);
+    assertTrue(OutboundCall.buildsBody(request, Map.of(), Map.of("body", "#[{a: 1}]")));
+    assertTrue(OutboundCall.buildsBody(request, Map.of(), Map.of()));
+    assertFalse(OutboundCall.buildsBody(request, Map.of(), Map.of("body", "#[payload]")));
+    assertFalse(OutboundCall.buildsBody(request, Map.of("payload", "#[vars.a]"), Map.of("body", "#[{a: 1}]")));
+    assertFalse(OutboundCall.buildsBody(insert, Map.of(), Map.of()));
+    assertFalse(OutboundCall.buildsBody(CallFields.Target.NONE, Map.of(), Map.of()));
+  }
 }

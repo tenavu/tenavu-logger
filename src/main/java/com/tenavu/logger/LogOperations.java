@@ -91,6 +91,8 @@ public class LogOperations implements Initialisable {
   /** The operation each scope wraps and how its attributes are read, found at its first execution. */
   private final Targets targets = new Targets(() -> locator.findAllLocations(), this::extensions);
   private final CallFields callFields = new CallFields(reader);
+  /** Whether the call of each scope builds what it sends. */
+  private final Map<String, Boolean> ownBodies = new ConcurrentHashMap<>();
 
   private Shared.Loaded loaded;
 
@@ -344,7 +346,23 @@ public class LogOperations implements Initialisable {
             ? OutboundCall.Calls.of(STARTS, correlation.getEventId(), warnings)
             : OutboundCall.Calls.NONE,
         DEBUG.probe(correlation.getCorrelationId(), held.businessKey(), KEYS, correlation.getEventId()))
+        .ownBody(buildsBody(location.getLocation(), target))
         .run(operations, callback);
+  }
+
+  /** Read from the configuration once per scope (OutboundCall.buildsBody). */
+  private boolean buildsBody(String scope, CallFields.Target target) {
+    return ownBodies.computeIfAbsent(scope, path -> {
+      if (target.place() == null) {
+        return false;
+      }
+      try {
+        return OutboundCall.buildsBody(target, FlowModel.written(locator, path),
+            FlowModel.parameters(locator, target.place().path()));
+      } catch (RuntimeException | LinkageError e) {
+        return false;
+      }
+    });
   }
 
   /**
