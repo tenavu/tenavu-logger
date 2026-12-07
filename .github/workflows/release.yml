@@ -124,7 +124,9 @@ jobs:
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-        run: mvn -B -ntp clean deploy -Prelease -DskipTests -DskipMunitTests -DskipITs
+        # -s: .mvn/maven.config points Maven at a settings file with no server; the token is in the one
+        # setup-java wrote, and only the command line wins over maven.config.
+        run: mvn -B -ntp -s "$HOME/.m2/settings.xml" clean deploy -Prelease -DskipTests -DskipMunitTests -DskipITs
       - name: The version is on Maven Central
         env:
           TAG: ${{ github.ref_name }}
