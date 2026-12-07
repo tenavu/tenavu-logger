@@ -347,7 +347,7 @@ final class TracePointFields {
       }
       // A database's message repeats the row and the statement, a fault's is its reason, and a
       // stack trace prints every message of its causes (contract section 1, "The fields").
-      boolean quiet = repeatsData(error);
+      boolean quiet = repeatsData(error, warnings);
       if (!quiet) {
         put(fields, "exception.message", error.getDescription());
       }
@@ -378,11 +378,11 @@ final class TracePointFields {
    * looked at once, so a graph that shares them is not walked again; past a depth limit, or when
    * the suppressed errors cannot be read, it cannot tell, and it keeps the data out.
    */
-  static boolean repeatsData(Error error) {
-    return repeatsData(error, 0, Collections.newSetFromMap(new IdentityHashMap<>()));
+  static boolean repeatsData(Error error, Warnings warnings) {
+    return repeatsData(error, 0, Collections.newSetFromMap(new IdentityHashMap<>()), warnings);
   }
 
-  private static boolean repeatsData(Error error, int depth, Set<Error> seen) {
+  private static boolean repeatsData(Error error, int depth, Set<Error> seen, Warnings warnings) {
     if (repeatsData(error.getErrorType()) || fromDatabase(error.getCause())) {
       return true;
     }
@@ -391,9 +391,9 @@ final class TracePointFields {
       nested.addAll(error.getChildErrors());
     }
     if (RUNTIME_ERROR.has(error, "getSuppressedErrors")) {
-      // A failed read is warned by nobody here: leaving the data out is the answer either way.
-      if (!(RUNTIME_ERROR.read(error, "getSuppressedErrors", "error", (field, rule, text) -> {
-      }) instanceof List<?> suppressed)) {
+      // A failed read is warned: without it, every message would disappear with no sign why.
+      if (!(RUNTIME_ERROR.read(error, "getSuppressedErrors", "exception.message", warnings)
+          instanceof List<?> suppressed)) {
         return true;
       }
       for (Object one : suppressed) {
@@ -409,7 +409,7 @@ final class TracePointFields {
       return true;
     }
     for (Error one : nested) {
-      if (one != null && seen.add(one) && repeatsData(one, depth + 1, seen)) {
+      if (one != null && seen.add(one) && repeatsData(one, depth + 1, seen, warnings)) {
         return true;
       }
     }

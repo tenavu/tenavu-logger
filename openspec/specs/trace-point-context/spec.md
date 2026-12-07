@@ -222,7 +222,7 @@ The `error` trace point SHALL leave out `exception.message` and `exception.stack
 - **THEN** the first event has neither field, and the second is decided at once
 
 ### Requirement: A database error under another type
-The `error` trace point SHALL also leave out `exception.message` and `exception.stacktrace` when, whatever the error's type, a `java.sql.SQLException` or an exception of the Database connector is among its causes or their suppressed exceptions, or a suppressed error is one whose message is left out.
+The `error` trace point SHALL also leave out `exception.message` and `exception.stacktrace` when, whatever the error's type, a `java.sql.SQLException` or an exception of the Database connector is among its causes or their suppressed exceptions, or a suppressed error is one whose message is left out. More than 64 exceptions, or suppressed errors that cannot be read (with a warning), SHALL count as repeating data (contract §1 lists this case as not covered; the connector is stricter).
 
 #### Scenario: Database error after retries
 - **WHEN** a `db:select` inside `until-successful` fails and the handler of `MULE:RETRY_EXHAUSTED` logs `error` at DEBUG

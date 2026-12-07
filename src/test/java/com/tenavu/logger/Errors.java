@@ -62,6 +62,9 @@ final class Errors {
 
       @Override
       public List<Error> getSuppressedErrors() {
+        if (suppressed == null) {
+          throw new IllegalStateException("unreadable");
+        }
         return suppressed;
       }
     };

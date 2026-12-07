@@ -204,7 +204,7 @@ class ErrorPointTest {
     }
     org.mule.runtime.api.message.Error top = shared;
     assertTrue(org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(5),
-        () -> !TracePointFields.repeatsData(top)));
+        () -> !TracePointFields.repeatsData(top, (field, rule, message) -> { })));
   }
 
   @Test
@@ -234,6 +234,11 @@ class ErrorPointTest {
       assertFalse(event.has("exception.stacktrace"), trace.line);
       assertFalse(trace.line.contains("ana@example.com"), trace.line);
     }
+    // Suppressed errors that cannot be read: the message stays out, and a warning says why.
+    Trace unread = new Trace("error");
+    unread.error = Errors.suppressing(Errors.of("MULE", "RETRY_EXHAUSTED", leak, null, Errors.cause()), null);
+    assertFalse(unread.run().has("exception.message"));
+    assertFalse(unread.warnings.isEmpty());
     // A retry that gave up on another error keeps its description and its stack trace.
     Trace trace = new Trace("error").at(Severity.DEBUG);
     trace.error = Errors.suppressing(Errors.of("MULE", "RETRY_EXHAUSTED", "not found", null, Errors.cause()),
