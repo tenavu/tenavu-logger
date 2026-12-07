@@ -6,8 +6,8 @@ Each trace point of a flow fills its own context from the Mule event, so you wri
 and the message. A business key finds the events of one record across applications
 ([business trail](#the-business-trail)), and the end of each execution
 says what it did and where it failed ([execution summary](#execution-summary)). It follows the
-[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/5049e08/docs/contract.md)
-(commit `5049e08`, the pin of the files copied here; see [Testing and verification](docs/testing.md)).
+[tenavu contract](https://github.com/tenavu/tenavu-contract/blob/b6c096e/docs/contract.md)
+(commit `b6c096e`, the pin of the files copied here; see [Testing and verification](docs/testing.md)).
 
 **Status: nothing is published.** Build it from source.
 
@@ -613,7 +613,7 @@ and the rules). It is on by default; `tenavu.summary.enabled=false` turns it off
   over 256 characters, or another string over 64, is left out, never cut.
 - **Size.** On an event over 7168 bytes, after the payload, content and stack trace, the stages go,
   then the successful calls, the other calls, the causes and then the whole summary.
-- **Memory.** At most 20,000 stages and calls are held across executions; past that the eldest
+- **Memory.** At most 20,000 stages, calls and logged errors are held across executions; past that the eldest
   execution loses its summary, with one warning. At the bound that is about 8 to 30 MB of heap
   ([measured](docs/performance.md#execution-summaries-held)).
 - **Data.** The floor and the detectors run on every string of the summary when the end is built

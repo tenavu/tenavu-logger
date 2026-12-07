@@ -1,6 +1,6 @@
 7eee3544588bc356151049353c4467315ab30aff5bf2cb0884454ed1def72441  src/main/resources/com/tenavu/logger/packs/uk.yaml
 eae91668822bcdbcd9d2c47cfc42a10f7243139c483a1a2566ea8f5eb347caed  src/test/resources/contract/schemas/error-table.schema.json
-fe4d13549268d951c1b2eef65ee4efb9a9dfa8119921e9bb68a041d9210af409  src/test/resources/contract/schemas/log-event.schema.json
+438472fbfffb456603562ebd841f0ab35bbec0bcd3ef231dff67bc2eb6d08c0b  src/test/resources/contract/schemas/log-event.schema.json
 6ae9f55a542f7bee85fb5d99a6be7027052bdb87938def9dab3bbbf2695083f2  src/test/resources/contract/schemas/pack.schema.json
 d64625a8aeeb31c6824446d0d4a94c67621a936ea226326f8ead084da11defdf  src/test/resources/contract/schemas/policy.schema.json
 5562892bc2c7cc05ab2f758527933c05211a2fc798656bd56bc375d74c6dbda6  src/test/resources/contract/schemas/problem.schema.json
@@ -13,8 +13,8 @@ f22d664bec4a91af20dc667b7196f65c2be59bf4faac4760e5463b739696f4c0  src/test/resou
 92dc6efee3d45c485deff82f4794b4c7085530a92d5fe42fd6725e39288c942c  src/test/resources/contract/vectors/masking/uk-pack.json
 f3f96ef8ca3ce852ac887d4a2ef83e925efa95e6a6f36350119228c5eb0b5b12  src/test/resources/contract/vectors/packs/company.json
 596b7d9e4617b213f2fab79ceaa5ee81ba7d18a0f2497565ceda1885dbf8a4ec  src/test/resources/contract/vectors/trace-points/automatic.json
-61b4976205f2e9c703fd86fb6f53b4ead8b82019c9b17a8820a9bdc220371d6a  src/test/resources/contract/vectors/trace-points/call-fields.json
+4f9a408962e1f277134bf8616a71fb9d1448a7f9b4d5db7d79ec5555a3dad5d4  src/test/resources/contract/vectors/trace-points/call-fields.json
 ec79b4f7ebc2ceadd290aed32651fea1092b3a82c020b3046abed3f6a6100141  src/test/resources/contract/vectors/trace-points/debug-session.json
 ee917b21697050f623d9932a2b26f6e38bf6072eeea0778b361444c334da0410  src/test/resources/contract/vectors/trace-points/fields.json
 d88686910c1468bd7a868c940540087db05bfef9847eca1f0c7d7c35586fe163  src/test/resources/contract/vectors/trace-points/summary.json
-f495accb23687693fc5628838c9d2001b8332e57c5c0c3bd9243e29f49c8c7e8  src/test/resources/contract/vectors/vectors.schema.json
+a8919afcf9eb49137d0861e8510eef3e34246c8ea9ce6877febd4271d107b8ba  src/test/resources/contract/vectors/vectors.schema.json
