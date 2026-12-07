@@ -127,6 +127,32 @@ final class OutboundCall {
   private final DebugSession.Probe debug;
   /** What the extra line of client.start reads as the payload, when it is not the scope's own; null for none. */
   private final Supplier<ContentReader.Source> debugSent;
+  /** The call builds what it sends: client.start says nothing of the scope's payload. */
+  private boolean ownBody;
+
+  /**
+   * Whether the call sends something else than the scope's {@code payload}: the operation has a
+   * parameter for what it sends, that parameter is not {@code #[payload]}, and the scope's XML does
+   * not name a payload of its own. A parameter that cannot be read counts as something else: no
+   * size is better than a wrong one.
+   */
+  static boolean buildsBody(CallFields.Target target, Map<?, ?> scopeWritten, Map<?, ?> configured) {
+    if (target.connector() == null || scopeWritten.containsKey("payload")) {
+      return false;
+    }
+    String parameter = AutomaticEvents.sent(target.connector(), target.operation());
+    if (parameter == null) {
+      return false;
+    }
+    Object value = configured.get(parameter);
+    return value == null || !"#[payload]".equals(value.toString());
+  }
+
+  /** Leaves the scope's payload out of client.start and of its extra line. */
+  OutboundCall ownBody(boolean builds) {
+    this.ownBody = builds;
+    return this;
+  }
 
   OutboundCall(LogEvent events, LogEvent.Context context, Warnings warnings, Sink sink, Severity level,
       Parameters parameters) {
@@ -193,12 +219,14 @@ final class OutboundCall {
       TracePointFields.Derived[] start = new TracePointFields.Derived[1];
       Supplier<TracePointFields.Derived> derived = () -> {
         if (start[0] == null) {
-          start[0] = callFields.start(parameters.target(), parameters.peer(), parameters.held());
+          start[0] = callFields.start(parameters.target(), parameters.peer(),
+              ownBody ? TracePointFields.Held.NONE : parameters.held());
         }
         return start[0];
       };
       write(level, TracePoints.CLIENT_START, "Request started", null, null, derived, severity -> derived.get(),
-          parameters::payload, debugSent != null ? debugSent : parameters::payload);
+          ownBody ? null : parameters::payload,
+          ownBody ? null : debugSent != null ? debugSent : parameters::payload);
     }
   }
 

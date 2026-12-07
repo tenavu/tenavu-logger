@@ -72,7 +72,7 @@
     <!-- What the MUnit suites write; EmittedLineIT reads the events. -->
     <tenavu.logger.lines>${project.build.directory}/tenavu-logger-lines.log</tenavu.logger.lines>
     <tenavu.warnings>${project.build.directory}/tenavu-warnings.log</tenavu.warnings>
-    <!-- The JSON that log-to-target returned in the suites, one event a line, for EmittedLineIT. -->
+    <!-- The JSON that log-json returned in the suites, one event a line, for EmittedLineIT. -->
     <tenavu.logger.targets>${project.build.directory}/tenavu-logger-targets.log</tenavu.logger.targets>
     <mule-vm-connector.version>2.0.1</mule-vm-connector.version>
     <!-- The connectors of the fields per connector, for the MUnit suites only. DB 1.16.3 and WSC

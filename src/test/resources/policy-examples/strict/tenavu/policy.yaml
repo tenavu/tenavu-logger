@@ -1,0 +1,5 @@
+tenavu_policy: 1
+mode: strict
+allow:
+  - content.orderId
+  - content.amount

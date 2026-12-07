@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted (2026-12-03), with the change `add-log-operation`.
+Accepted (2026-12-03), with the change `add-log-operation`. Since `connector-ergonomics`
+(2026-12-07) the second operation is named `log-json`; the decision is unchanged.
 
 ## Context
 

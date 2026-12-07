@@ -1,0 +1,4 @@
+tenavu_pack: 1
+name: acme-retail
+names:
+  personal: [nickname, loyaltyId]

@@ -1,5 +1,5 @@
 /*
- * Every line the MUnit suites wrote to tenavu.logger, and every JSON event that log-to-target
+ * Every line the MUnit suites wrote to tenavu.logger, and every JSON event that log-json
  * returned in them, validated against the pinned schema. Why: this is what an application's log
  * holds and what a target holds, and the files also prove the suites ran: a suite folder that is
  * not copied only warns, and the build would stay green.
@@ -21,7 +21,7 @@ class EmittedLineIT {
 
   /** The events the suites of src/test/munit write at an enabled level; raise it with them. */
   private static final int LINES_THE_SUITES_WRITE = 166;
-  /** The events the suites keep from log-to-target; raise it with them. */
+  /** The events the suites keep from log-json; raise it with them. */
   private static final int TARGETS_THE_SUITES_KEEP = 8;
 
   @Test
@@ -36,7 +36,7 @@ class EmittedLineIT {
   }
 
   @Test
-  @DisplayName("Target: the JSON behind log-to-target is a valid event")
+  @DisplayName("Target: the JSON behind log-json is a valid event")
   void everyTargetIsAValidEvent() throws IOException {
     Path file = Path.of(System.getProperty("tenavu.logger.targets"));
     assertTrue(Files.isRegularFile(file), "the MUnit suites kept no target event: " + file);

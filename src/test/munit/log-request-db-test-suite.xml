@@ -117,7 +117,7 @@ INSERT INTO customers VALUES (3, 'Caio', 'caio@example.com');]]></db:sql>
       <error-handler>
         <on-error-continue type="DB:QUERY_EXECUTION" logException="false" doc:name="Handle by type">
           <set-variable variableName="handled" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]" doc:name="Remember"/>
-          <tenavu-logger:log-to-target level="DEBUG" tracePoint="error" message="#['The call failed']" eventName="#[vars.marker ++ '.error']" target="errorEvent" doc:name="Log the error at DEBUG"/>
+          <tenavu-logger:log-json level="DEBUG" tracePoint="error" message="#['The call failed']" eventName="#[vars.marker ++ '.error']" target="errorEvent" doc:name="Log the error at DEBUG"/>
         </on-error-continue>
       </error-handler>
     </try>

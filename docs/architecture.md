@@ -16,7 +16,7 @@ flowchart LR
   company["Company jar<br/>policies and packs"]
   contract["tenavu-contract<br/>schemas, vectors, uk pack"]
   logs["Application's log4j2<br/>logger tenavu.logger and its children"]
-  app -- "log, log-to-target, log-request" --> connector
+  app -- "log, log-json, log-request" --> connector
   app -- "policy and properties" --> connector
   company -- "extends, packs" --> connector
   contract -. "pinned copies" .-> connector
@@ -262,6 +262,25 @@ sequenceDiagram
 - **Failures.** Matching and writing catch what they can and warn with the class only; a value of
   a property is never in a message.
 
+## The settings: the element and the properties
+
+The settings of an application come from the properties (`tenavu.*`) and, when it has one, from the
+global element `tenavu-logger:config` (`internal/TenavuLoggerConfig`, optional, seven fields; each
+field has the property of the same meaning). `Shared.load` checks and loads them as one `Shared.Loaded`:
+
+- The data policy and every value the properties give are loaded and checked at deployment, as
+  before. A wrong property fails the deployment.
+- The runtime builds an extension's configuration after the extension's own objects, so at
+  `initialise` the element's values are not there (measured on Mule CE 4.9.0: the configuration
+  provider is absent then and present at the first event; the component locator lists the element
+  but gives no parameters). With an element in the application, `Loaded` reads its values once, at
+  its first use, through the extension manager, and puts them in front of the properties
+  (`Shared.overlay`). Without one, everything is final at deployment.
+- A value the element and a property both give, and that differs, or a missing environment, makes
+  `Loaded.usable()` false: one warning, no event, and no flow raises an error (`log` returns, `log-json`
+  returns nothing, the scope runs its chain). Operations, the scope and the automatic events read
+  the element the same way, so there is one place for the final values.
+
 ## Module map
 
 `src/main/java/com/tenavu/logger/`:
@@ -272,9 +291,9 @@ sequenceDiagram
 | `TraceFunctions` | the two DataWeave functions that give the business key of a call |
 | `BusinessKey` | the key's value rule, how an expression's value is read, the data policy check and what may be sent |
 | `BusinessKeys` | the two bounded maps of keys by Mule event id: executions in progress and the last ended ones; the `client_id` mark of the debug session sits in the same entries |
-| `DebugLines` | what `log` and `log-to-target` ask of the session: the client mark at a `server.start` and the extra line of an event, each behind the gate; the key is looked up only for business keys, or after a match |
+| `DebugLines` | what `log` and `log-json` ask of the session: the client mark at a `server.start` and the extra line of an event, each behind the gate; the key is looked up only for business keys, or after a match |
 | `DebugSession` | the properties of a debug session and their limits, the gate, the matching, the cap of lines for each value, and the write to `tenavu.logger.debug` |
-| `LogOperations` | `log`, `log-to-target` and the `log-request` scope, initialisation, once-only warnings; the parameters with default expressions |
+| `LogOperations` | `log`, `log-json` and the `log-request` scope, initialisation, once-only warnings; the parameters with default expressions |
 | `TracePoints`, `TracePointFields` | the nine trace points; what each fills from the references it is given (the fields, the outcome and its category, DEBUG extras); which business key an event has |
 | `ContextReader` | reads the attributes of other connectors by getter name, the `Method` cached per class |
 | `Triggers` | `tenavu.trigger` and `messaging.system.name` from the XML name of a flow's source |
@@ -336,20 +355,20 @@ sequenceDiagram
   ([limits](performance.md#business-keys-held)).
 - At DEBUG a real stack trace often passes the 7168-byte limit of an event and is dropped, with
   `tenavu.truncated`, after `tenavu.payload` and `tenavu.content` (contract section 1, "Size"; the
-  [README](../README.md#limits) says so for users). The size is measured on the JSON line.
+  [Limits](limits.md) says so for users). The size is measured on the JSON line.
 - Company files are read through an internal runtime API (ADR 1), and so is the declared
   attributes type of a wrapped operation (ADR 9).
 - The automatic events depend on a registration MuleSoft does not document and, to know which flows
   can log a start, on an internal annotation of the components (ADR 10).
-- Limits: [README](../README.md#limits) and
-  [what the floor does not cover](../README.md#what-the-floor-does-not-cover).
+- Limits: [Limits](limits.md) and
+  [what the floor does not cover](limits.md#what-the-floor-does-not-cover).
 
 ## Decisions
 
 - [ADR 1](adr/0001-policy-on-the-classpath.md): the policy is a file on the classpath, read through the application's class loader.
 - [ADR 2](adr/0002-synchronous-masking.md): masking runs in the caller's thread, with a cheap pre-check.
 - [ADR 3](adr/0003-shipped-packs-cannot-be-replaced.md): a shipped pack cannot be replaced.
-- [ADR 4](adr/0004-two-operations.md): two operations, `log` and `log-to-target`.
+- [ADR 4](adr/0004-two-operations.md): two operations, `log` and `log-json`.
 - [ADR 5](adr/0005-scope-around-outbound-calls.md): the scope around outbound calls.
 - [ADR 6](adr/0006-context-from-default-parameters.md): the trace point context comes from parameters with default expressions, and the start of a flow from a static map.
 - [ADR 9](adr/0009-declared-attributes-type.md): the attributes after a call are read as the operation's declared type allows, from the runtime's extension model.

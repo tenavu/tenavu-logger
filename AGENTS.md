@@ -42,7 +42,7 @@ Article: none
   pinned commit.
 - Open source only: the build and every test run on Mule CE from public repositories, with no
   credential, licence or enterprise artifact. What only an enterprise runtime or module could show is
-  listed in the README as not verified. `.mvn/settings.xml` stays without servers, and a settings file
+  listed in docs/limits.md as not verified. `.mvn/settings.xml` stays without servers, and a settings file
   passed on the command line has no server either.
 - The version stays `1.0.0-SNAPSHOT` until the release process removes it, tags and deploys to
   Maven Central. The first official version is 1.0.0; no version, tag or release is made to try

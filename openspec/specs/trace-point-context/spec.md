@@ -1,7 +1,7 @@
 # trace-point-context Specification
 
 ## Purpose
-What each trace point of `log` and `log-to-target` fills by itself from the Mule event (contract §1 "Trace points", "Durations", "Outcome"), what DEBUG adds, and how little it reads to do so.
+What each trace point of `log` and `log-json` fills by itself from the Mule event (contract §1 "Trace points", "Durations", "Outcome"), what DEBUG adds, and how little it reads to do so.
 
 ## Requirements
 
@@ -189,7 +189,7 @@ A field that a trace point fills SHALL be the connector's: an entry of `attribut
 - **THEN** the event has no `http.*`, `tenavu.client.id` or duration field
 
 ### Requirement: Call points belong to the scope
-`log` and `log-to-target` SHALL leave `client.start`, `client.end` and `producer.send` out of `tenavu.trace_point`, with a warning that names `log-request`, and SHALL fill nothing of their rows.
+`log` and `log-json` SHALL leave `client.start`, `client.end` and `producer.send` out of `tenavu.trace_point`, with a warning that names `log-request`, and SHALL fill nothing of their rows.
 
 #### Scenario: Call point outside the scope
 - **WHEN** `log` is given `tracePoint` `client.end`

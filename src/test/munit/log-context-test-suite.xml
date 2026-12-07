@@ -4,7 +4,7 @@
   scheduler, the VM listener and the error handler give the runtime's own attributes, which
   only a runtime shows (trace-point-context and log-operation specs). Each test is named after
   a scenario. Events are found by the eventName of the flow that wrote them; the JSON that
-  log-to-target returns is also appended to the file EmittedLineIT validates.
+  log-json returns is also appended to the file EmittedLineIT validates.
 -->
 <mule xmlns="http://www.mulesoft.org/schema/mule/core"
       xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
@@ -48,7 +48,7 @@
       value='#[output application/java --- (readUrl("file://" ++ p("tenavu.logger.lines"), "text/plain") splitBy "\n") filter ((line) -> line contains ("\"otel.event.name\":\"" ++ vars.marker ++ "\"")) map ((line) -> read(line, "application/json"))]'/>
   </sub-flow>
 
-  <!-- The JSON that log-to-target returned, for EmittedLineIT. -->
+  <!-- The JSON that log-json returned, for EmittedLineIT. -->
   <sub-flow name="record-context-target">
     <file:write config-ref="ctx-files" path='#[p("tenavu.logger.targets")]' mode="APPEND" doc:name="Keep the event">
       <file:content>#[vars.event]</file:content>
@@ -87,14 +87,14 @@
 
   <flow name="ctx-details">
     <http:listener config-ref="ctx-listener" path="/ctx/details" doc:name="Listener"/>
-    <tenavu-logger:log-to-target level="DEBUG" tracePoint="server.start" message="Details" target="event" doc:name="Server start at DEBUG"/>
+    <tenavu-logger:log-json level="DEBUG" tracePoint="server.start" message="Details" target="event" doc:name="Server start at DEBUG"/>
     <flow-ref name="record-context-target" doc:name="Keep the event"/>
     <set-payload value="#[vars.event]" doc:name="Answer with the event"/>
   </flow>
 
   <flow name="ctx-off">
     <http:listener config-ref="ctx-listener" path="/ctx/off" doc:name="Listener"/>
-    <tenavu-logger:log-to-target tracePoint="server.start" message="Off" messageAttributes="#[null]" target="event" doc:name="Server start without attributes"/>
+    <tenavu-logger:log-json tracePoint="server.start" message="Off" messageAttributes="#[null]" target="event" doc:name="Server start without attributes"/>
     <flow-ref name="record-context-target" doc:name="Keep the event"/>
     <set-payload value="#[vars.event]" doc:name="Answer with the event"/>
   </flow>
@@ -109,7 +109,7 @@
       <http:request config-ref="ctx-self" method="GET" path="/ctx/slow" responseTimeout="200" doc:name="Call the slow flow"/>
       <error-handler>
         <on-error-continue type="HTTP:TIMEOUT" doc:name="Log the error">
-          <tenavu-logger:log-to-target level="ERROR" tracePoint="error" message="Timed out" target="event" doc:name="Error point"/>
+          <tenavu-logger:log-json level="ERROR" tracePoint="error" message="Timed out" target="event" doc:name="Error point"/>
         </on-error-continue>
       </error-handler>
     </try>
@@ -122,16 +122,16 @@
         <fixed-frequency frequency="1" timeUnit="DAYS"/>
       </scheduling-strategy>
     </scheduler>
-    <tenavu-logger:log-to-target tracePoint="consumer.start" message="Tick" target="event" doc:name="Consumer start"/>
+    <tenavu-logger:log-json tracePoint="consumer.start" message="Tick" target="event" doc:name="Consumer start"/>
   </flow>
 
   <flow name="ctx-plain">
-    <tenavu-logger:log-to-target tracePoint="consumer.start" message="Plain" target="event" doc:name="Consumer start without a source"/>
+    <tenavu-logger:log-json tracePoint="consumer.start" message="Plain" target="event" doc:name="Consumer start without a source"/>
   </flow>
 
   <flow name="ctx-vm-consumer">
     <vm:listener config-ref="ctx-vm" queueName="ctx-orders" doc:name="VM listener"/>
-    <tenavu-logger:log-to-target tracePoint="consumer.start" message="Message" target="event" doc:name="Consumer start"/>
+    <tenavu-logger:log-json tracePoint="consumer.start" message="Message" target="event" doc:name="Consumer start"/>
     <flow-ref name="record-context-target" doc:name="Keep the event"/>
     <vm:publish config-ref="ctx-vm" queueName="ctx-done" doc:name="Hand the event back">
       <vm:content>#[vars.event]</vm:content>
@@ -139,7 +139,7 @@
   </flow>
 
   <flow name="ctx-child">
-    <tenavu-logger:log-to-target tracePoint="server.end" message="Child end" target="childEnd" doc:name="Server end in the referenced flow"/>
+    <tenavu-logger:log-json tracePoint="server.end" message="Child end" target="childEnd" doc:name="Server end in the referenced flow"/>
   </flow>
 
   <flow name="ctx-start-child">
@@ -258,7 +258,7 @@
 
   <munit:test name="call-point-outside-the-scope" description="Call point outside the scope">
     <munit:execution>
-      <tenavu-logger:log-to-target tracePoint="client.end" message="Not mine" target="event" doc:name="Log a call point"/>
+      <tenavu-logger:log-json tracePoint="client.end" message="Not mine" target="event" doc:name="Log a call point"/>
       <flow-ref name="record-context-target" doc:name="Keep the event"/>
       <set-variable variableName="logged" value='#[readUrl("file://" ++ p("tenavu.warnings"), "text/plain")]' doc:name="Read the warnings"/>
     </munit:execution>
@@ -276,7 +276,7 @@
       <tenavu-logger:log tracePoint="server.start" message="Start at INFO" doc:name="Start"/>
       <!-- The logger is at INFO: this end is not written, and still takes the start. -->
       <tenavu-logger:log level="DEBUG" tracePoint="server.end" message="End at DEBUG" doc:name="Disabled end"/>
-      <tenavu-logger:log-to-target tracePoint="server.end" message="Second end" target="event" doc:name="End again"/>
+      <tenavu-logger:log-json tracePoint="server.end" message="Second end" target="event" doc:name="End again"/>
       <flow-ref name="record-context-target" doc:name="Keep the event"/>
     </munit:execution>
     <munit:validation>
@@ -301,7 +301,7 @@
   <munit:test name="start-in-a-referenced-flow" description="Start in a referenced flow">
     <munit:execution>
       <flow-ref name="ctx-start-child" doc:name="Run a referenced flow that writes the start"/>
-      <tenavu-logger:log-to-target tracePoint="server.end" message="End in the caller" target="event" doc:name="End in the caller"/>
+      <tenavu-logger:log-json tracePoint="server.end" message="End in the caller" target="event" doc:name="End in the caller"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that doc:name="The caller's end finds no start" expression="#[vars.event.'tenavu.duration_ms' == null]" is="#[MunitTools::equalTo(true)]"/>

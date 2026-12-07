@@ -237,7 +237,7 @@ final class AutomaticCalls {
       Map<String, ProcessorParameterValue> parameters, InterceptionEvent event, InterceptionAction action) {
     Call call = null;
     try {
-      if (!wrapped(event.getContext().getId())) {
+      if (loaded.usable() && !wrapped(event.getContext().getId())) {
         call = new Call(location, parameters, event);
       }
     } catch (RuntimeException | StackOverflowError | LinkageError e) {

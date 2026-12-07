@@ -608,4 +608,32 @@ class OutboundCallTest {
     assertTrue(warnings.stream().anyMatch(warning -> warning.startsWith("db.response.status_code|context|")),
         warnings.toString());
   }
+
+  @Test
+  @DisplayName("outbound-request-logging: a call that builds its body gives client.start no size of the payload")
+  void buildsBody() {
+    CallFields.Target request = new CallFields.Target("http", "request", null, false, AttributesRule.HTTP_ONLY, false);
+    CallFields.Target insert = new CallFields.Target("db", "insert", null, false, AttributesRule.HTTP_ONLY, false);
+    assertTrue(OutboundCall.buildsBody(request, Map.of(), Map.of("body", "#[{a: 1}]")));
+    assertTrue(OutboundCall.buildsBody(request, Map.of(), Map.of()));
+    assertFalse(OutboundCall.buildsBody(request, Map.of(), Map.of("body", "#[payload]")));
+    assertFalse(OutboundCall.buildsBody(request, Map.of("payload", "#[vars.a]"), Map.of("body", "#[{a: 1}]")));
+    assertFalse(OutboundCall.buildsBody(insert, Map.of(), Map.of()));
+    assertFalse(OutboundCall.buildsBody(CallFields.Target.NONE, Map.of(), Map.of()));
+  }
+
+  @Test
+  @DisplayName("outbound-request-logging: a call that builds its body gives client.start no tenavu.payload at DEBUG")
+  void buildsBodyNoPayload() {
+    for (boolean builds : new boolean[] {false, true}) {
+      Lines lines = new Lines();
+      LogEvent.Context context =
+          new LogEvent.Context("orders-api", null, "test", "correlation-1", "orders-flow", true);
+      new OutboundCall(new LogEvent(POLICY, sink), context, sink, lines, Severity.DEBUG,
+          new OutboundCall.Parameters(null, null, null, null, null, new ContentReader.Source("sent", null, null),
+              null, target("http", "request", AttributesRule.HTTP_ONLY, false), null, null))
+          .ownBody(builds).run(returning(RESULT), new Ending());
+      assertEquals(!builds, lines.event(0).has("tenavu.payload"), "ownBody " + builds);
+    }
+  }
 }

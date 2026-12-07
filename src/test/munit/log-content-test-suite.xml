@@ -31,10 +31,10 @@
     <munit:execution>
       <set-variable variableName="text" mimeType="application/json" doc:name="A JSON string"
         value='{"user": "u-1", "password": "synthetic-password"}'/>
-      <tenavu-logger:log-to-target message="json" target="fromJson" doc:name="Log JSON"
+      <tenavu-logger:log-json message="json" target="fromJson" doc:name="Log JSON"
         content='#[output application/json --- {user: "u-1", password: "synthetic-password"}]'/>
-      <tenavu-logger:log-to-target message="text" target="fromText" content="#[vars.text]" doc:name="Log a JSON string"/>
-      <tenavu-logger:log-to-target message="java" target="fromJava" doc:name="Log a Java value"
+      <tenavu-logger:log-json message="text" target="fromText" content="#[vars.text]" doc:name="Log a JSON string"/>
+      <tenavu-logger:log-json message="java" target="fromJava" doc:name="Log a Java value"
         content='#[{user: "u-1", password: "synthetic-password"}]'/>
     </munit:execution>
     <munit:validation>
@@ -51,8 +51,8 @@
     <munit:execution>
       <set-variable variableName="textXml" mimeType="text/xml" doc:name="A text/xml value"
         value="&lt;user&gt;&lt;password&gt;synthetic-password&lt;/password&gt;&lt;/user&gt;"/>
-      <tenavu-logger:log-to-target message="text-xml" target="first" content="#[vars.textXml]" doc:name="Log text/xml"/>
-      <tenavu-logger:log-to-target message="application-xml" target="second" doc:name="Log application/xml"
+      <tenavu-logger:log-json message="text-xml" target="first" content="#[vars.textXml]" doc:name="Log text/xml"/>
+      <tenavu-logger:log-json message="application-xml" target="second" doc:name="Log application/xml"
         content='#[output application/xml --- {user: {password: "synthetic-password"}}]'/>
     </munit:execution>
     <munit:validation>
@@ -63,7 +63,7 @@
 
   <munit:test name="unaccepted-java-value" description="Unaccepted Java value">
     <munit:execution>
-      <tenavu-logger:log-to-target message="date" target="event" content='#[{when: |2026-01-02|, keep: "yes"}]' doc:name="Log a date"/>
+      <tenavu-logger:log-json message="date" target="event" content='#[{when: |2026-01-02|, keep: "yes"}]' doc:name="Log a date"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that expression="#[vars.event.'tenavu.content' == {when: '[REDACTED]', keep: 'yes'}]"
@@ -74,7 +74,7 @@
   <munit:test name="no-content" description="No content">
     <munit:execution>
       <set-payload value='#[output application/json --- {name: "synthetic"}]' doc:name="Set a payload with data"/>
-      <tenavu-logger:log-to-target level="DEBUG" message="no content" target="event" doc:name="Log without content"/>
+      <tenavu-logger:log-json level="DEBUG" message="no content" target="event" doc:name="Log without content"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that
@@ -86,7 +86,7 @@
   <munit:test name="enabled-at-debug" description="Enabled at DEBUG">
     <munit:execution>
       <set-payload value='#[output application/json --- {orderId: "A-1", password: "synthetic-password"}]' doc:name="Set a payload"/>
-      <tenavu-logger:log-to-target level="DEBUG" message="payload" tracePoint="server.start" target="event" payload="#[payload]" doc:name="Log the payload at DEBUG"/>
+      <tenavu-logger:log-json level="DEBUG" message="payload" tracePoint="server.start" target="event" payload="#[payload]" doc:name="Log the payload at DEBUG"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that expression="#[vars.event.'tenavu.payload' == {orderId: 'A-1'}]"
@@ -100,7 +100,7 @@
   <munit:test name="info-has-no-payload" description="INFO or not enabled: INFO (the absent property is in src/it/company-policy)">
     <munit:execution>
       <flow-ref name="read-non-repeatable" doc:name="A payload that can be read once"/>
-      <tenavu-logger:log-to-target level="INFO" message="info" target="event" payload="#[payload]" doc:name="Log the payload at INFO"/>
+      <tenavu-logger:log-json level="INFO" message="info" target="event" payload="#[payload]" doc:name="Log the payload at INFO"/>
       <set-variable variableName="after" value="#[payload.orderId]" doc:name="Read the whole payload"/>
     </munit:execution>
     <munit:validation>
@@ -113,7 +113,7 @@
   <munit:test name="non-repeatable-stream" description="Non-repeatable stream">
     <munit:execution>
       <flow-ref name="read-non-repeatable" doc:name="A payload that can be read once"/>
-      <tenavu-logger:log-to-target message="stream" target="event" content="#[payload]" doc:name="Log the stream as content"/>
+      <tenavu-logger:log-json message="stream" target="event" content="#[payload]" doc:name="Log the stream as content"/>
       <set-variable variableName="after" value="#[payload.orderId ++ ' ' ++ payload.customer.email ++ ' ' ++ payload.password]"
         doc:name="Read the whole payload"/>
     </munit:execution>
@@ -129,7 +129,7 @@
   <munit:test name="repeatable-stream-content" description="JSON and Java values: a repeatable stream is read and stays readable">
     <munit:execution>
       <file:read config-ref="content-files" path='#[p("tenavu.test.data") ++ "/order.json"]' outputMimeType="application/json" doc:name="Read a repeatable stream"/>
-      <tenavu-logger:log-to-target message="stream" target="event" content="#[payload]" doc:name="Log the stream as content"/>
+      <tenavu-logger:log-json message="stream" target="event" content="#[payload]" doc:name="Log the stream as content"/>
       <set-variable variableName="after" value="#[payload.password]" doc:name="Read the payload again"/>
     </munit:execution>
     <munit:validation>
@@ -141,7 +141,7 @@
 
   <munit:test name="string-expression" description="JSON and Java values: a plain string from an expression is a Java value">
     <munit:execution>
-      <tenavu-logger:log-to-target message="expression" target="expression" content='#["a computed note"]' doc:name="Log a string"/>
+      <tenavu-logger:log-json message="expression" target="expression" content='#["a computed note"]' doc:name="Log a string"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that expression="#[vars.expression.'tenavu.content']" is="#[MunitTools::equalTo('a computed note')]"/>
@@ -151,10 +151,10 @@
   <munit:test name="other-trace-points" description="Other trace points">
     <munit:execution>
       <set-payload value='#[output application/json --- {orderId: "A-1"}]' doc:name="Set a payload"/>
-      <tenavu-logger:log-to-target level="DEBUG" message="internal" tracePoint="internal" target="internal" doc:name="Log internal at DEBUG"/>
-      <tenavu-logger:log-to-target level="DEBUG" message="error" tracePoint="error" target="error" doc:name="Log error at DEBUG"/>
-      <tenavu-logger:log-to-target level="DEBUG" message="none" target="none" doc:name="Log no trace point at DEBUG"/>
-      <tenavu-logger:log-to-target level="DEBUG" message="start" tracePoint="server.start" target="start" doc:name="Log server.start at DEBUG"/>
+      <tenavu-logger:log-json level="DEBUG" message="internal" tracePoint="internal" target="internal" doc:name="Log internal at DEBUG"/>
+      <tenavu-logger:log-json level="DEBUG" message="error" tracePoint="error" target="error" doc:name="Log error at DEBUG"/>
+      <tenavu-logger:log-json level="DEBUG" message="none" target="none" doc:name="Log no trace point at DEBUG"/>
+      <tenavu-logger:log-json level="DEBUG" message="start" tracePoint="server.start" target="start" doc:name="Log server.start at DEBUG"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that expression="#[[vars.internal, vars.error, vars.none] map ((event) -> keysOf(event) map ($ as String) contains 'tenavu.payload')]"
@@ -166,7 +166,7 @@
 
   <munit:test name="large-content" description="Large content">
     <munit:execution>
-      <tenavu-logger:log-to-target message="large-content" target="event" content='#[dw::core::Strings::repeat("0123456789", 800)]' doc:name="Log content over the limit"/>
+      <tenavu-logger:log-json message="large-content" target="event" content='#[dw::core::Strings::repeat("0123456789", 800)]' doc:name="Log content over the limit"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that expression="#[keysOf(vars.event) map ($ as String) contains 'tenavu.content']" is="#[MunitTools::equalTo(false)]"/>
@@ -176,7 +176,7 @@
 
   <munit:test name="large-message" description="Large message">
     <munit:execution>
-      <tenavu-logger:log-to-target message='#[dw::core::Strings::repeat("0123456789", 800)]' target="event" doc:name="Log a message over the limit"/>
+      <tenavu-logger:log-json message='#[dw::core::Strings::repeat("0123456789", 800)]' target="event" doc:name="Log a message over the limit"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that doc:name="Written whole" expression="#[sizeOf(vars.event.body)]" is="#[MunitTools::equalTo(8000)]"/>

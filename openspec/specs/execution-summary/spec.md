@@ -33,7 +33,7 @@ The summary of an execution that its end carries, so that one line says what hap
 - **THEN** it is left out
 
 ### Requirement: What it says
-The summary SHALL have `stages`, `calls` and `error`, from the whole execution: its flow, the flows it calls, parallel branches and error handlers that ran before the end. Stages come from `log`, `log-to-target` and `log-request`; calls, publishes included, from `log-request` and the automatic calls. A part with nothing SHALL be left out.
+The summary SHALL have `stages`, `calls` and `error`, from the whole execution: its flow, the flows it calls, parallel branches and error handlers that ran before the end. Stages come from `log`, `log-json` and `log-request`; calls, publishes included, from `log-request` and the automatic calls. A part with nothing SHALL be left out.
 
 #### Scenario: Private flow and scatter-gather
 - **WHEN** a stage is logged in a private flow and a call and a publish run in a `scatter-gather`

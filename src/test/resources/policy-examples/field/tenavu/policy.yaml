@@ -1,0 +1,4 @@
+tenavu_policy: 1
+fields:
+  - { name: nickname, class: personal }
+  - { name: loyaltyId, class: personal, action: remove }

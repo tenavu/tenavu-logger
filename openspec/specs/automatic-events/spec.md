@@ -92,7 +92,7 @@ An automatic start SHALL record the start and take or adopt the business key as 
 - **THEN** no warning says a map is full and the last execution's events carry its key
 
 ### Requirement: One start
-An execution that logs `server.start` or `consumer.start` with `log` or `log-to-target`, in its flow, a flow it calls or the APIkit implementation flow it is routed to, SHALL get no automatic start; that start's key and duration SHALL be the execution's. Every other execution SHALL get exactly one automatic start, with the time and request fields of its beginning.
+An execution that logs `server.start` or `consumer.start` with `log` or `log-json`, in its flow, a flow it calls or the APIkit implementation flow it is routed to, SHALL get no automatic start; that start's key and duration SHALL be the execution's. Every other execution SHALL get exactly one automatic start, with the time and request fields of its beginning.
 
 #### Scenario: Start by hand
 - **WHEN** a flow logs `server.start` with `businessKey` `ORD-1` and no end
@@ -122,7 +122,7 @@ The automatic start SHALL be written at once where the execution cannot log its 
 - **THEN** the execution still gets one automatic start
 
 ### Requirement: A hand-written end
-An execution that logged `server.end` or `consumer.end` with `log` or `log-to-target` before it ended, in its flow, a flow it called or an error handler, at any level, SHALL get no automatic end. Every other execution of the flow SHALL get one.
+An execution that logged `server.end` or `consumer.end` with `log` or `log-json` before it ended, in its flow, a flow it called or an error handler, at any level, SHALL get no automatic end. Every other execution of the flow SHALL get one.
 
 #### Scenario: Shared error handler
 - **WHEN** a shared error handler logs `server.end` and one request succeeds and another fails into it

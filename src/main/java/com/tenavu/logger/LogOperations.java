@@ -1,6 +1,6 @@
 /*
  * The two operations and the scope. Why two operations: an operation that returns a value
- * replaces the payload when it has no target, so "log" returns nothing and "log-to-target"
+ * replaces the payload when it has no target, so "log" returns nothing and "log-json"
  * returns the event. "log-request" wraps an outbound call (OutboundCall); it lives here to
  * share the properties, the policy and the warnings (ADR 5).
  *
@@ -43,11 +43,17 @@ import org.mule.runtime.extension.api.annotation.Expression;
 import org.mule.runtime.extension.api.annotation.dsl.xml.ParameterDsl;
 import org.mule.runtime.extension.api.annotation.param.MediaType;
 import org.mule.runtime.extension.api.annotation.param.Optional;
+import org.mule.runtime.extension.api.annotation.param.display.Example;
+import org.mule.runtime.extension.api.annotation.values.OfValues;
 import org.mule.runtime.extension.api.annotation.param.display.Placement;
 import org.mule.runtime.extension.api.runtime.parameter.CorrelationInfo;
 import org.mule.runtime.extension.api.runtime.process.CompletionCallback;
 import org.mule.runtime.extension.api.runtime.route.Chain;
 import org.slf4j.Logger;
+
+import com.tenavu.logger.internal.LevelValues;
+import com.tenavu.logger.internal.OutcomeCategoryValues;
+import com.tenavu.logger.internal.TracePointValues;
 
 /** Operations and scope that write structured log events. */
 public class LogOperations implements Initialisable {
@@ -85,6 +91,8 @@ public class LogOperations implements Initialisable {
   /** The operation each scope wraps and how its attributes are read, found at its first execution. */
   private final Targets targets = new Targets(() -> locator.findAllLocations(), this::extensions);
   private final CallFields callFields = new CallFields(reader);
+  /** Whether the call of each scope builds what it sends. */
+  private final Map<String, Boolean> ownBodies = new ConcurrentHashMap<>();
 
   private Shared.Loaded loaded;
 
@@ -92,7 +100,7 @@ public class LogOperations implements Initialisable {
   public void initialise() throws InitialisationException {
     try {
       // The application's loader: the extension's own does not see the files of a company jar.
-      loaded = Shared.load(properties::resolveStringProperty, muleContext::getExecutionClassLoader);
+      loaded = Shared.of(properties::resolveStringProperty, muleContext, locator);
     } catch (IllegalStateException e) {
       throw new InitialisationException(I18nMessageFactory.createStaticMessage(e.getMessage()), e, this);
     }
@@ -124,23 +132,27 @@ public class LogOperations implements Initialisable {
    * @param status the HTTP status the flow answers with, for server.end
    */
   public void log(CorrelationInfo correlation, ComponentLocation location,
-      @Optional(defaultValue = "INFO") String level,
-      TypedValue<String> message,
-      @Optional String eventName,
-      @Optional String tracePoint,
-      @Optional String processStage,
-      @Optional String outcome,
-      @Optional String outcomeCategory,
+      @Optional(defaultValue = "INFO") @OfValues(LevelValues.class) @Example("INFO") @org.mule.runtime.extension.api.annotation.param.display.Summary("How serious the event is. Pick one of the list; any other value is written as INFO, with a warning.") String level,
+      @Example("Order received") @org.mule.runtime.extension.api.annotation.param.display.Summary("The text of the event, its body.") TypedValue<String> message,
+      @Optional @Example("order.received") @org.mule.runtime.extension.api.annotation.param.display.Summary("A fixed, lowercase, dotted name that tells what happened, to search the logs by.") String eventName,
+      @Optional @OfValues(TracePointValues.class) @Example("server.start") @org.mule.runtime.extension.api.annotation.param.display.Summary("Where in the flow the event is written. Pick one of the list; the automatic events and the scope write the others.") String tracePoint,
+      @Optional @Example("payment_authorisation") @org.mule.runtime.extension.api.annotation.param.display.Summary("The business step the event belongs to, in lowercase snake_case.") String processStage,
+      @Optional @Example("payment_declined") @org.mule.runtime.extension.api.annotation.param.display.Summary("What happened, in lowercase snake_case. server.end and consumer.end compute it when it is empty.") String outcome,
+      @Optional @OfValues(OutcomeCategoryValues.class) @Example("business") @org.mule.runtime.extension.api.annotation.param.display.Summary("Whether a failed end is a business or a technical failure. Computed when it is empty.") String outcomeCategory,
       // No expression: log patterns write the logger name, which no masking reaches.
-      @Optional @Expression(ExpressionSupport.NOT_SUPPORTED) String loggerCategory,
+      @Optional @Expression(ExpressionSupport.NOT_SUPPORTED) @Example("orders.payment") @org.mule.runtime.extension.api.annotation.param.display.Summary("A name written under tenavu.logger, to give these events their own logger. A text or a property, never an expression.") String loggerCategory,
       // No references: a literal (businessKey="ORD-1") is the key, not the name of an element.
-      @Optional @ParameterDsl(allowReferences = false) TypedValue<Object> businessKey,
-      @Optional TypedValue<Object> content,
-      @Optional(defaultValue = "#[payload]") @Placement(tab = Placement.ADVANCED_TAB) TypedValue<Object> payload,
-      @Optional Map<String, Object> attributes,
-      @Optional(defaultValue = "#[attributes]") @Placement(tab = Placement.ADVANCED_TAB) Object messageAttributes,
-      @Optional(defaultValue = "#[error]") @Placement(tab = Placement.ADVANCED_TAB) Object error,
-      @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) Object status) {
+      @Optional @ParameterDsl(allowReferences = false) @Example("#[payload.orderId]") @org.mule.runtime.extension.api.annotation.param.display.Summary("The record this execution is about, for example an order number. Read on server.start and consumer.start.") TypedValue<Object> businessKey,
+      @Optional @Example("#[{orderId: payload.orderId}]") @org.mule.runtime.extension.api.annotation.param.display.Summary("What you choose to log besides the message; the data policy masks it.") TypedValue<Object> content,
+      @Optional(defaultValue = "#[payload]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The message payload: its size and media type and, at DEBUG on a flow's start and end, its masked value. The default is the current payload.") TypedValue<Object> payload,
+      @Optional @Example("#[{'order.channel': 'web'}]") @org.mule.runtime.extension.api.annotation.param.display.Summary("Further fields of the event, with dotted keys.") Map<String, Object> attributes,
+      @Optional(defaultValue = "#[attributes]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The message attributes, read for the fields of the trace point. The default is the current attributes.") Object messageAttributes,
+      @Optional(defaultValue = "#[error]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The error of an error handler, read for the error and outcome fields. The default is the current error.") Object error,
+      @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The HTTP status the flow answers with, for server.end. The default is vars.httpStatus.") Object status) {
+    // The element and the properties give no usable settings: one warning was written, nothing is.
+    if (!loaded.usable()) {
+      return;
+    }
     Warnings warnings = warnings(location);
     Severity severity = Severity.of(level, warnings);
     // Asked first: with no session on this is one read, and nothing below looks at it.
@@ -209,24 +221,27 @@ public class LogOperations implements Initialisable {
   // A String with a strict media type: Mule then adds no parameter besides target and
   // targetValue (no outputMimeType, no streamingStrategy).
   @MediaType(MediaType.APPLICATION_JSON)
-  public String logToTarget(CorrelationInfo correlation, ComponentLocation location,
-      @Optional(defaultValue = "INFO") String level,
-      TypedValue<String> message,
-      @Optional String eventName,
-      @Optional String tracePoint,
-      @Optional String processStage,
-      @Optional String outcome,
-      @Optional String outcomeCategory,
+  public String logJson(CorrelationInfo correlation, ComponentLocation location,
+      @Optional(defaultValue = "INFO") @OfValues(LevelValues.class) @Example("INFO") @org.mule.runtime.extension.api.annotation.param.display.Summary("How serious the event is. Pick one of the list; any other value is written as INFO, with a warning.") String level,
+      @Example("Order received") @org.mule.runtime.extension.api.annotation.param.display.Summary("The text of the event, its body.") TypedValue<String> message,
+      @Optional @Example("order.received") @org.mule.runtime.extension.api.annotation.param.display.Summary("A fixed, lowercase, dotted name that tells what happened, to search the logs by.") String eventName,
+      @Optional @OfValues(TracePointValues.class) @Example("server.start") @org.mule.runtime.extension.api.annotation.param.display.Summary("Where in the flow the event is written. Pick one of the list; the automatic events and the scope write the others.") String tracePoint,
+      @Optional @Example("payment_authorisation") @org.mule.runtime.extension.api.annotation.param.display.Summary("The business step the event belongs to, in lowercase snake_case.") String processStage,
+      @Optional @Example("payment_declined") @org.mule.runtime.extension.api.annotation.param.display.Summary("What happened, in lowercase snake_case. server.end and consumer.end compute it when it is empty.") String outcome,
+      @Optional @OfValues(OutcomeCategoryValues.class) @Example("business") @org.mule.runtime.extension.api.annotation.param.display.Summary("Whether a failed end is a business or a technical failure. Computed when it is empty.") String outcomeCategory,
       // No expression: log patterns write the logger name, which no masking reaches.
-      @Optional @Expression(ExpressionSupport.NOT_SUPPORTED) String loggerCategory,
+      @Optional @Expression(ExpressionSupport.NOT_SUPPORTED) @Example("orders.payment") @org.mule.runtime.extension.api.annotation.param.display.Summary("A name written under tenavu.logger, to give these events their own logger. A text or a property, never an expression.") String loggerCategory,
       // No references: a literal (businessKey="ORD-1") is the key, not the name of an element.
-      @Optional @ParameterDsl(allowReferences = false) TypedValue<Object> businessKey,
-      @Optional TypedValue<Object> content,
-      @Optional(defaultValue = "#[payload]") @Placement(tab = Placement.ADVANCED_TAB) TypedValue<Object> payload,
-      @Optional Map<String, Object> attributes,
-      @Optional(defaultValue = "#[attributes]") @Placement(tab = Placement.ADVANCED_TAB) Object messageAttributes,
-      @Optional(defaultValue = "#[error]") @Placement(tab = Placement.ADVANCED_TAB) Object error,
-      @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) Object status) {
+      @Optional @ParameterDsl(allowReferences = false) @Example("#[payload.orderId]") @org.mule.runtime.extension.api.annotation.param.display.Summary("The record this execution is about, for example an order number. Read on server.start and consumer.start.") TypedValue<Object> businessKey,
+      @Optional @Example("#[{orderId: payload.orderId}]") @org.mule.runtime.extension.api.annotation.param.display.Summary("What you choose to log besides the message; the data policy masks it.") TypedValue<Object> content,
+      @Optional(defaultValue = "#[payload]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The message payload: its size and media type and, at DEBUG on a flow's start and end, its masked value. The default is the current payload.") TypedValue<Object> payload,
+      @Optional @Example("#[{'order.channel': 'web'}]") @org.mule.runtime.extension.api.annotation.param.display.Summary("Further fields of the event, with dotted keys.") Map<String, Object> attributes,
+      @Optional(defaultValue = "#[attributes]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The message attributes, read for the fields of the trace point. The default is the current attributes.") Object messageAttributes,
+      @Optional(defaultValue = "#[error]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The error of an error handler, read for the error and outcome fields. The default is the current error.") Object error,
+      @Optional(defaultValue = "#[vars.httpStatus]") @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The HTTP status the flow answers with, for server.end. The default is vars.httpStatus.") Object status) {
+    if (!loaded.usable()) {
+      return null;
+    }
     Warnings warnings = warnings(location);
     Severity severity = Severity.of(level, warnings);
     boolean debug = DEBUG.open();
@@ -280,20 +295,24 @@ public class LogOperations implements Initialisable {
   // A strict media type: the result is the chain's, so no outputMimeType parameters.
   @MediaType(value = "*/*", strict = true)
   public void logRequest(CorrelationInfo correlation, ComponentLocation location,
-      @Optional(defaultValue = "INFO") String level,
-      @Optional @Expression(ExpressionSupport.NOT_SUPPORTED) String loggerCategory,
-      @Optional String message,
-      @Optional String eventName,
-      @Optional String processStage,
-      @Optional String peer,
+      @Optional(defaultValue = "INFO") @OfValues(LevelValues.class) @Example("INFO") @org.mule.runtime.extension.api.annotation.param.display.Summary("How serious the event is. Pick one of the list; any other value is written as INFO, with a warning.") String level,
+      @Optional @Expression(ExpressionSupport.NOT_SUPPORTED) @Example("orders.payment") @org.mule.runtime.extension.api.annotation.param.display.Summary("A name written under tenavu.logger, to give these events their own logger. A text or a property, never an expression.") String loggerCategory,
+      @Optional @Example("Calling the payments API") @org.mule.runtime.extension.api.annotation.param.display.Summary("The text of the event, its body.") String message,
+      @Optional @Example("order.received") @org.mule.runtime.extension.api.annotation.param.display.Summary("A fixed, lowercase, dotted name that tells what happened, to search the logs by.") String eventName,
+      @Optional @Example("payment_authorisation") @org.mule.runtime.extension.api.annotation.param.display.Summary("The business step the event belongs to, in lowercase snake_case.") String processStage,
+      @Optional @Example("payments-api") @org.mule.runtime.extension.api.annotation.param.display.Summary("The logical name of what is called, written as server.service.name.") String peer,
       // A scope accepts no parameter written as a child element.
       @Optional(defaultValue = "#[payload]") @ParameterDsl(allowInlineDefinition = false)
-      @Placement(tab = Placement.ADVANCED_TAB) TypedValue<Object> payload,
-      @Optional @ParameterDsl(allowInlineDefinition = false) Map<String, Object> attributes,
+      @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The message payload: its size and media type and, at DEBUG on a flow's start and end, its masked value. The default is the current payload.") TypedValue<Object> payload,
+      @Optional @ParameterDsl(allowInlineDefinition = false) @Example("#[{'order.channel': 'web'}]") @org.mule.runtime.extension.api.annotation.param.display.Summary("Further fields of the event, with dotted keys.") Map<String, Object> attributes,
       @Optional(defaultValue = "#[attributes]") @ParameterDsl(allowInlineDefinition = false)
-      @Placement(tab = Placement.ADVANCED_TAB) Object messageAttributes,
+      @Placement(tab = Placement.ADVANCED_TAB) @org.mule.runtime.extension.api.annotation.param.display.Summary("The message attributes, read for the fields of the trace point. The default is the current attributes.") Object messageAttributes,
       Chain operations,
       CompletionCallback<Object, Object> callback) {
+    if (!loaded.usable()) {
+      operations.process(callback::success, (error, previous) -> callback.error(error));
+      return;
+    }
     Warnings warnings = warnings(location);
     Severity severity = Severity.of(level, warnings);
     // Once for the scope, whatever its events.
@@ -325,7 +344,23 @@ public class LogOperations implements Initialisable {
             ? OutboundCall.Calls.of(STARTS, correlation.getEventId(), warnings)
             : OutboundCall.Calls.NONE,
         DEBUG.probe(correlation.getCorrelationId(), held.businessKey(), KEYS, correlation.getEventId()))
+        .ownBody(buildsBody(location.getLocation(), target))
         .run(operations, callback);
+  }
+
+  /** Read from the configuration once per scope (OutboundCall.buildsBody). */
+  private boolean buildsBody(String scope, CallFields.Target target) {
+    return ownBodies.computeIfAbsent(scope, path -> {
+      if (target.place() == null) {
+        return false;
+      }
+      try {
+        return OutboundCall.buildsBody(target, FlowModel.written(locator, path),
+            FlowModel.parameters(locator, target.place().path()));
+      } catch (RuntimeException | LinkageError e) {
+        return false;
+      }
+    });
   }
 
   /**

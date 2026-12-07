@@ -10,7 +10,7 @@
   <configuration-properties file="app.properties" doc:name="Application properties"/>
 
   <flow name="log-flow">
-    <tenavu-logger:log-to-target level="DEBUG" message="hash" target="event" doc:name="Log with hash"
+    <tenavu-logger:log-json level="DEBUG" message="hash" target="event" doc:name="Log with hash"
       content="#[{loyaltyId: 'synthetic-loyalty'}]" payload="#[{orderId: 'A-1'}]"/>
   </flow>
 </mule>

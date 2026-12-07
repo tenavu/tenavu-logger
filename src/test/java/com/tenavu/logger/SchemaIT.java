@@ -53,9 +53,8 @@ class SchemaIT {
     assertEquals("Tenavu Logger", model().getName());
     assertEquals("tenavu-logger", model().getXmlDslModel().getPrefix());
 
-    // The elements an application can write. The two operations, and "config": the Java SDK
-    // adds it to every extension that declares no configuration of its own. No operation
-    // refers to it, and the only thing it takes is its name: a parameter added there fails.
+    // The elements an application can write: the two operations, the scope and "config", the
+    // global element, which takes its name and the seven settings of connector-config.
     Map<String, String> topLevel = new LinkedHashMap<>();
     List<String> others = new ArrayList<>();
     for (Element element : children(root, "element")) {
@@ -63,10 +62,13 @@ class SchemaIT {
         topLevel.put(element.getAttribute("name"), localName(element.getAttribute("type")));
       } else {
         others.add(element.getAttribute("name"));
-        assertEquals(Set.of("name"), parameters(element).keySet());
+        assertEquals(Set.of("name", "environmentName", "serviceVersion", "apiLayer", "payloadEnabled",
+            "summaryEnabled", "businessKeyAdopt", "logHeaders"), parameters(element).keySet());
+        assertEquals(List.of(), parameters(element).entrySet().stream().filter(Map.Entry::getValue)
+            .map(Map.Entry::getKey).filter(name -> !name.equals("name")).toList());
       }
     }
-    assertEquals(Set.of("log", "log-to-target", "log-request"), topLevel.keySet(), topLevel.toString());
+    assertEquals(Set.of("log", "log-json", "log-request"), topLevel.keySet(), topLevel.toString());
     assertEquals(List.of("config"), others);
 
     String scope = topLevel.remove("log-request");
@@ -79,7 +81,7 @@ class SchemaIT {
       Element type = complexType(root, operation.getValue());
       Map<String, Boolean> parameters = parameters(type);
       List<String> expected = new ArrayList<>(PARAMETERS);
-      if (operation.getKey().equals("log-to-target")) {
+      if (operation.getKey().equals("log-json")) {
         expected.add("target");
         expected.add("targetValue");
       }
@@ -120,6 +122,54 @@ class SchemaIT {
     model().getFunctionModels().forEach(function -> functions.put(function.getName(),
         function.getAllParameterModels().stream().map(ParameterModel::getName).toList()));
     assertEquals(Map.of("businessHeaders", List.of("value"), "businessProperties", List.of("value")), functions);
+  }
+
+  @Test
+  @DisplayName("Help and lists: every parameter has a summary, the free ones an example, the fixed ones a list")
+  void helpAndLists() throws Exception {
+    Map<String, String> lists = Map.of("level", "LevelValues", "tracePoint", "TracePointValues",
+        "outcomeCategory", "OutcomeCategoryValues", "apiLayer", "ApiLayerValues", "payloadEnabled", "BooleanValues",
+        "summaryEnabled", "BooleanValues", "businessKeyAdopt", "BooleanValues");
+    // What Mule adds to every element: the model has no text of ours for them.
+    Set<String> byMule = Set.of("target", "targetValue", "name", "expirationPolicy", "errorMappings");
+    // The parameters that take their value from the message need no example: the default is the example.
+    Set<String> noExample = Set.of("payload", "messageAttributes", "error", "status");
+    List<String> without = new ArrayList<>();
+    List<String> seen = new ArrayList<>();
+    List<ParameterModel> all = new ArrayList<>();
+    model().getOperationModels().forEach(operation -> all.addAll(operation.getAllParameterModels()));
+    model().getConfigurationModels().forEach(config -> all.addAll(config.getAllParameterModels()));
+    for (ParameterModel parameter : all) {
+      String name = parameter.getName();
+      if (byMule.contains(name)) {
+        continue;
+      }
+      // The summary: the Javadoc is not read into the model by this build, so the help is @Summary.
+      String summary = parameter.getDisplayModel().map(display -> display.getSummary()).orElse("");
+      if (summary == null || summary.isBlank()) {
+        without.add(name + ": summary");
+      }
+      String example = parameter.getDisplayModel().map(display -> display.getExample()).orElse("");
+      if ((example == null || example.isBlank()) && !noExample.contains(name)) {
+        without.add(name + ": example");
+      }
+      if (name.equals("processStage") || name.equals("outcome")) {
+        assertEquals(true, example.matches("[a-z0-9]+(_[a-z0-9]+)*"), name + ": " + example);
+      }
+      if (lists.containsKey(name)) {
+        seen.add(name);
+        // An open list: the editor offers the values and takes another text, or an expression.
+        var provider = parameter.getValueProviderModel().orElseThrow(() -> new AssertionError(name + " has no list"));
+        assertEquals(true, provider.isOpen(), name);
+        assertEquals("com.tenavu.logger.internal." + lists.get(name), provider.getProviderId(), name);
+      }
+    }
+    assertEquals(List.of(), without);
+    // No expression in the element, so its configuration is the same for every event.
+    model().getConfigurationModels().forEach(config -> config.getAllParameterModels().stream()
+        .filter(parameter -> !byMule.contains(parameter.getName()))
+        .forEach(parameter -> assertEquals("NOT_SUPPORTED", parameter.getExpressionSupport().name(), parameter.getName())));
+    assertEquals(true, seen.containsAll(lists.keySet()), seen.toString());
   }
 
   private static String attributeType(Element type, String name) {

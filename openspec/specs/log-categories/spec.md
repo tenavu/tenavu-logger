@@ -25,7 +25,7 @@ Without `loggerCategory`, the extension SHALL write an event to `tenavu.logger.s
 - **THEN** its events go to `tenavu.logger.client`
 
 ### Requirement: Level of the category
-Whether an event is written, and whether anything read only for DEBUG or TRACE is read, SHALL be decided by the level of the logger the event goes to. `log-to-target` SHALL return the event as before when that logger is not enabled.
+Whether an event is written, and whether anything read only for DEBUG or TRACE is read, SHALL be decided by the level of the logger the event goes to. `log-json` SHALL return the event as before when that logger is not enabled.
 
 #### Scenario: DEBUG for one connector
 - **WHEN** `tenavu.logger` is `INFO`, `tenavu.logger.client.http` is `DEBUG`, and a DEBUG HTTP call and a DEBUG DB call run inside the scope
@@ -36,7 +36,7 @@ Whether an event is written, and whether anything read only for DEBUG or TRACE i
 - **THEN** only `server.start` is written, with its headers and, where enabled, its payload
 
 #### Scenario: Target below the level
-- **WHEN** the event's logger is off and `log-to-target` runs
+- **WHEN** the event's logger is off and `log-json` runs
 - **THEN** the target holds the event and nothing is written
 
 #### Scenario: Root still sets all
@@ -44,7 +44,7 @@ Whether an event is written, and whether anything read only for DEBUG or TRACE i
 - **THEN** no `INFO` event of any category is written
 
 ### Requirement: Logger category of the application
-`loggerCategory` on `log`, `log-to-target` and `log-request` SHALL replace the whole suffix, for both events of the scope: `tenavu.logger.<loggerCategory>`. It SHALL NOT accept an expression, only a text or a `${property}`. The event SHALL have no field for it.
+`loggerCategory` on `log`, `log-json` and `log-request` SHALL replace the whole suffix, for both events of the scope: `tenavu.logger.<loggerCategory>`. It SHALL NOT accept an expression, only a text or a `${property}`. The event SHALL have no field for it.
 
 #### Scenario: Own category
 - **WHEN** `loggerCategory` is `orders.payment` on an `internal` event and on a `log-request`

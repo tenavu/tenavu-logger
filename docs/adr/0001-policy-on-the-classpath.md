@@ -16,7 +16,7 @@ properties. The engine takes a `ClassLoader` and a property lookup.
 
 ## Consequences
 
-- No Mule configuration element; one loaded policy per application.
+- The policy has no Mule configuration element; one loaded policy per application. (The extension has an optional `tenavu-logger:config` for the settings since connector-ergonomics; the policy is still a file.)
 - An extension reads the application's own files and properties at initialisation, and can fail the
   deployment (the applications of `src/it`, Mule CE 4.9.0). The extension asks for
   `secure::tenavu.policy.hash_key`, the form the Secure Configuration Properties module's documentation

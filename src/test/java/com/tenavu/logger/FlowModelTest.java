@@ -41,7 +41,7 @@ class FlowModelTest {
         log("expression", "#[vars.point]"), log("placeholder", "${trace.point}"),
         ref("dynamic", "#[vars.flow]"),
         ref("viaRef", "private"), ref("private", "own"),
-        new FlowModel.Node("unreadable", "tenavu-logger", "log-to-target", null, null),
+        new FlowModel.Node("unreadable", "tenavu-logger", "log-json", null, null),
         ref("missing", "not-in-the-configuration"),
         ref("loop", "other"), ref("other", "loop")), null);
     for (String flow : List.of("own", "expression", "placeholder", "dynamic", "viaRef", "private", "unreadable", "missing")) {

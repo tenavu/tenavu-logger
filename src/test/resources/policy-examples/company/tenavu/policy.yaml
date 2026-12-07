@@ -1,0 +1,4 @@
+tenavu_policy: 1
+extends: [acme-baseline]
+fields:
+  - { name: nickname, class: personal }

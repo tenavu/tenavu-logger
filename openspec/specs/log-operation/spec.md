@@ -6,11 +6,15 @@ The Mule operations of tenavu-logger: building the contract's log event from a f
 ## Requirements
 
 ### Requirement: Public names
-The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`, operations `log` and `log-to-target`, and scope `log-request`. The operations SHALL require `message`; optional strings `level`, `eventName`, `tracePoint`, `processStage`, `outcome`, `outcomeCategory`, `loggerCategory`; optional, of any type, `businessKey`, `content`, `payload`, `messageAttributes`, `error`, `status`; the optional map `attributes`.
+The extension SHALL be `Tenavu Logger`, prefix `tenavu-logger`, namespace `http://tenavu.com/schema/mule/tenavu-logger`, operations `log` and `log-json`, and scope `log-request`. The operations SHALL require `message`; optional strings `level`, `eventName`, `tracePoint`, `processStage`, `outcome`, `outcomeCategory`, `loggerCategory`; optional, of any type, `businessKey`, `content`, `payload`, `messageAttributes`, `error`, `status`; the optional map `attributes`.
 
 #### Scenario: Names in the schema
 - **WHEN** the extension is built
-- **THEN** its XML schema has that namespace, the two operations and the scope; the operations have those parameters with `message` required; the scope `loggerCategory`, `level`, `message`, `eventName`, `processStage`, `peer`, `payload`, `messageAttributes` and `attributes`, none required; none has another besides the `target` and `targetValue` Mule adds to `log-to-target` and the scope
+- **THEN** its XML schema has that namespace, the two operations and the scope; the operations have those parameters with `message` required; the scope `loggerCategory`, `level`, `message`, `eventName`, `processStage`, `peer`, `payload`, `messageAttributes` and `attributes`, none required; none has another besides the `target` and `targetValue` Mule adds to `log-json` and the scope
+
+#### Scenario: The old name
+- **WHEN** a flow uses `tenavu-logger:log-to-target`
+- **THEN** the XML is invalid against the schema
 
 #### Scenario: Visible parameters
 - **WHEN** a flow writes only `tracePoint` and `message`
@@ -125,19 +129,23 @@ A JSON or text `content` or `payload` over 1 MiB SHALL NOT be parsed and SHALL b
 - **THEN** `tenavu.content` is `[REDACTED]` and the next processor reads the whole payload
 
 ### Requirement: Returning the event
-`log-to-target` SHALL build the same event and return it as `application/json`, also when the level is not enabled in the log. As any Mule operation that returns a value, without `target` it replaces the payload.
+`log-json` SHALL build the same event and return it as `application/json`, also when the level is not enabled in the log. As any Mule operation that returns a value, without `target` it replaces the payload. While the settings cannot be used (connector-config) it SHALL return null.
 
 #### Scenario: Target
-- **WHEN** a flow uses `log-to-target` with `target`
+- **WHEN** a flow uses `log-json` with `target`
 - **THEN** the variable holds the event written to the log and the payload is unchanged
 
 #### Scenario: No target
-- **WHEN** a flow uses `log-to-target` without `target`
+- **WHEN** a flow uses `log-json` without `target`
 - **THEN** the payload is the event
 
 #### Scenario: Level disabled
-- **WHEN** the logger is at `INFO` and `log-to-target` runs at `DEBUG`
+- **WHEN** the logger is at `INFO` and `log-json` runs at `DEBUG`
 - **THEN** nothing is written and the event is returned
+
+#### Scenario: Unusable settings
+- **WHEN** the element and a property differ and a flow uses `log-json` without `target`
+- **THEN** the payload is null and the flow goes on
 
 ### Requirement: Attributes
 Each entry of `attributes` SHALL be a top-level field. Before masking, an entry SHALL be left out when the schema rejects its key (contract §1 "What a call's fields NEVER carry"), its key starts with `tenavu.` or `otel.`, is `trace_id` or `span_id`, or is one the operation fills. After masking, one whose value the schema rejects SHALL be left out. A null value is left out silently.
@@ -195,7 +203,7 @@ Once Mule has evaluated the parameters, a failure while masking or building SHAL
 - **THEN** the flow continues, `tenavu.content` is `[REDACTED]`, one warning names the field and the error class, and no log line holds the value
 
 ### Requirement: Policy loading
-The policy SHALL be loaded at deployment, once per application, from the application's resources and those of its jars, with no configuration element and no `sharedLibraries`, and the log SHALL say which `tenavu/policy.yaml` was loaded or that none was found. A policy or pack that cannot load SHALL fail the deployment.
+The policy SHALL be loaded at deployment, once per application, from the application's resources and those of its jars, with no `sharedLibraries`, and the log SHALL say which `tenavu/policy.yaml` was loaded or that none was found. A policy or pack that cannot load SHALL fail the deployment.
 
 #### Scenario: Company policy from a jar
 - **WHEN** the application's policy extends a policy that a dependency jar holds
@@ -228,7 +236,7 @@ The key SHALL be read as the secure property `tenavu.policy.hash_key` and, when 
 - **THEN** the event has no `http.request.method` and is valid
 
 ### Requirement: Process stage
-`processStage` of `log`, `log-to-target` and `log-request` SHALL be written as `tenavu.process.stage` in the form contract §1 "Process stage" states, normalised after masking, as the contract's `process_stage` vectors pin it. A non-empty value that is empty after normalising SHALL be left out with a warning naming `processStage`; an empty value adds no field, as for any optional parameter.
+`processStage` of `log`, `log-json` and `log-request` SHALL be written as `tenavu.process.stage` in the form contract §1 "Process stage" states, normalised after masking, as the contract's `process_stage` vectors pin it. A non-empty value that is empty after normalising SHALL be left out with a warning naming `processStage`; an empty value adds no field, as for any optional parameter.
 
 #### Scenario: Upper case
 - **WHEN** `log` runs with `processStage` `CARD_AUTHORISATION`

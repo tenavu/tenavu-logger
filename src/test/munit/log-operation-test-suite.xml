@@ -65,7 +65,7 @@
 
   <munit:test name="identity-from-the-application" description="Identity from the application">
     <munit:execution>
-      <tenavu-logger:log-to-target message="identity" target="event" doc:name="Log and keep the event"/>
+      <tenavu-logger:log-json message="identity" target="event" doc:name="Log and keep the event"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that expression="#[vars.event.'service.name']" is="#[MunitTools::equalTo(p('app.name'))]"/>
@@ -98,7 +98,7 @@
   <munit:test name="target" description="Target">
     <munit:execution>
       <set-payload value="original" doc:name="Set the payload"/>
-      <tenavu-logger:log-to-target message="target-marker" target="event" doc:name="Log and keep the event"/>
+      <tenavu-logger:log-json message="target-marker" target="event" doc:name="Log and keep the event"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('original')]"/>
@@ -115,7 +115,7 @@
   <munit:test name="no-target" description="No target">
     <munit:execution>
       <set-payload value="original" doc:name="Set the payload"/>
-      <tenavu-logger:log-to-target message="no-target" doc:name="Log without a target"/>
+      <tenavu-logger:log-json message="no-target" doc:name="Log without a target"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that expression="#[payload.body]" is="#[MunitTools::equalTo('no-target')]"/>
@@ -125,7 +125,7 @@
 
   <munit:test name="level-disabled" description="Level disabled">
     <munit:execution>
-      <tenavu-logger:log-to-target level="DEBUG" message="level-disabled-marker" target="event" doc:name="Log at a disabled level"/>
+      <tenavu-logger:log-json level="DEBUG" message="level-disabled-marker" target="event" doc:name="Log at a disabled level"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that expression="#[vars.event.severity_text]" is="#[MunitTools::equalTo('DEBUG')]"/>
@@ -186,8 +186,8 @@
 
   <munit:test name="null-and-empty-message" description="Empty message, in the runtime: null and empty give an empty body">
     <munit:execution>
-      <tenavu-logger:log-to-target message="#[null]" target="fromNull" doc:name="Log a null message"/>
-      <tenavu-logger:log-to-target message='#[""]' target="fromEmpty" doc:name="Log an empty message"/>
+      <tenavu-logger:log-json message="#[null]" target="fromNull" doc:name="Log a null message"/>
+      <tenavu-logger:log-json message='#[""]' target="fromEmpty" doc:name="Log an empty message"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-that expression="#[vars.fromNull.body]" is='#[MunitTools::equalTo("")]'/>
@@ -197,7 +197,7 @@
 
   <munit:test name="attributes-from-expressions" description="Semantic convention attributes, as Mule hands the map over">
     <munit:execution>
-      <tenavu-logger:log-to-target message="attributes" target="event" doc:name="Log attributes"
+      <tenavu-logger:log-json message="attributes" target="event" doc:name="Log attributes"
         attributes="#[{'http.request.method': 'GET', 'http.response.status_code': 200, 'com.acme.order_id': 'A-1', 'com.acme.ratio': 1.5, 'com.acme.tags': ['a', 'b'], 'com.acme.none': null}]"/>
     </munit:execution>
     <munit:validation>

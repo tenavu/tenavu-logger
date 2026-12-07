@@ -1,5 +1,5 @@
 /*
- * What the hand-written operations ask of the debug session (log, log-to-target): the client mark
+ * What the hand-written operations ask of the debug session (log, log-json): the client mark
  * at a server.start and the extra line of an event, over a real session, with a clock that is passed
  * in. They show that the gate, the match and the cap are asked on this path (a line that skips the
  * ticket is not counted and not capped), that nothing is read when the category is below DEBUG, and
@@ -72,7 +72,7 @@ class DebugLinesTest {
     return new LogEvent.Fields("m", null, "server.start", null, null, null, payload, null, null, null);
   }
 
-  /** The line of an event written at INFO, as log and log-to-target ask for it. */
+  /** The line of an event written at INFO, as log and log-json ask for it. */
   private void line(String correlationId, AtomicInteger lookups, TracePointFields.Trail known) {
     lines.line(correlationId, "e", Severity.INFO, true, NOW, known, () -> {
       lookups.incrementAndGet();
@@ -94,8 +94,8 @@ class DebugLinesTest {
   }
 
   @Test
-  @DisplayName("Line of a log-to-target: the key is known, nothing is looked up, and it is counted")
-  void logToTargetLine() {
+  @DisplayName("Line of a log-json: the key is known, nothing is looked up, and it is counted")
+  void logJsonLine() {
     RecordingLogger debug = new RecordingLogger(true);
     configure(debug, DebugSession.CORRELATION_IDS, "c-1");
     AtomicInteger lookups = new AtomicInteger();
