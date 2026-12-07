@@ -32,7 +32,7 @@ Locally, nothing needs a credential: `mvn clean verify`, `-Punit` and `-Pintegra
 
 ## One-time setup (owner)
 
-None of this is done by a pull request. State today (2026-12-06) is in the last column.
+None of this is done by a pull request. State on 2026-12-07 is in the last column.
 
 | # | Step | State |
 |---|---|---|
@@ -41,9 +41,9 @@ None of this is done by a pull request. State today (2026-12-06) is in the last 
 | 3 | Release App `tenavu-logger-release`, owned by the organization `tenavu`, installed on this repository alone: Contents, Pull requests and Issues read and write, no webhook | done (App ID 6089991) |
 | 4 | Environment `release-please`: variable `RELEASE_APP_CLIENT_ID`, secret `RELEASE_APP_PRIVATE_KEY` | done |
 | 5 | Ruleset `tags: v*`: only the App creates the tags, nobody moves or deletes one | done |
-| 6 | Environment `maven-central` with a reviewer, and its four secrets | open |
-| 7 | SNAPSHOTs enabled for the namespace in the Portal, a branch policy `main` on `maven-central`, and the variable `MAVEN_SNAPSHOT_PUBLISH` | open, to try the path (below) |
-| 8 | The two switches | open, last |
+| 6 | Environment `maven-central` with a reviewer, and its four secrets | done, with branch policy `main` and tag policy `v*` |
+| 7 | SNAPSHOTs enabled for the namespace in the Portal, a branch policy `main` on `maven-central`, and the variable `MAVEN_SNAPSHOT_PUBLISH` | done: the first SNAPSHOT was published and resolved on 2026-12-07 |
+| 8 | The two switches | open: only after a CloudHub test with all the tenavu connectors together |
 
 A pull request or a tag made with `GITHUB_TOKEN` starts no workflow, which is why release-please needs the App.
 
@@ -63,7 +63,7 @@ gh api -X POST repos/tenavu/tenavu-logger/environments/maven-central/deployment-
 # CENTRAL_USERNAME, CENTRAL_PASSWORD, GPG_PRIVATE_KEY and GPG_PASSPHRASE: `op read ... | gh secret set <NAME> --env maven-central -R tenavu/tenavu-logger`, one for each, from the items of the vault
 ```
 
-Step 7, only when everything above is done and the version is final:
+Step 8, only when everything above is done and the version is final:
 
 ```bash
 gh variable set RELEASE_PLEASE_ENABLED --body true -R tenavu/tenavu-logger
