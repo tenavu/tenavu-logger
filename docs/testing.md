@@ -63,7 +63,7 @@ Not verified: the [debug session](../README.md#debug-one-request) on any runtime
 a level set for `tenavu.logger.debug` in Runtime Manager on CloudHub 2.0, and what a caller can turn on
 with its own correlation id, client id or key (capped at 1,000 lines for each value).
 
-Not verified: the execution summary on any other runtime (a spike read the error of a failed flow's
+Not verified: the execution summary of automatic ends on any other runtime (a spike read the error of a failed flow's
 notification on 4.11.0 too, not this code) or CloudHub, from sources other than HTTP, and around
 `parallel-foreach`, `until-successful` and APIkit.
 
@@ -75,7 +75,7 @@ key over AMQP, Anypoint MQ, IBM MQ, Kafka and batch, whose connectors or modules
 without an enterprise licence or were not measured (SW-341). Not verified either: a level set for one
 [category](../README.md#categories) on CloudHub 2.0, whether in the `log4j2.xml` or in Runtime Manager (the tests
 set it on Mule CE 4.9.0 through log4j's Configurator, not in a configuration file). Also not verified:
-the trace points on CloudHub 2.0 (they run on Mule CE 4.9.0 only); the fields per
+the trace points on CloudHub 2.0 (they run on Mule CE only); the fields per
 connector on CloudHub, on EE, with other databases, brokers or JMS 2.x, and
 with DB 1.16.3 or WSC 2.2.4 and later (they do not deploy on CE 4.9.0); the OpenTelemetry
 export of the JSON line (Mule 4.11 and later, which no test here reads; the contract records a
