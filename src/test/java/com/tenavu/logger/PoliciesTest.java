@@ -1,6 +1,6 @@
 /*
  * The cache of the loaded policy and the names the hash key is read by. The plain property is
- * shown in a runtime by src/it/hash-key; the Secure Configuration Properties module is not tested.
+ * shown in a runtime by log-content-test-suite; the Secure Configuration Properties module is not tested.
  */
 package com.tenavu.logger;
 

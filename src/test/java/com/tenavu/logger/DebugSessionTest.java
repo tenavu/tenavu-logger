@@ -3,7 +3,8 @@
  * limits, the gate, the match and the cap, with a clock that is passed in and loggers that say
  * whether DEBUG is enabled. The automatic flow events are real, fed fake notifications; the
  * counts, the map of marks and the event builder are real. Each test is named after a scenario of
- * the debug-session spec; the MUnit application src/it/debug-session proves the rest in a runtime.
+ * the debug-session spec; the application debug-session of
+ * tenavu/tenavu-tests, src/it/tenavu-logger, proves the rest in a runtime.
  */
 package com.tenavu.logger;
 

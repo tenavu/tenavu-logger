@@ -4,9 +4,8 @@ name: release
 # a branch or a push to main never publishes. A published version cannot be removed, so the order is:
 #   gate        the tag is a release version, equals the pom, is on main, and the checks required on main
 #               are green on this very commit;
-#   integration the applications of src/it (profile integration), which no other run has to wait for;
 #   publish     signs and uploads, in the environment maven-central, which waits for its reviewer.
-# The tests ran in the two jobs above, so the build of the upload skips them. Setup: docs/release.md.
+# The tests are the required checks the gate reads, so the build of the upload skips them. Setup: docs/release.md.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -65,16 +64,8 @@ jobs:
           echo "::error::the required checks did not finish in 20 minutes"
           exit 1
 
-  integration:
-    needs: gate
-    uses: tenavu/.github/.github/workflows/mule-extension.yml@ae0ab77252671d9527f2c96f3fea00d9927b787e # v0.2.0
-    permissions:
-      contents: read
-    with:
-      maven-profiles: integration
-
   publish:
-    needs: [gate, integration]
+    needs: gate
     # Off until the repository variable is true: nothing is published before Bruno turns it on,
     # whatever tag exists.
     if: ${{ vars.MAVEN_CENTRAL_PUBLISH == 'true' }}

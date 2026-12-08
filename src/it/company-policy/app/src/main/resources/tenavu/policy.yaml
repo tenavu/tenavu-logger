@@ -1,2 +1,0 @@
-tenavu_policy: 1
-extends: [acme-baseline]

@@ -1,3 +1,0 @@
-tenavu_policy: 1
-classes:
-  personal: { action: hash }

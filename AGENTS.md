@@ -20,12 +20,11 @@ Article: none
 - Build: `mvn clean verify` (Java 17, Maven 3.9)
 - Test: `mvn clean verify` and `openspec validate --all --strict`; after moving the contract pin,
   `scripts/contract-files.sh check <tenavu-contract checkout>`
+- Whole-application tests, alone or with tenavu-errors, are in `tenavu/tenavu-tests`, run on demand;
+  they block no pull request or tag. This repository takes none: no `src/it`
 - CI (`.github/workflows/ci.yml`, reusable workflows of `tenavu/.github`): the build, the contract
   copies, `openspec validate` and `actionlint`, on every pull request, with no secret, and `unit / verify`
-  (profile `unit`, the JUnit tests alone, for a quick answer); the invoker
-  applications (`integration / verify`, profile `integration`) only on the release pull request and on
-  a manual run, and before a publication. After a change to code, pom or `src/it`, run
-  `mvn clean verify -Pintegration` locally (about three minutes)
+  (profile `unit`, the JUnit tests alone, for a quick answer)
 - Required checks on `main`: `build / verify`, `openspec / validate`, `workflows / lint`. Renaming a
   job changes the ruleset
 - Run locally: not applicable

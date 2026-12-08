@@ -1,23 +1,27 @@
 /*
  * The registered object's initialise(), without a runtime: what fails the deployment with a
  * switch on and what it never requires with both off. Each test is named after a scenario of the
- * automatic-events spec. The MUnit applications of src/it prove the registration in a runtime.
+ * automatic-events spec. That the runtime builds it is shown by
+ * tenavu/tenavu-tests, src/it/tenavu-logger.
  */
 package com.tenavu.logger;
 
 import static com.tenavu.logger.Fakes.proxy;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -97,5 +101,18 @@ class AutomaticRegistrationTest {
     assertFalse(registration.intercept(Fakes.operation("f/processors/0", "http", "request")));
     assertFalse(registration.intercept(Fakes.operation("f/processors/1", "apikit", "router")));
     registration.dispose();
+  }
+
+  @Test
+  @DisplayName("Dependency only: the registry bootstrap names the object the runtime builds")
+  void registryBootstrap() throws Exception {
+    // The connector's own file: mule-core has one at the same path, so not through the class loader.
+    Path classes = Path.of(AutomaticRegistration.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+    Properties bootstrap = new Properties();
+    try (InputStream file = Files.newInputStream(
+        classes.resolve("META-INF/org/mule/runtime/core/config/registry-bootstrap.properties"))) {
+      bootstrap.load(file);
+    }
+    assertEquals(AutomaticRegistration.class.getName(), bootstrap.getProperty("tenavu.logger.automatic"));
   }
 }

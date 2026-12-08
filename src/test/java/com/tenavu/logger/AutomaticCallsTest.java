@@ -1,8 +1,8 @@
 /*
  * What a flow cannot set up for the automatic call events: a message that cannot be read, an
  * operation that completes with neither a result nor an error, a log that fails. The interceptor's
- * arguments are fakes; OutboundCall, the policy and the event builder are real. The MUnit
- * application of src/it proves the rest in a runtime.
+ * arguments are fakes; OutboundCall, the policy and the event builder are real. The applications of
+ * tenavu/tenavu-tests, src/it/tenavu-logger, prove the rest in a runtime.
  */
 package com.tenavu.logger;
 

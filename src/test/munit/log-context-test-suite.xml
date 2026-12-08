@@ -35,6 +35,9 @@
 
   <file:config name="ctx-files" doc:name="Test files"/>
 
+  <!-- The default header list and one more. All suites are one application, so the defaults stay. -->
+  <tenavu-logger:config name="ctx-logger" logHeaders="content-type,accept,user-agent,x-correlation-id,x-request-id" doc:name="Logger"/>
+
   <vm:config name="ctx-vm" doc:name="VM">
     <vm:queues>
       <vm:queue queueName="ctx-orders"/>
@@ -88,6 +91,13 @@
   <flow name="ctx-details">
     <http:listener config-ref="ctx-listener" path="/ctx/details" doc:name="Listener"/>
     <tenavu-logger:log-json level="DEBUG" tracePoint="server.start" message="Details" target="event" doc:name="Server start at DEBUG"/>
+    <flow-ref name="record-context-target" doc:name="Keep the event"/>
+    <set-payload value="#[vars.event]" doc:name="Answer with the event"/>
+  </flow>
+
+  <flow name="ctx-own-list">
+    <http:listener config-ref="ctx-listener" path="/ctx/own-list" doc:name="Listener"/>
+    <tenavu-logger:log-json level="DEBUG" tracePoint="server.start" message="Own list" target="event" doc:name="Server start at DEBUG"/>
     <flow-ref name="record-context-target" doc:name="Keep the event"/>
     <set-payload value="#[vars.event]" doc:name="Answer with the event"/>
   </flow>
@@ -224,6 +234,21 @@
     </munit:validation>
   </munit:test>
 
+  <!-- trace-point-context: Header allow-list, the list given by the element. -->
+  <munit:test name="own-list" description="A header added by the element's list">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="ctx-own-list"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="ctx-self" method="GET" path="/ctx/own-list" doc:name="Call">
+        <http:headers>#[{'x-request-id': '7'}]</http:headers>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that doc:name="The listed header" expression="#[payload.'http.request.header.x-request-id']" is="#[MunitTools::equalTo(['7'])]"/>
+    </munit:validation>
+  </munit:test>
+
   <munit:test name="timeout" description="Timeout">
     <munit:enable-flow-sources>
       <munit:enable-flow-source value="ctx-slow"/>
@@ -236,7 +261,7 @@
       <munit-tools:assert-that doc:name="Error type" expression="#[vars.event.'error.type']" is="#[MunitTools::equalTo('HTTP:TIMEOUT')]"/>
       <munit-tools:assert-that doc:name="Description" expression="#[isEmpty(vars.event.'exception.message')]" is="#[MunitTools::equalTo(false)]"/>
       <munit-tools:assert-that doc:name="File" expression="#[vars.event.'code.file.path']" is="#[MunitTools::equalTo('log-context-test-suite.xml')]"/>
-      <munit-tools:assert-that doc:name="Line" expression="#[vars.event.'code.line.number']" is="#[MunitTools::equalTo(109)]"/>
+      <munit-tools:assert-that doc:name="Line" expression="#[vars.event.'code.line.number']" is="#[MunitTools::equalTo(119)]"/>
       <munit-tools:assert-that doc:name="Path" expression="#[vars.event.'tenavu.component.path']" is="#[MunitTools::equalTo('ctx-timeout/processors/0/processors/0')]"/>
     </munit:validation>
   </munit:test>
