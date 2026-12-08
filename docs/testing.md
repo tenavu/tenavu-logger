@@ -48,6 +48,8 @@ scripts/contract-files.sh check ../tenavu-contract
 | Runtime | How |
 |---|---|
 | Mule CE 4.9.0, Java 17 | `mvn clean verify`: MUnit; the [execution summary](../README.md#execution-summary) on a hand-written end (automatic ends, with HTTP, VM and DB on H2, in `tenavu/tenavu-tests`); the fields per connector with HTTP 1.11.3, Web Service Consumer 2.1.4, DB 1.16.0 on H2 2.2, JMS 1.10.3 on ActiveMQ 5.19 (`vm://`), File 1.5.5 and SFTP 2.7.3 on Apache MINA SSHD; the business trail: the key across private flows, sub-flows, `scatter-gather`, `choice`, `try`, `foreach`, `parallel-foreach`, `until-successful`, `async`, error handlers and the scope, an HTTP and a JMS hop, no key over VM, and the two DataWeave functions; the logger of each event and a level set for one [category](../README.md#categories) |
+| Mule CE 4.10.5, 4.12.6 and 4.13.2, Java 17 (2026-12-08) | `mvn clean verify -Dmunit.runtimeVersion=<version> -DminMuleVersionConfig=<CONNECTOR or RUNTIME>`, both values: the connector as built for 4.9.0, all MUnit suites (the fields per connector with the versions above among them), `SchemaIT` and `EmittedLineIT` |
+| Mule CE 4.11.7, Java 17 (2026-12-08) | All MUnit suites with the `minMuleVersion` 4.9.0 of the connector. `SchemaIT`, `EmittedLineIT` and a `minMuleVersion` of 4.11.7 alone were not run |
 | CloudHub 2.0, Mule 4.9.17 LTS, Java 17 | The two operations, with a throwaway application on 2026-12-03: the event as one line, a company policy from a jar, the hash key as a protected property, and a deployment stopped by an invalid policy. The scope on 2026-12-04, with the [payments example](https://github.com/tenavu/tenavu-examples) and the trace point names of that day (`BEFORE_REQUEST` and `AFTER_REQUEST` are today's `client.start` and `client.end`): 21 events of its requests, all valid against the contract's event schema |
 
 Automatic events: verified on Mule CE 4.9.0 only, by the applications now in `tenavu/tenavu-tests`
@@ -65,18 +67,20 @@ Not verified: the execution summary on any other runtime (a spike read the error
 notification on 4.11.0 too, not this code) or CloudHub, from sources other than HTTP, and around
 `parallel-foreach`, `until-successful` and APIkit.
 
-Not verified: the business trail on any runtime but Mule CE 4.9.0 in this build (on 4.11.0 only the
-function call form ran, in the SW-327 spike) and on CloudHub; the key through an APIkit router; the
+Without `-DminMuleVersionConfig`, MUnit runs the suites twice on a later runtime, in the same log
+files, and the second run's counts fail: give the property.
+
+Not verified: the business trail on CloudHub; the key through an APIkit router; the
 key over AMQP, Anypoint MQ, IBM MQ, Kafka and batch, whose connectors or modules cannot be run here
 without an enterprise licence or were not measured (SW-341). Not verified either: a level set for one
 [category](../README.md#categories) on CloudHub 2.0, whether in the `log4j2.xml` or in Runtime Manager (the tests
 set it on Mule CE 4.9.0 through log4j's Configurator, not in a configuration file). Also not verified:
 the trace points on CloudHub 2.0 (they run on Mule CE 4.9.0 only); the fields per
-connector on Mule 4.10 and 4.11, on CloudHub, on EE, with other databases, brokers or JMS 2.x, and
+connector on CloudHub, on EE, with other databases, brokers or JMS 2.x, and
 with DB 1.16.3 or WSC 2.2.4 and later (they do not deploy on CE 4.9.0); the OpenTelemetry
-export of the JSON line (Mule 4.11 and later, which this build does not run; the contract records a
+export of the JSON line (Mule 4.11 and later, which no test here reads; the contract records a
 measurement), reading the hash key from the Secure Configuration Properties module (the lookup order
-is covered by a unit test only), any later runtime, more than one replica, and redeploying in place. After a
+is covered by a unit test only), any runtime not in the table, more than one replica, and redeploying in place. After a
 failed deployment CloudHub 2.0 kept restarting the replica and did not report it as failed
 for the ten minutes watched: read the application's log for the reason. The company-jar
 mechanism uses an internal runtime API

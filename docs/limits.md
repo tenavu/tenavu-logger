@@ -141,8 +141,8 @@ What only a runtime or a module that is not here could show.
   deployment refused for a wrong setting. They are checked on demand in
   `tenavu/tenavu-tests` (`src/it/tenavu-logger`), which blocks no pull request or tag.
 
-- The error handling of `error` events was tried on Mule CE 4.9.0 only: no later runtime and no
-  enterprise runtime.
+- The error handling of `error` events was tried on Mule CE only
+  ([Verified runtimes](testing.md#verified-runtimes)): no enterprise runtime.
 - `tenavu.upstream.body` was tried with the HTTP connector's errors only; another connector whose
   error carries a response with a status was not tried.
 
