@@ -189,6 +189,8 @@ public class LogOperations implements Initialisable {
     // Checked first: a disabled level costs no masking and reads nothing.
     boolean written = severity.isEnabled(events);
     Instant now = written || debug ? Instant.now() : null;
+    // Read once: the extra line takes the original's ids.
+    TraceContext trace = written || debug ? TraceContext.of(tracing) : TraceContext.NONE;
     TracePointFields.Trail known = taken;
     if (written) {
       // Any other point only looks the key up, and only for an event that is written.
@@ -200,13 +202,13 @@ public class LogOperations implements Initialisable {
           processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
           ended.durationMs(), body, failedStatuses).with(summary(ended, error, warnings));
       EventWriter.write(events, severity,
-          build(correlation, location, tracing, error, severity, trail, fields, now, warnings),
+          build(correlation, location, trace, error, severity, trail, fields, now, warnings),
           warnings);
     }
     if (debug) {
       debugLines.line(correlation.getCorrelationId(), correlation.getEventId(), severity, written, now, known,
           () -> trail(tracePoint, businessKey, messageAttributes, execution, warnings),
-          trail -> context(correlation, location, tracing, trail, error),
+          trail -> context(correlation, location, trace, trail, error),
           () -> fields(location, Severity.DEBUG, warnings, message, eventName, tracePoint, processStage, outcome,
               outcomeCategory, content, payload, attributes, messageAttributes, error, status, ended.durationMs(), body,
               failedStatuses),
@@ -283,7 +285,8 @@ public class LogOperations implements Initialisable {
         processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
         ended.durationMs(), body, failedStatuses).with(summary(ended, error, warnings));
     Instant now = Instant.now();
-    LogEvent.Built event = build(correlation, location, tracing, error, severity, trail, fields, now, warnings);
+    TraceContext trace = TraceContext.of(tracing);
+    LogEvent.Built event = build(correlation, location, trace, error, severity, trail, fields, now, warnings);
     Logger events = CATEGORIES.operation(tracePoint, loggerCategory, warnings);
     boolean written = severity.isEnabled(events);
     if (written) {
@@ -292,7 +295,7 @@ public class LogOperations implements Initialisable {
     if (debug) {
       // The extra line goes to the logger only: the target holds the original.
       debugLines.line(correlation.getCorrelationId(), correlation.getEventId(), severity, written, now, trail, null,
-          known -> context(correlation, location, tracing, known, error),
+          known -> context(correlation, location, trace, known, error),
           () -> fields(location, Severity.DEBUG, warnings, message, eventName, tracePoint, processStage, outcome,
               outcomeCategory, content, payload, attributes, messageAttributes, error, status, ended.durationMs(), body,
               failedStatuses),
@@ -354,7 +357,7 @@ public class LogOperations implements Initialisable {
     TracePointFields.Trail held = trail(null, null, null, correlation.getEventId(), warnings);
     // A scope has no error parameter: in a global handler its flow name needs the error.
     Object handled = HandlerFlow.inHandler(location) ? HandlerFlow.handed(correlation.getEventId(), warnings) : null;
-    new OutboundCall(new LogEvent(loaded.policy(), warnings), context(correlation, location, tracing, held, handled), warnings,
+    new OutboundCall(new LogEvent(loaded.policy(), warnings), context(correlation, location, TraceContext.of(tracing), held, handled), warnings,
         new OutboundCall.Sink() {
           @Override
           public boolean isEnabled(Severity severity) {
@@ -405,9 +408,9 @@ public class LogOperations implements Initialisable {
   }
 
   private LogEvent.Context context(CorrelationInfo correlation, ComponentLocation location,
-      DistributedTraceContextManager tracing, TracePointFields.Trail trail, Object error) {
+      TraceContext trace, TracePointFields.Trail trail, Object error) {
     return loaded.context(correlation.getCorrelationId(), HandlerFlow.name(location, () -> error, flows), trail)
-        .with(TraceContext.of(tracing));
+        .with(trace);
   }
 
   private static Severity severity(String level, Problem problem, Warnings warnings) {
@@ -436,8 +439,8 @@ public class LogOperations implements Initialisable {
   }
 
   private LogEvent.Built build(CorrelationInfo correlation, ComponentLocation location,
-      DistributedTraceContextManager tracing, Object error, Severity severity, TracePointFields.Trail trail, LogEvent.Fields fields, Instant now, Warnings warnings) {
-    return new LogEvent(loaded.policy(), warnings).build(context(correlation, location, tracing, trail, error), severity,
+      TraceContext trace, Object error, Severity severity, TracePointFields.Trail trail, LogEvent.Fields fields, Instant now, Warnings warnings) {
+    return new LogEvent(loaded.policy(), warnings).build(context(correlation, location, trace, trail, error), severity,
         fields, now);
   }
 

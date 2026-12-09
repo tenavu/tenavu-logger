@@ -49,7 +49,8 @@ what it does; this page is for the person who must know where it stops.
   `mule.openTelemetry.tracer.exporter.enabled=true`. With the export off, and on 4.9.0, it gives
   none and the events have neither. The automatic events never have them. A trace the sampler
   drops still gives ids, which no tracing tool will show. A caller that sends a `traceparent`
-  chooses the `trace_id`: do not trust it as proof of origin.
+  chooses the `trace_id`: do not trust it as proof of origin. Not verified: the ids on Mule 4.10,
+  4.12 and 4.13, on CloudHub 2.0 or on an EE runtime.
 - Once the parameters are evaluated, logging does not fail the flow. An expression that fails or
   cannot be coerced is a Mule error of the flow, as anywhere.
 - The operations run on Mule's default thread type for them (CPU light), reading included: an

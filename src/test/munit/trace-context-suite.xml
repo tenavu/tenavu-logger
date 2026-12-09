@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   The trace ids in a running application (trace-context spec). The build runs with no trace export,
-  where no event has them; with the runtime property mule.openTelemetry.tracer.exporter.enabled=true
-  on Mule 4.11 or later, every event of these operations has both.
+  where no event has them; with the runtime property mule.openTelemetry.tracer.exporter.enabled=true,
+  every event of these operations has both. Measured with the property on Mule CE 4.11.7 only; 4.9.0
+  gives no trace context, so do not set it there.
 -->
 <mule xmlns="http://www.mulesoft.org/schema/mule/core"
       xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
@@ -52,7 +53,7 @@
   <flow name="trace-served">
     <http:listener config-ref="trace-listener" path="/trace/run" doc:name="A request"/>
     <flow-ref name="trace-every-operation" doc:name="Run"/>
-    <set-payload value="#[vars.kept.span_id default '']" doc:name="The span of the target"/>
+    <set-payload value="#[(vars.kept.trace_id default '') ++ (vars.kept.span_id default '')]" doc:name="The ids of the target"/>
   </flow>
 
   <munit:test name="trace-ids" description="Inside a trace, log-json, Scope, No traceparent">
@@ -75,7 +76,7 @@
         expression="#[vars.mine map [$.trace_id != null, $.span_id != null] distinctBy $]"
         is="#[MunitTools::equalTo([[vars.traced, vars.traced]])]"/>
       <munit-tools:assert-that doc:name="The target has the ids of its line"
-        expression="#[output application/java --- (payload as String) == ((vars.mine filter ($.body == 'trace-json-marker'))[0].span_id default '')]"
+        expression="#[output application/java --- (payload as String) == ((vars.mine filter ($.body == 'trace-json-marker')) map (($.trace_id default '') ++ ($.span_id default '')))[0]]"
         is="#[MunitTools::equalTo(true)]"/>
       <munit-tools:assert-that doc:name="Both events of a call have the same ids"
         expression="#[['trace-call-marker', 'trace-failed-marker'] map ((marker) -> sizeOf((vars.mine filter ($.body == marker)) map (($.trace_id default '') ++ ($.span_id default '')) distinctBy $))]"
