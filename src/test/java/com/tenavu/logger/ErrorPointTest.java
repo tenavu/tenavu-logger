@@ -296,6 +296,11 @@ class ErrorPointTest {
     assertEquals("{\"reason\":\"down\"}", event.get("tenavu.upstream.body").asText());
     assertTrue(event.get("tenavu.masked_fields").toString().contains("\"tenavu.upstream.body\""));
     assertFalse(trace.line.contains("s3cret"));
+    // text/json is JSON as well.
+    Trace typed = new Trace("error");
+    event = withProblem(http(body, "text/json"), typed);
+    assertEquals("{\"reason\":\"down\"}", event.get("tenavu.upstream.body").asText());
+    assertFalse(typed.line.contains("s3cret"));
     // Other text is masked as a value outside content and payload.
     Trace plain = new Trace("error");
     event = withProblem(http("call failed with " + TOKEN, "text/plain"), plain);

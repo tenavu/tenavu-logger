@@ -49,6 +49,7 @@ import org.mule.runtime.extension.api.annotation.param.display.Placement;
 import org.mule.runtime.extension.api.runtime.parameter.CorrelationInfo;
 import org.mule.runtime.extension.api.runtime.process.CompletionCallback;
 import org.mule.runtime.extension.api.runtime.route.Chain;
+import org.mule.sdk.api.runtime.source.DistributedTraceContextManager;
 import org.slf4j.Logger;
 
 import com.tenavu.logger.internal.LevelValues;
@@ -139,6 +140,8 @@ public class LogOperations implements Initialisable {
    *     consumer.end
    */
   public void log(CorrelationInfo correlation, ComponentLocation location,
+      // Injected by the runtime, no element or attribute of the XML.
+      DistributedTraceContextManager tracing,
       @Optional(defaultValue = "INFO") @OfValues(LevelValues.class) @Example("INFO") @org.mule.runtime.extension.api.annotation.param.display.Summary("How serious the event is. Pick one of the list; any other value is written as INFO, with a warning.") String level,
       @Example("Order received") @org.mule.runtime.extension.api.annotation.param.display.Summary("The text of the event, its body.") TypedValue<String> message,
       @Optional @Example("order.received") @org.mule.runtime.extension.api.annotation.param.display.Summary("A fixed, lowercase, dotted name that tells what happened, to search the logs by.") String eventName,
@@ -186,6 +189,8 @@ public class LogOperations implements Initialisable {
     // Checked first: a disabled level costs no masking and reads nothing.
     boolean written = severity.isEnabled(events);
     Instant now = written || debug ? Instant.now() : null;
+    // Read once: the extra line takes the original's ids.
+    TraceContext trace = written || debug ? TraceContext.of(tracing) : TraceContext.NONE;
     TracePointFields.Trail known = taken;
     if (written) {
       // Any other point only looks the key up, and only for an event that is written.
@@ -197,13 +202,13 @@ public class LogOperations implements Initialisable {
           processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
           ended.durationMs(), body, failedStatuses).with(summary(ended, error, warnings));
       EventWriter.write(events, severity,
-          build(correlation, location, error, severity, trail, fields, now, warnings),
+          build(correlation, location, trace, error, severity, trail, fields, now, warnings),
           warnings);
     }
     if (debug) {
       debugLines.line(correlation.getCorrelationId(), correlation.getEventId(), severity, written, now, known,
           () -> trail(tracePoint, businessKey, messageAttributes, execution, warnings),
-          trail -> context(correlation, location, trail, error),
+          trail -> context(correlation, location, trace, trail, error),
           () -> fields(location, Severity.DEBUG, warnings, message, eventName, tracePoint, processStage, outcome,
               outcomeCategory, content, payload, attributes, messageAttributes, error, status, ended.durationMs(), body,
               failedStatuses),
@@ -239,6 +244,8 @@ public class LogOperations implements Initialisable {
   // targetValue (no outputMimeType, no streamingStrategy).
   @MediaType(MediaType.APPLICATION_JSON)
   public String logJson(CorrelationInfo correlation, ComponentLocation location,
+      // Injected by the runtime, no element or attribute of the XML.
+      DistributedTraceContextManager tracing,
       @Optional(defaultValue = "INFO") @OfValues(LevelValues.class) @Example("INFO") @org.mule.runtime.extension.api.annotation.param.display.Summary("How serious the event is. Pick one of the list; any other value is written as INFO, with a warning.") String level,
       @Example("Order received") @org.mule.runtime.extension.api.annotation.param.display.Summary("The text of the event, its body.") TypedValue<String> message,
       @Optional @Example("order.received") @org.mule.runtime.extension.api.annotation.param.display.Summary("A fixed, lowercase, dotted name that tells what happened, to search the logs by.") String eventName,
@@ -278,7 +285,8 @@ public class LogOperations implements Initialisable {
         processStage, outcome, outcomeCategory, content, payload, attributes, messageAttributes, error, status,
         ended.durationMs(), body, failedStatuses).with(summary(ended, error, warnings));
     Instant now = Instant.now();
-    LogEvent.Built event = build(correlation, location, error, severity, trail, fields, now, warnings);
+    TraceContext trace = TraceContext.of(tracing);
+    LogEvent.Built event = build(correlation, location, trace, error, severity, trail, fields, now, warnings);
     Logger events = CATEGORIES.operation(tracePoint, loggerCategory, warnings);
     boolean written = severity.isEnabled(events);
     if (written) {
@@ -287,7 +295,7 @@ public class LogOperations implements Initialisable {
     if (debug) {
       // The extra line goes to the logger only: the target holds the original.
       debugLines.line(correlation.getCorrelationId(), correlation.getEventId(), severity, written, now, trail, null,
-          known -> context(correlation, location, known, error),
+          known -> context(correlation, location, trace, known, error),
           () -> fields(location, Severity.DEBUG, warnings, message, eventName, tracePoint, processStage, outcome,
               outcomeCategory, content, payload, attributes, messageAttributes, error, status, ended.durationMs(), body,
               failedStatuses),
@@ -318,6 +326,8 @@ public class LogOperations implements Initialisable {
   // A strict media type: the result is the chain's, so no outputMimeType parameters.
   @MediaType(value = "*/*", strict = true)
   public void logRequest(CorrelationInfo correlation, ComponentLocation location,
+      // Injected by the runtime, no element or attribute of the XML.
+      DistributedTraceContextManager tracing,
       @Optional(defaultValue = "INFO") @OfValues(LevelValues.class) @Example("INFO") @org.mule.runtime.extension.api.annotation.param.display.Summary("How serious the event is. Pick one of the list; any other value is written as INFO, with a warning.") String level,
       @Optional @Expression(ExpressionSupport.NOT_SUPPORTED) @Example("orders.payment") @org.mule.runtime.extension.api.annotation.param.display.Summary("A name written under tenavu.logger, to give these events their own logger. A text or a property, never an expression.") String loggerCategory,
       @Optional @Example("Calling the payments API") @org.mule.runtime.extension.api.annotation.param.display.Summary("The text of the event, its body.") String message,
@@ -347,7 +357,7 @@ public class LogOperations implements Initialisable {
     TracePointFields.Trail held = trail(null, null, null, correlation.getEventId(), warnings);
     // A scope has no error parameter: in a global handler its flow name needs the error.
     Object handled = HandlerFlow.inHandler(location) ? HandlerFlow.handed(correlation.getEventId(), warnings) : null;
-    new OutboundCall(new LogEvent(loaded.policy(), warnings), context(correlation, location, held, handled), warnings,
+    new OutboundCall(new LogEvent(loaded.policy(), warnings), context(correlation, location, TraceContext.of(tracing), held, handled), warnings,
         new OutboundCall.Sink() {
           @Override
           public boolean isEnabled(Severity severity) {
@@ -398,8 +408,9 @@ public class LogOperations implements Initialisable {
   }
 
   private LogEvent.Context context(CorrelationInfo correlation, ComponentLocation location,
-      TracePointFields.Trail trail, Object error) {
-    return loaded.context(correlation.getCorrelationId(), HandlerFlow.name(location, () -> error, flows), trail);
+      TraceContext trace, TracePointFields.Trail trail, Object error) {
+    return loaded.context(correlation.getCorrelationId(), HandlerFlow.name(location, () -> error, flows), trail)
+        .with(trace);
   }
 
   private static Severity severity(String level, Problem problem, Warnings warnings) {
@@ -427,9 +438,9 @@ public class LogOperations implements Initialisable {
     }
   }
 
-  private LogEvent.Built build(CorrelationInfo correlation, ComponentLocation location, Object error, Severity severity,
-      TracePointFields.Trail trail, LogEvent.Fields fields, Instant now, Warnings warnings) {
-    return new LogEvent(loaded.policy(), warnings).build(context(correlation, location, trail, error), severity,
+  private LogEvent.Built build(CorrelationInfo correlation, ComponentLocation location,
+      TraceContext trace, Object error, Severity severity, TracePointFields.Trail trail, LogEvent.Fields fields, Instant now, Warnings warnings) {
+    return new LogEvent(loaded.policy(), warnings).build(context(correlation, location, trace, trail, error), severity,
         fields, now);
   }
 
@@ -524,7 +535,7 @@ public class LogOperations implements Initialisable {
    */
   static Object statuses(ContentReader.Source source) {
     if (source == null || source.value() == null || source.value() instanceof java.util.List<?>
-        || !source.mediaType().endsWith("json")) {
+        || !ContentReader.isJson(source.mediaType().toLowerCase(java.util.Locale.ROOT))) {
       return source == null ? null : source.value();
     }
     try {

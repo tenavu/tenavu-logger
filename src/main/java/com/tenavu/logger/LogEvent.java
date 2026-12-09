@@ -88,10 +88,22 @@ final class LogEvent {
    */
   record Context(String serviceName, String serviceVersion, String environment,
       String correlationId, String flowName, boolean payloadEnabled, String apiLayer,
-      TracePointFields.Trail trail) {
+      TracePointFields.Trail trail, TraceContext trace) {
 
     Context {
       trail = trail == null ? TracePointFields.Trail.NONE : trail;
+      trace = trace == null ? TraceContext.NONE : trace;
+    }
+
+    /** A context with no trace: the runtime gives one to an operation only. */
+    Context(String serviceName, String serviceVersion, String environment, String correlationId,
+        String flowName, boolean payloadEnabled, String apiLayer, TracePointFields.Trail trail) {
+      this(serviceName, serviceVersion, environment, correlationId, flowName, payloadEnabled, apiLayer, trail, null);
+    }
+
+    Context with(TraceContext given) {
+      return new Context(serviceName, serviceVersion, environment, correlationId, flowName, payloadEnabled, apiLayer,
+          trail, given);
     }
 
     /** An application with no layer and an execution with no business key. */
@@ -186,6 +198,10 @@ final class LogEvent {
     event.put("severity_text", severity.name());
     event.put("severity_number", severity.number());
     event.put(BODY, "");
+    if (context.trace().traceId() != null) {
+      event.put("trace_id", context.trace().traceId());
+      event.put("span_id", context.trace().spanId());
+    }
     event.put("service.name", context.serviceName());
     if (context.serviceVersion() != null && !context.serviceVersion().isEmpty()) {
       event.put("service.version", context.serviceVersion());

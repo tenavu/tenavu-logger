@@ -45,14 +45,14 @@
       "type": "string"
     },
     "trace_id": {
-      "description": "W3C trace id when the event happens inside a trace and the runtime gives the connector a supported way to read it; never made up. Maps to TraceId.",
+      "description": "W3C trace id when the event happens inside a trace and the runtime gives the connector a supported way to read it; never made up, never all zeros, and written with span_id or not at all. Maps to TraceId.",
       "type": "string",
-      "pattern": "^[0-9a-f]{32}$"
+      "pattern": "^(?!0{32})[0-9a-f]{32}$"
     },
     "span_id": {
       "description": "Written as trace_id is. Maps to SpanId.",
       "type": "string",
-      "pattern": "^[0-9a-f]{16}$"
+      "pattern": "^(?!0{16})[0-9a-f]{16}$"
     },
     "otel.event.name": {
       "description": "Event name; makes the record an OpenTelemetry Event (EventName). Lowercase, dotted, no dynamic values. tenavu.audit is reserved for audit events.",
@@ -383,14 +383,15 @@
     },
     "tenavu.audit.action": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9_]*$"
+      "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$"
     },
     "tenavu.audit.resource.type": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9_]*$"
+      "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$"
     },
     "tenavu.audit.resource.id": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1
     },
     "tenavu.problem.code": {"type": "string", "minLength": 1},
     "tenavu.problem.origin": {"type": "string", "minLength": 1},
@@ -409,7 +410,9 @@
           "detail": {"type": "string"},
           "code": {"type": "string", "minLength": 1},
           "origin": {"type": "string", "minLength": 1},
-          "route": {"type": "integer", "minimum": 0}
+          "route": {"type": "integer", "minimum": 0},
+          "referenceId": {"type": "string", "minLength": 1},
+          "upstreamCode": {"type": "string", "pattern": "^[A-Za-z0-9_]{1,80}$"}
         }
       }
     },
@@ -455,6 +458,10 @@
       "pattern": "^[A-Z][A-Z0-9_-]*:[A-Z][A-Z0-9_]*$",
       "maxLength": 64
     }
+  },
+  "dependentRequired": {
+    "trace_id": ["span_id"],
+    "span_id": ["trace_id"]
   },
   "allOf": [
     {
@@ -783,7 +790,22 @@
           "tenavu.audit.resource.type",
           "tenavu.outcome"
         ],
+        "propertyNames": {
+          "enum": [
+            "timestamp", "severity_text", "severity_number", "body", "trace_id", "span_id", "otel.event.name",
+            "service.name", "service.version", "deployment.environment.name", "tenavu.contract.version",
+            "tenavu.correlation_id", "tenavu.flow.name", "tenavu.api.layer", "tenavu.business.key",
+            "tenavu.audit.client.id", "tenavu.audit.action", "tenavu.audit.resource.type",
+            "tenavu.audit.resource.id", "tenavu.outcome", "user.id", "tenavu.masked_fields", "tenavu.truncated"
+          ]
+        },
         "properties": {
+          "severity_text": {
+            "const": "INFO"
+          },
+          "severity_number": {
+            "const": 9
+          },
           "tenavu.outcome": {
             "enum": [
               "success",

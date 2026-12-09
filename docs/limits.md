@@ -36,15 +36,25 @@ what it does; this page is for the person who must know where it stops.
   start made when none of that execution's starts is held any more and 1,000 other executions had
   their summary or lost it since.
 - The business key does not cross applications by itself: see [sending it on](../README.md#sending-the-key-on).
-- The media type decides, so check what a source declares. The File connector 1.5.3 gives a
-  `.json` file `text/json`, which is not read: set `outputMimeType="application/json"`.
+- The media type decides, so check what a source declares. JSON is `application/json`,
+  `text/json` (the type the File connector 1.5.3 gives a `.json` file) and `*+json`; a source
+  that declares any other type for JSON, such as `application/x-json`, is `[REDACTED]` as a
+  `content` or `payload`. A `text/json` `content` or `payload` is masked by key like any JSON, so
+  a secret under a key the policy does not know is written; before, the type hid the whole value.
 - `content` and `payload` take expressions. A literal (`content="note"`) is read by Mule as the
   name of a global element, and the operation fails: write `content="#['note']"`.
 - Mule hands the numbers of `attributes` over as `double`, so a long decimal can arrive already
   rounded. Pass exact numbers as strings.
 - `tenavu.correlation_id` is not masked (the contract), and Mule can take it from a caller's
   header: do not accept personal data there.
-- `trace_id` and `span_id` are not written: no supported way to read them on 4.9 was found.
+- `trace_id` and `span_id` are written by `log`, `log-json` and `log-request` only when the
+  runtime gives them a W3C `traceparent`: measured on Mule CE 4.11.7 with the exporter on
+  (`mule.openTelemetry.tracer.exporter.enabled=true`, `.type=HTTP`, an `.endpoint` and
+  `.sampler=always_on`); whether `enabled=true` alone is enough was not tried. With the export off, and on 4.9.0, it gives
+  none and the events have neither. The automatic events never have them. A trace the sampler
+  drops still gives ids, which no tracing tool will show. A caller that sends a `traceparent`
+  chooses the `trace_id`: do not trust it as proof of origin. Not verified: the ids on Mule 4.10,
+  4.12 and 4.13, on CloudHub 2.0 or on an EE runtime.
 - Once the parameters are evaluated, logging does not fail the flow. An expression that fails or
   cannot be coerced is a Mule error of the flow, as anywhere.
 - The operations run on Mule's default thread type for them (CPU light), reading included: an
@@ -141,8 +151,12 @@ What only a runtime or a module that is not here could show.
   deployment refused for a wrong setting. They are checked on demand in
   `tenavu/tenavu-tests` (`src/it/tenavu-logger`), which blocks no pull request or tag.
 
-- The error handling of `error` events was tried on Mule CE 4.9.0 only: no later runtime and no
-  enterprise runtime.
+- The error handling of `error` events was tried on Mule CE and on CloudHub 2.0 (4.9.24 LTS and
+  4.13.2 Edge: 22 `error` events at WARN and ERROR, 2026-12-08;
+  [Verified runtimes](testing.md#verified-runtimes)); no other enterprise runtime.
+- A cause of a composite response (contract SW-325) with `referenceId` or `upstreamCode` is not
+  taken: the problem's `tenavu.problem.causes` is left out whole, with a warning. Tracked as a
+  follow-up before 1.0.0.
 - `tenavu.upstream.body` was tried with the HTTP connector's errors only; another connector whose
   error carries a response with a status was not tried.
 
@@ -151,11 +165,10 @@ What only a runtime or a module that is not here could show.
 
 ### The debug session
 
-- A level set for `tenavu.logger.debug` in Runtime Manager on CloudHub 2.0 (the category was changed
-  at run time on Mule CE 4.9.0 only, in `tenavu/tenavu-tests`).
 - A caller that chooses the correlation id, the `client_id` header or the business key turns the
   session on for its own requests, within the cap of 1,000 lines for each value: the value comes in
   the request and no authentication is added here. Keep `until` short and the list of values short.
-- The behaviour on a runtime other than Mule CE 4.9.0, across replicas (each instance counts its
-  own lines) and with the start an APIkit router holds (the start held for a flow that writes its own
+- The behaviour on a runtime other than Mule CE 4.9.0 and
+  [CloudHub 2.0 with 4.9.24](testing.md#verified-runtimes), the cap across replicas (each instance
+  counts its own lines) and with the start an APIkit router holds (the start held for a flow that writes its own
   was run in an application; no application ran a router with a session).

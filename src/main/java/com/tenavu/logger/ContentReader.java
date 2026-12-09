@@ -64,6 +64,11 @@ final class ContentReader {
     return redacted(field);
   }
 
+  /** Whether a media type, already in lower case, is read as JSON. */
+  static boolean isJson(String type) {
+    return type.equals("application/json") || type.equals("text/json") || type.endsWith("+json");
+  }
+
   private static Masked redacted(String field) {
     return new Masked(REDACTED, List.of(field));
   }
@@ -71,7 +76,7 @@ final class ContentReader {
   private static Masked masked(DataPolicy policy, Section section, Source source)
       throws IOException, NotRead {
     String type = source.mediaType().toLowerCase(Locale.ROOT);
-    boolean json = type.equals("application/json") || type.endsWith("+json");
+    boolean json = isJson(type);
     if (json || type.equals("text/plain")) {
       String text = text(source);
       if (text.isEmpty()) {

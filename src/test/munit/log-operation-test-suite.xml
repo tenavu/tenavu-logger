@@ -45,9 +45,13 @@
       <munit-tools:assert-that expression="#[vars.mine[0].severity_number]" is="#[MunitTools::equalTo(9)]"/>
       <munit-tools:assert-that expression="#[vars.mine[0].body]" is="#[MunitTools::equalTo('minimal-call-marker')]"/>
       <munit-tools:assert-that expression="#[vars.mine[0].'tenavu.correlation_id']" is="#[MunitTools::equalTo(correlationId)]"/>
-      <munit-tools:assert-that doc:name="No content, payload or trace"
-        expression="#[['tenavu.content', 'tenavu.payload', 'trace_id', 'span_id'] filter (field) -> (keysOf(vars.mine[0]) map ($ as String) contains field)]"
+      <munit-tools:assert-that doc:name="No content or payload"
+        expression="#[['tenavu.content', 'tenavu.payload'] filter (field) -> (keysOf(vars.mine[0]) map ($ as String) contains field)]"
         is="#[MunitTools::equalTo([])]"/>
+      <!-- With trace export on, trace-context-suite owns the ids. -->
+      <munit-tools:assert-that doc:name="No ids without trace context"
+        expression="#[java!java::lang::System::getProperty('mule.openTelemetry.tracer.exporter.enabled') == 'true' or (vars.mine[0].trace_id == null and vars.mine[0].span_id == null)]"
+        is="#[MunitTools::equalTo(true)]"/>
     </munit:validation>
   </munit:test>
 

@@ -69,6 +69,7 @@ class DebugLineTest {
   private final List<String> written = new ArrayList<>();
   private final List<Severity> levels = new ArrayList<>();
   private boolean enabled = true;
+  private TraceContext trace;
 
   private final DebugSession session = new DebugSession(() -> NOW, note -> { });
 
@@ -130,7 +131,7 @@ class DebugLineTest {
   }
 
   private void call(String connector, boolean payloadEnabled, Severity level, Throwable failure) {
-    LogEvent.Context context = new LogEvent.Context("orders-api", null, "test", "c-1", "flow", payloadEnabled);
+    LogEvent.Context context = new LogEvent.Context("orders-api", null, "test", "c-1", "flow", payloadEnabled).with(trace);
     OutboundCall.Sink sink = new OutboundCall.Sink() {
       @Override
       public boolean isEnabled(Severity severity) {
@@ -189,6 +190,23 @@ class DebugLineTest {
     probe();
     call("http", true, Severity.INFO, null);
     assertEquals(2, session.lines("c-1"));
+  }
+
+  @Test
+  @DisplayName("Scope, Debug extra line: every line of the call has the same ids, a failed one too")
+  void traceIdsOnEveryLine() {
+    trace = TraceContext.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+    probe();
+    call("http", true, Severity.INFO, null);
+    call("http", true, Severity.INFO, new IllegalStateException("refused"));
+    assertFalse(debugLogger.messages.isEmpty(), "no extra line");
+    assertFalse(written.isEmpty(), "no line written");
+    List<String> lines = new ArrayList<>(written);
+    lines.addAll(debugLogger.messages);
+    for (String line : lines) {
+      assertTrue(line.contains("\"trace_id\":\"4bf92f3577b34da6a3ce929d0e0e4736\"")
+          && line.contains("\"span_id\":\"00f067aa0ba902b7\""), line);
+    }
   }
 
   @Test

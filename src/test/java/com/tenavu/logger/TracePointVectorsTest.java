@@ -111,6 +111,9 @@ class TracePointVectorsTest {
     Object scalar = BusinessKey.scalar(
         new ContentReader.Source(input.toString(), "application/json", StandardCharsets.UTF_8));
     assertEquals(key, BusinessKey.value(scalar));
+    // And as the File connector types a .json file.
+    assertEquals(key, BusinessKey.value(BusinessKey.scalar(
+        new ContentReader.Source(input.toString(), "text/json", StandardCharsets.UTF_8))));
   }
 
   private static void businessKeyReceived(JsonNode vector) {
