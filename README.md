@@ -355,6 +355,7 @@ You never write these:
 | `timestamp`, `tenavu.contract.version` | the moment of the event and the contract it follows |
 | `service.name`, `service.version`, `deployment.environment.name` | the application name, `tenavu.service.version` and `tenavu.environment.name` (or the [element](#configuring-it-for-a-company)) |
 | `tenavu.correlation_id`, `tenavu.flow.name` | the Mule event and the flow (the sub-flow's own name in a sub-flow; the failing one in a shared error handler) |
+| `trace_id`, `span_id` | the `traceparent` the runtime gives `log`, `log-json` and `log-request`: Mule 4.11 with `mule.openTelemetry.tracer.exporter.enabled=true`, see [limits](docs/limits.md) |
 | `tenavu.api.layer` | `tenavu.api.layer`, when set |
 | `tenavu.business.key` | the key of `server.start` or `consumer.start`, carried to the other events of the execution |
 | the fields of a trace point | [the table of trace points](#trace-points): the HTTP method and route on `server.start`, the status and duration on `server.end`, the error on `error` |

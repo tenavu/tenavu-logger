@@ -53,6 +53,17 @@ class LogEventTest {
   private final Warnings sink = (field, rule, message) -> warnings.add(field + "|" + rule + "|" + message);
   private String line;
 
+  @Test
+  @DisplayName("Inside a trace, sampled or not: the event has both ids and is valid")
+  void traceIds() {
+    Call call = new Call();
+    call.message = "traced";
+    call.trace = TraceContext.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00");
+    JsonNode event = log(call);
+    assertEquals("4bf92f3577b34da6a3ce929d0e0e4736", event.get("trace_id").asText());
+    assertEquals("00f067aa0ba902b7", event.get("span_id").asText());
+  }
+
   @BeforeEach
   void clearLogs() {
     CapturingLogs.messages().clear();
@@ -70,11 +81,12 @@ class LogEventTest {
     private Map<String, Object> attributes;
     private Severity severity = Severity.INFO;
     private boolean payloadEnabled;
+    private TraceContext trace;
   }
 
   private JsonNode log(Call call) {
     LogEvent.Context context = new LogEvent.Context("orders-api", "1.2.3", "test", "correlation-1",
-        "orders-flow", call.payloadEnabled);
+        "orders-flow", call.payloadEnabled).with(call.trace);
     LogEvent.Fields fields = new LogEvent.Fields(call.message, call.eventName, call.tracePoint,
         call.processStage, call.outcome, call.content, call.payload, call.attributes);
     line = new LogEvent(POLICY, sink).line(context, call.severity, fields, NOW);

@@ -44,7 +44,12 @@ what it does; this page is for the person who must know where it stops.
   rounded. Pass exact numbers as strings.
 - `tenavu.correlation_id` is not masked (the contract), and Mule can take it from a caller's
   header: do not accept personal data there.
-- `trace_id` and `span_id` are not written: no supported way to read them on 4.9 was found.
+- `trace_id` and `span_id` are written by `log`, `log-json` and `log-request` only when the
+  runtime gives them a W3C `traceparent`: measured on Mule CE 4.11.7 with
+  `mule.openTelemetry.tracer.exporter.enabled=true`. With the export off, and on 4.9.0, it gives
+  none and the events have neither. The automatic events never have them. A trace the sampler
+  drops still gives ids, which no tracing tool will show. A caller that sends a `traceparent`
+  chooses the `trace_id`: do not trust it as proof of origin.
 - Once the parameters are evaluated, logging does not fail the flow. An expression that fails or
   cannot be coerced is a Mule error of the flow, as anywhere.
 - The operations run on Mule's default thread type for them (CPU light), reading included: an

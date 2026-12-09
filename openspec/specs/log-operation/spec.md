@@ -32,7 +32,7 @@ Each operation SHALL build one event of contract §1, valid against its schema: 
 
 #### Scenario: Minimal call
 - **WHEN** a flow logs with only a message
-- **THEN** the line written is valid against the schema and has no `tenavu.content`, `tenavu.payload` or `trace_id`
+- **THEN** the line written is valid against the schema and has no `tenavu.content` or `tenavu.payload`, and no `trace_id` when the runtime gives no trace context
 
 #### Scenario: Empty message
 - **WHEN** `message` evaluates to an empty string
