@@ -85,7 +85,7 @@ class ProblemFieldsTest {
   @Test
   @DisplayName("Upstream code a detector would change")
   void upstreamCodeADetectorWouldChange() {
-    // A card number and an IBAN that the floor changes; the code pattern lets digits through.
+    // A card number (floor) and an IBAN (neutral detector): the code pattern lets both through.
     for (String code : List.of("4111111111111111", "GB82WEST12345698765432")) {
       Trace trace = trace("{\"causes\":[{\"type\":\"urn:tenavu:problem:a\",\"title\":\"A\",\"status\":400,"
           + "\"referenceId\":\"r1\",\"upstreamCode\":\"" + code + "\",\"detail\":\"ask ana@example.com\"}]}");
@@ -113,7 +113,11 @@ class ProblemFieldsTest {
       Trace trace = trace(head + bad + "}]}");
       assertEquals(List.of(), problemFields(trace.run()), bad);
       assertEquals(1, trace.warnings.size(), trace.warnings.toString());
+      assertFalse(trace.warnings.toString().contains("NOT A CODE"), trace.warnings.toString());
     }
+    // 80 characters is the longest code the schema takes.
+    Trace longest = trace(head + "\"upstreamCode\":\"" + "A".repeat(80) + "\"}]}");
+    assertEquals(80, longest.run().get("tenavu.problem.causes").get(0).get("upstreamCode").asText().length());
   }
 
   @Test

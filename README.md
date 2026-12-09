@@ -98,7 +98,7 @@ the `error` event then says what the caller got.
 - `tenavu.problem.type`, `code`, `origin`, `causes` and `causes_omitted` come from the body, which
   may be JSON text, a stream held in a variable or an object. A member the event schema rejects is
   left out, with a warning; `causes` is judged whole. A body over 1 MiB is not read. A cause takes
-  `referenceId` and `upstreamCode` (1 to 80 letters, digits or `_`) from a composite response; an
+  `referenceId` and `upstreamCode` (1 to 80 ASCII letters, digits or `_`) from a composite response; an
   `upstreamCode` that a detector would change is left out of its cause, never masked.
 - The problem's `status` decides the level, `ERROR` from 500 and `WARN` below, whatever `level`
   says. A problem without a usable status leaves `level` in charge.

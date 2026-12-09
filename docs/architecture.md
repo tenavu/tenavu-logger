@@ -348,9 +348,9 @@ not here: they are in [`tenavu/tenavu-tests`](https://github.com/tenavu/tenavu-t
 
 ## Sources of truth and limits
 
-- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/889f81b/docs/contract.md)
-  sections 1 and 2 and `openspec/`. The `uk` pack, the schemas and the masking, pack, trace point
-  and call vectors are copied at a pinned commit (`889f81b`); the vectors run in the tests.
+- Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/0d22119/docs/contract.md)
+  sections 1 and 2 and `openspec/`. The `uk` pack, the schemas and the masking, pack, trace point,
+  call and composite response vectors are copied at a pinned commit (`0d22119`); the vectors run in the tests.
 - One loaded policy is immutable and shared; per-call state lives in `Masking` and `LogEvent`. The
   start map of `FlowStarts` and the key maps of `BusinessKeys` are the shared mutable state: statics
   of the operations class, so one of each for each application (ADR 6), their methods synchronized.

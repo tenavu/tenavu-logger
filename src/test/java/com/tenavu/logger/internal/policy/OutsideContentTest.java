@@ -52,6 +52,19 @@ class OutsideContentTest {
   }
 
   @Test
+  @DisplayName("Upstream code of a cause: left out when a detector in effect would change it")
+  void upstreamCodeOfACause() {
+    Map<String, Object> caused = map("tenavu.problem.causes", List.of(
+        map("type", "urn:x:y", "status", 400, "referenceId", "a", "upstreamCode", "AB123456C"),
+        map("type", "urn:x:y", "status", 400, "referenceId", "b", "upstreamCode", "PROCESSING_HALTED")));
+    // Without the pack the code is no secret; with it the cause keeps all but the code, and no path is recorded.
+    assertMasked(policy(""), caused, caused);
+    assertMasked(policy("packs: [uk]"), caused, map("tenavu.problem.causes", List.of(
+        map("type", "urn:x:y", "status", 400, "referenceId", "a"),
+        map("type", "urn:x:y", "status", 400, "referenceId", "b", "upstreamCode", "PROCESSING_HALTED"))));
+  }
+
+  @Test
   @DisplayName("Envelope fields untouched")
   void envelopeFieldsUntouched() {
     Map<String, Object> envelope = map();
