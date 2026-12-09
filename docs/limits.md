@@ -151,11 +151,10 @@ What only a runtime or a module that is not here could show.
 
 ### The debug session
 
-- A level set for `tenavu.logger.debug` in Runtime Manager on CloudHub 2.0 (the category was changed
-  at run time on Mule CE 4.9.0 only, in `tenavu/tenavu-tests`).
 - A caller that chooses the correlation id, the `client_id` header or the business key turns the
   session on for its own requests, within the cap of 1,000 lines for each value: the value comes in
   the request and no authentication is added here. Keep `until` short and the list of values short.
-- The behaviour on a runtime other than Mule CE 4.9.0, across replicas (each instance counts its
-  own lines) and with the start an APIkit router holds (the start held for a flow that writes its own
+- The behaviour on a runtime other than Mule CE 4.9.0 and
+  [CloudHub 2.0 with 4.9.24](testing.md#verified-runtimes), the cap across replicas (each instance
+  counts its own lines) and with the start an APIkit router holds (the start held for a flow that writes its own
   was run in an application; no application ran a router with a session).
