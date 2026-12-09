@@ -1,4 +1,5 @@
 7eee3544588bc356151049353c4467315ab30aff5bf2cb0884454ed1def72441  src/main/resources/com/tenavu/logger/packs/uk.yaml
+10d67614fbb6eec3ce8648fedf3120693a1b660eee38af5658a89b4a420d8c9d  src/test/resources/contract/vectors/errors/composite-response.json
 eae91668822bcdbcd9d2c47cfc42a10f7243139c483a1a2566ea8f5eb347caed  src/test/resources/contract/schemas/error-table.schema.json
 19338824de8cb4dd5f3bff099fa8b9c329bb9b59b2d834e65e45f59ce029928c  src/test/resources/contract/schemas/log-event.schema.json
 6ae9f55a542f7bee85fb5d99a6be7027052bdb87938def9dab3bbbf2695083f2  src/test/resources/contract/schemas/pack.schema.json

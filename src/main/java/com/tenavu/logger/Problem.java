@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** The fields and the status of a problem; {@code status} is null when it has no usable one. */
 record Problem(Map<String, Object> fields, Integer status) {
@@ -27,7 +28,9 @@ record Problem(Map<String, Object> fields, Integer status) {
   static final String OMITTED = "tenavu.problem.causes_omitted";
   private static final int MAX_CAUSES = 20;
   private static final Set<String> CAUSE_MEMBERS =
-      Set.of("type", "title", "status", "detail", "code", "origin", "route");
+      Set.of("type", "title", "status", "detail", "code", "origin", "route", "referenceId", "upstreamCode");
+  /** The schema's pattern for a cause's upstreamCode. */
+  private static final Pattern UPSTREAM_CODE = Pattern.compile("[A-Za-z0-9_]{1,80}");
   /** A problem that was given and gives nothing. */
   private static final Problem NOTHING = new Problem(Map.of(), null);
 
@@ -135,7 +138,10 @@ record Problem(Map<String, Object> fields, Integer status) {
         Object usable = switch (name) {
           case "status" -> status;
           case "route" -> whole(given) != null && whole(given) >= 0 ? whole(given) : null;
-          case "code", "origin" -> text(given);
+          case "code", "origin", "referenceId" -> text(given);
+          case "upstreamCode" -> given instanceof CharSequence chars && UPSTREAM_CODE.matcher(chars).matches()
+              ? chars.toString()
+              : null;
           default -> given instanceof CharSequence chars ? chars.toString() : null;
         };
         if (usable == null) {

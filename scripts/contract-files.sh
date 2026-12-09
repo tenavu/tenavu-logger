@@ -23,7 +23,8 @@ commit=$(tr -d '[:space:]' < "$pinned/commit")
 git -C "$contract" cat-file -e "$commit^{commit}"
 
 # A vector folder this script does not know would be skipped without a word. The error table
-# vectors are left out on purpose: nothing here runs them yet.
+# vectors are left out on purpose: nothing here runs them yet, except the composite response ones, whose
+# causes the problem of an event carries (SW-380).
 unknown=$(git -C "$contract" ls-tree -d --name-only "$commit" vectors/ |
   grep -vxE 'vectors/(masking|packs|errors|trace-points)' || true)
 [[ -z $unknown ]] || {
@@ -31,9 +32,10 @@ unknown=$(git -C "$contract" ls-tree -d --name-only "$commit" vectors/ |
   exit 1
 }
 
-# Every schema, masking, pack and trace point vector of the commit, plus the shipped pack: "<contract path> <copy>".
+# Every schema, masking, pack and trace point vector of the commit, plus the shipped pack and the composite response vectors: "<contract path> <copy>".
 files=$(
   echo "packs/uk.yaml src/main/resources/com/tenavu/logger/packs/uk.yaml"
+  echo "vectors/errors/composite-response.json $pinned/vectors/errors/composite-response.json"
   git -C "$contract" ls-tree --name-only "$commit" schemas/ vectors/masking/ vectors/packs/ vectors/trace-points/ vectors/vectors.schema.json |
     while read -r path; do echo "$path $pinned/$path"; done
 )

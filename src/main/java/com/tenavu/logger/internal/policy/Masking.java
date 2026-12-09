@@ -50,6 +50,7 @@ final class Masking {
   private static final String MASKED_FIELDS = "tenavu.masked_fields";
   private static final String SUMMARY = "tenavu.summary";
   private static final String PROBLEM_CAUSES = "tenavu.problem.causes";
+  private static final String UPSTREAM_CODE = "upstreamCode";
   /** The members of a cause the contract does not mask (section 3, "In the log").
    * "route" is an integer, the index of the composite's route, which the connector reads. */
   private static final Set<String> CAUSE_PASSES = Set.of("type", "status", "route");
@@ -385,14 +386,33 @@ final class Masking {
 
   // ---- the causes of a problem ----
 
+  /** Whether the floor and the detectors in effect leave the text as it is; a failure counts as a change. */
+  private boolean unchangedByDetectors(String value) {
+    try {
+      return value.equals(text.detect(value, false));
+    } catch (RuntimeException | StackOverflowError error) {
+      Warn.safely(LOG, "An upstreamCode could not be checked ({}): it is left out", error.getClass().getName());
+      return false;
+    }
+  }
+
   /** Each string of each cause as a value outside content and payload; type and status pass. */
   private Object causes(List<?> causes) {
     List<Object> out = new ArrayList<>(causes.size());
     for (Object cause : causes) {
       Map<String, Object> masked = new LinkedHashMap<>();
-      ((Map<?, ?>) cause).forEach((key, value) -> masked.put((String) key, CAUSE_PASSES.contains(key)
-          ? value
-          : guarded(PROBLEM_CAUSES, () -> scalar(value, PROBLEM_CAUSES, false, false))));
+      ((Map<?, ?>) cause).forEach((key, value) -> {
+        if (UPSTREAM_CODE.equals(key)) {
+          // Left out when a detector would change it, never masked (contract section 2).
+          if (value instanceof String code && unchangedByDetectors(code)) {
+            masked.put(UPSTREAM_CODE, code);
+          }
+        } else {
+          masked.put((String) key, CAUSE_PASSES.contains(key)
+              ? value
+              : guarded(PROBLEM_CAUSES, () -> scalar(value, PROBLEM_CAUSES, false, false)));
+        }
+      });
       out.add(masked);
     }
     return out;
