@@ -27,7 +27,7 @@ record UpstreamBody(String text, boolean masked) {
       return null;
     }
     String type = source.mediaType().toLowerCase(Locale.ROOT);
-    boolean json = type.equals("application/json") || type.endsWith("+json");
+    boolean json = ContentReader.isJson(type);
     if (!json && !type.startsWith("text/") && !type.equals("application/xml") && !type.endsWith("+xml")) {
       return null;
     }

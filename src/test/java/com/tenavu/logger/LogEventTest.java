@@ -578,10 +578,13 @@ class LogEventTest {
     // A secret held as text in text content is replaced as well (contract section 2).
     call.content = source("{\"password\":\"synthetic\"}", "text/plain");
     assertEquals("{\"[REDACTED]}", log(call).get("tenavu.content").asText());
-    for (String type : List.of("text/xml", "application/xml", "text/json", "application/csv", "*/*")) {
+    for (String type : List.of("text/xml", "application/xml", "application/csv", "*/*")) {
       call.content = source("<a/>", type);
       assertEquals("[REDACTED]", log(call).get("tenavu.content").asText(), type);
     }
+    // text/json is JSON, as the File connector types a .json file: masked by structure.
+    call.content = source("{\"orderId\":\"A-1\",\"password\":\"synthetic\"}", "text/json");
+    assertEquals("{\"orderId\":\"A-1\"}", log(call).get("tenavu.content").toString());
     for (ContentReader.Source absent : new ContentReader.Source[] {null, source(null, "*/*"), json(""),
         source("", "text/plain"), source("", "application/java")}) {
       call.content = absent;

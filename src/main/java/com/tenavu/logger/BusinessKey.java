@@ -120,7 +120,7 @@ final class BusinessKey {
     }
     try {
       String type = source.mediaType().toLowerCase(Locale.ROOT);
-      boolean json = type.equals("application/json") || type.endsWith("+json");
+      boolean json = ContentReader.isJson(type);
       Object value = source.value();
       if (json) {
         return parse(ContentReader.text(source));

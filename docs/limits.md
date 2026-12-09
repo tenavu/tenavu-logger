@@ -36,8 +36,11 @@ what it does; this page is for the person who must know where it stops.
   start made when none of that execution's starts is held any more and 1,000 other executions had
   their summary or lost it since.
 - The business key does not cross applications by itself: see [sending it on](../README.md#sending-the-key-on).
-- The media type decides, so check what a source declares. The File connector 1.5.3 gives a
-  `.json` file `text/json`, which is not read: set `outputMimeType="application/json"`.
+- The media type decides, so check what a source declares. JSON is `application/json`,
+  `text/json` (the type the File connector 1.5.3 gives a `.json` file) and `*+json`; a source
+  that declares any other type for JSON, such as `application/x-json`, is `[REDACTED]`.
+  A `text/json` body is masked by key like any JSON, so a secret under a key the policy does not
+  know is written; before, the type hid the whole body.
 - `content` and `payload` take expressions. A literal (`content="note"`) is read by Mule as the
   name of a global element, and the operation fails: write `content="#['note']"`.
 - Mule hands the numbers of `attributes` over as `double`, so a long decimal can arrive already
@@ -147,8 +150,9 @@ What only a runtime or a module that is not here could show.
   deployment refused for a wrong setting. They are checked on demand in
   `tenavu/tenavu-tests` (`src/it/tenavu-logger`), which blocks no pull request or tag.
 
-- The error handling of `error` events was tried on Mule CE only
-  ([Verified runtimes](testing.md#verified-runtimes)): no enterprise runtime.
+- The error handling of `error` events was tried on Mule CE and on CloudHub 2.0 (4.9.24 LTS and
+  4.13.2 Edge: 22 `error` events at WARN and ERROR, 2026-12-08;
+  [Verified runtimes](testing.md#verified-runtimes)); no other enterprise runtime.
 - `tenavu.upstream.body` was tried with the HTTP connector's errors only; another connector whose
   error carries a response with a status was not tried.
 

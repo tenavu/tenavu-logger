@@ -1,0 +1,2 @@
+- [x] 1. `ContentReader`, `UpstreamBody` and `BusinessKey` read `text/json` as JSON through one shared check. Verified by `LogEventTest` (unit): "JSON and Java values, XML content, No content: the media type decides" and a new `text/json` case; the upstream body and the business key by their existing unit tests with `text/json` added.
+- [x] 2. README and `docs/limits.md`. Verified by reading them against the spec and `openspec validate --all --strict`.

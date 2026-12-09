@@ -779,10 +779,10 @@ was loaded, or that none was found.
 
 | Media type | Read as |
 |---|---|
-| `application/json`, `*+json` | JSON, masked by structure |
+| `application/json`, `text/json`, `*+json` | JSON, masked by structure |
 | `application/java` | maps, lists, strings, numbers, booleans and nulls, masked by structure; anything else (a date, a stream) is `[REDACTED]` at its place |
 | `text/plain` | one string |
-| anything else (`text/xml`, `application/xml`, `text/json`, CSV) | `[REDACTED]` |
+| anything else (`text/xml`, `application/xml`, CSV) | `[REDACTED]` |
 
 ## Limits
 
