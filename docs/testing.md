@@ -51,11 +51,12 @@ scripts/contract-files.sh check ../tenavu-contract
 | Mule CE 4.10.5, 4.12.6 and 4.13.2, Java 17 (2026-12-08) | `mvn clean verify -Dmunit.runtimeVersion=<version> -DminMuleVersionConfig=<CONNECTOR or RUNTIME>`, both values: the connector as built for 4.9.0, all MUnit suites (the fields per connector with the versions above among them), `SchemaIT` and `EmittedLineIT` |
 | Mule CE 4.11.7, Java 17 (2026-12-08) | All MUnit suites with the `minMuleVersion` 4.9.0 of the connector. `SchemaIT`, `EmittedLineIT` and a `minMuleVersion` of 4.11.7 alone were not run |
 | CloudHub 2.0, Mule 4.9.17 LTS, Java 17 | The two operations, with a throwaway application on 2026-12-03: the event as one line, a company policy from a jar, the hash key as a protected property, and a deployment stopped by an invalid policy. The scope on 2026-12-04, with the [payments example](https://github.com/tenavu/tenavu-examples) and the trace point names of that day (`BEFORE_REQUEST` and `AFTER_REQUEST` are today's `client.start` and `client.end`): 21 events of its requests, all valid against the contract's event schema |
+| CloudHub 2.0, Mule 4.9.24 LTS and 4.13.2 Edge, Java 17 (2026-12-08) | The connector at `e48f46a` in the [payments example](https://github.com/tenavu/tenavu-examples), its 14 requests: 87 and 84 events read from the application's log, all valid against the contract's event schema. On both: the trace points of the scope and the flows, the automatic start and end of a flow the application does not log, the business key, the execution summary, and the fields per connector of HTTP, SOAP (a fault included), DB on H2 (an SQL error included), JMS publish and consume on ActiveMQ inside the application, and `file.size` of a read |
 
-Automatic events: verified on Mule CE 4.9.0 only, by the applications now in `tenavu/tenavu-tests`
-(HTTP 1.11.3, VM 2.0.1, DB 1.16.0, JMS 1.10.3, File 1.5.5 and APIkit 1.13.7), not by this build. Not verified: their registration and behaviour on Mule
-4.10, on 4.11 (a spike ran the registration locally, not this code) and on CloudHub 2.0 (a spike ran
-the registration there, not this code); the calls of WSC, SFTP and Anypoint MQ (their operations are
+Automatic events: verified by their own tests on Mule CE 4.9.0 only, by the applications now in `tenavu/tenavu-tests`
+(HTTP 1.11.3, VM 2.0.1, DB 1.16.0, JMS 1.10.3, File 1.5.5 and APIkit 1.13.7), not by this build; on CloudHub 2.0 only
+what the row above lists. Not verified: their registration and behaviour on Mule
+4.10 and 4.11 (a spike ran the registration locally on 4.11, not this code); the calls of SFTP and Anypoint MQ (their operations are
 in the table and its vectors, but no application ran them traced); the status of a targeted request
 with another HTTP connector version; API Manager autodiscovery.
 
@@ -63,20 +64,20 @@ Not verified: the [debug session](../README.md#debug-one-request) on any runtime
 a level set for `tenavu.logger.debug` in Runtime Manager on CloudHub 2.0, and what a caller can turn on
 with its own correlation id, client id or key (capped at 1,000 lines for each value).
 
-Not verified: the execution summary of automatic ends on any other runtime (a spike read the error of a failed flow's
-notification on 4.11.0 too, not this code) or CloudHub, from sources other than HTTP, and around
+Not verified: the execution summary of automatic ends on any other runtime than those of the table (a spike read the error of a failed flow's
+notification on 4.11.0 too, not this code), from sources other than HTTP, and around
 `parallel-foreach`, `until-successful` and APIkit.
 
 Without `-DminMuleVersionConfig`, MUnit runs the suites twice on a later runtime, in the same log
 files, and the second run's counts fail: give the property.
 
-Not verified: the business trail on CloudHub; the key through an APIkit router; the
+Not verified: the business key between applications on CloudHub; the key through an APIkit router; the
 key over AMQP, Anypoint MQ, IBM MQ, Kafka and batch, whose connectors or modules cannot be run here
 without an enterprise licence or were not measured (SW-341). Not verified either: a level set for one
 [category](../README.md#categories) on CloudHub 2.0, whether in the `log4j2.xml` or in Runtime Manager (the tests
 set it on Mule CE 4.9.0 through log4j's Configurator, not in a configuration file). Also not verified:
-the trace points on CloudHub 2.0 (they run on Mule CE only); the fields per
-connector on CloudHub, on EE, with other databases, brokers or JMS 2.x, and
+the fields per
+connector of SFTP on CloudHub, on an EE runtime other than CloudHub's two above, with other databases, brokers or JMS 2.x, and
 with DB 1.16.3 or WSC 2.2.4 and later (they do not deploy on CE 4.9.0); the OpenTelemetry
 export of the JSON line (Mule 4.11 and later, which no test here reads; the contract records a
 measurement), reading the hash key from the Secure Configuration Properties module (the lookup order
