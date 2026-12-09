@@ -1,0 +1,1 @@
+No decision between real alternatives. `Problem` reads the two members with the schema's own rules; `Masking.causes` masks `referenceId` like any string of a cause and keeps `upstreamCode` only when the detectors leave it unchanged (the text it already compares). The vector file is copied by the existing `scripts/contract-files.sh`, with its checksum.

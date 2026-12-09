@@ -72,6 +72,51 @@ class ProblemFieldsTest {
   }
 
   @Test
+  @DisplayName("Cause of a composite response")
+  void causeOfACompositeResponse() {
+    Trace trace = trace("{\"causes\":[{\"type\":\"urn:tenavu:problem:a\",\"title\":\"A\",\"status\":400,"
+        + "\"referenceId\":\"newContact\",\"upstreamCode\":\"PROCESSING_HALTED\"}]}");
+    JsonNode cause = trace.run().get("tenavu.problem.causes").get(0);
+    assertEquals("newContact", cause.get("referenceId").asText());
+    assertEquals("PROCESSING_HALTED", cause.get("upstreamCode").asText());
+    assertTrue(trace.warnings.isEmpty(), trace.warnings.toString());
+  }
+
+  @Test
+  @DisplayName("Upstream code a detector would change")
+  void upstreamCodeADetectorWouldChange() {
+    // A card number and an IBAN that the floor changes; the code pattern lets digits through.
+    for (String code : List.of("4111111111111111", "GB82WEST12345698765432")) {
+      Trace trace = trace("{\"causes\":[{\"type\":\"urn:tenavu:problem:a\",\"title\":\"A\",\"status\":400,"
+          + "\"referenceId\":\"r1\",\"upstreamCode\":\"" + code + "\",\"detail\":\"ask ana@example.com\"}]}");
+      JsonNode event = trace.run();
+      JsonNode cause = event.get("tenavu.problem.causes").get(0);
+      assertFalse(cause.has("upstreamCode"), code);
+      assertEquals("r1", cause.get("referenceId").asText());
+      assertFalse(trace.line.contains(code), trace.line);
+      assertTrue(trace.warnings.isEmpty(), trace.warnings.toString());
+    }
+    // Without anything else to mask, the left-out code records no path.
+    Trace alone = trace("{\"causes\":[{\"type\":\"urn:tenavu:problem:a\",\"title\":\"A\",\"status\":400,"
+        + "\"upstreamCode\":\"4111111111111111\"}]}");
+    JsonNode event = alone.run();
+    assertFalse(event.get("tenavu.problem.causes").get(0).has("upstreamCode"));
+    assertFalse(event.has("tenavu.masked_fields"), event.toString());
+  }
+
+  @Test
+  @DisplayName("Members of a cause the schema rejects")
+  void membersOfACauseTheSchemaRejects() {
+    String head = "{\"causes\":[{\"type\":\"urn:tenavu:problem:a\",\"title\":\"A\",\"status\":400,";
+    for (String bad : List.of("\"referenceId\":\"\"", "\"referenceId\":7", "\"upstreamCode\":\"NOT A CODE\"",
+        "\"upstreamCode\":\"" + "A".repeat(81) + "\"", "\"upstreamCode\":12", "\"upstreamCode\":\"\"")) {
+      Trace trace = trace(head + bad + "}]}");
+      assertEquals(List.of(), problemFields(trace.run()), bad);
+      assertEquals(1, trace.warnings.size(), trace.warnings.toString());
+    }
+  }
+
+  @Test
   @DisplayName("Not a problem")
   void notAProblem() {
     Trace oops = trace("oops");

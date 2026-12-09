@@ -154,9 +154,6 @@ What only a runtime or a module that is not here could show.
 - The error handling of `error` events was tried on Mule CE and on CloudHub 2.0 (4.9.24 LTS and
   4.13.2 Edge: 22 `error` events at WARN and ERROR, 2026-12-08;
   [Verified runtimes](testing.md#verified-runtimes)); no other enterprise runtime.
-- A cause of a composite response (contract SW-325) with `referenceId` or `upstreamCode` is not
-  taken: the problem's `tenavu.problem.causes` is left out whole, with a warning. Tracked as a
-  follow-up before 1.0.0.
 - `tenavu.upstream.body` was tried with the HTTP connector's errors only; another connector whose
   error carries a response with a status was not tried.
 

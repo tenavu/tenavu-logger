@@ -1,0 +1,4 @@
+- [x] 1. `Problem` accepts `referenceId` and `upstreamCode` in a cause with the schema's rules. Verified by `ProblemFieldsTest` (composite cause; empty, non-text and malformed members reject the causes with a warning).
+- [x] 2. `Masking` masks `referenceId` and leaves out an `upstreamCode` that a detector would change, without recording a path. Verified by `ProblemFieldsTest` (an `upstreamCode` that looks like a card number or a key is left out, the cause stays).
+- [x] 3. Copy `vectors/errors/composite-response.json` at the pin and run it. Verified by a new `CompositeCauseVectorsTest`, `scripts/contract-files.sh check`, and the schema validation of every event.
+- [x] 4. README and `docs/limits.md`. Verified by reading them against the spec and `openspec validate --all --strict`.
