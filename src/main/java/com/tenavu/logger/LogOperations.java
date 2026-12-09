@@ -535,7 +535,7 @@ public class LogOperations implements Initialisable {
    */
   static Object statuses(ContentReader.Source source) {
     if (source == null || source.value() == null || source.value() instanceof java.util.List<?>
-        || !source.mediaType().endsWith("json")) {
+        || !ContentReader.isJson(source.mediaType().toLowerCase(java.util.Locale.ROOT))) {
       return source == null ? null : source.value();
     }
     try {

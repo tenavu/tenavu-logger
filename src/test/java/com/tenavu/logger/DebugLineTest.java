@@ -200,6 +200,7 @@ class DebugLineTest {
     call("http", true, Severity.INFO, null);
     call("http", true, Severity.INFO, new IllegalStateException("refused"));
     assertFalse(debugLogger.messages.isEmpty(), "no extra line");
+    assertFalse(written.isEmpty(), "no line written");
     List<String> lines = new ArrayList<>(written);
     lines.addAll(debugLogger.messages);
     for (String line : lines) {

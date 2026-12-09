@@ -38,9 +38,9 @@ what it does; this page is for the person who must know where it stops.
 - The business key does not cross applications by itself: see [sending it on](../README.md#sending-the-key-on).
 - The media type decides, so check what a source declares. JSON is `application/json`,
   `text/json` (the type the File connector 1.5.3 gives a `.json` file) and `*+json`; a source
-  that declares any other type for JSON, such as `application/x-json`, is `[REDACTED]`.
-  A `text/json` body is masked by key like any JSON, so a secret under a key the policy does not
-  know is written; before, the type hid the whole body.
+  that declares any other type for JSON, such as `application/x-json`, is `[REDACTED]` as a
+  `content` or `payload`. A `text/json` `content` or `payload` is masked by key like any JSON, so
+  a secret under a key the policy does not know is written; before, the type hid the whole value.
 - `content` and `payload` take expressions. A literal (`content="note"`) is read by Mule as the
   name of a global element, and the operation fails: write `content="#['note']"`.
 - Mule hands the numbers of `attributes` over as `double`, so a long decimal can arrive already
@@ -48,8 +48,9 @@ what it does; this page is for the person who must know where it stops.
 - `tenavu.correlation_id` is not masked (the contract), and Mule can take it from a caller's
   header: do not accept personal data there.
 - `trace_id` and `span_id` are written by `log`, `log-json` and `log-request` only when the
-  runtime gives them a W3C `traceparent`: measured on Mule CE 4.11.7 with
-  `mule.openTelemetry.tracer.exporter.enabled=true`. With the export off, and on 4.9.0, it gives
+  runtime gives them a W3C `traceparent`: measured on Mule CE 4.11.7 with the exporter on
+  (`mule.openTelemetry.tracer.exporter.enabled=true`, `.type=HTTP`, an `.endpoint` and
+  `.sampler=always_on`); whether `enabled=true` alone is enough was not tried. With the export off, and on 4.9.0, it gives
   none and the events have neither. The automatic events never have them. A trace the sampler
   drops still gives ids, which no tracing tool will show. A caller that sends a `traceparent`
   chooses the `trace_id`: do not trust it as proof of origin. Not verified: the ids on Mule 4.10,
@@ -153,6 +154,9 @@ What only a runtime or a module that is not here could show.
 - The error handling of `error` events was tried on Mule CE and on CloudHub 2.0 (4.9.24 LTS and
   4.13.2 Edge: 22 `error` events at WARN and ERROR, 2026-12-08;
   [Verified runtimes](testing.md#verified-runtimes)); no other enterprise runtime.
+- A cause of a composite response (contract SW-325) with `referenceId` or `upstreamCode` is not
+  taken: the problem's `tenavu.problem.causes` is left out whole, with a warning. Tracked as a
+  follow-up before 1.0.0.
 - `tenavu.upstream.body` was tried with the HTTP connector's errors only; another connector whose
   error carries a response with a status was not tried.
 
