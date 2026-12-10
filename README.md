@@ -737,7 +737,10 @@ What is written:
 - **Flows.** `server.start` and `server.end` for an `http:listener` source, `consumer.start` and
   `consumer.end` for any other, with the fields of [those trace points](#trace-points), the bodies
   `Flow started`, `Flow finished` and `Flow failed` (at `ERROR`, only when an error left the flow),
-  and `vars.httpStatus` as the only status. When no error left the flow, `vars.tenavuOutcome` set to
+  and `vars.httpStatus` as the status. When an error left the flow, a status in
+  `vars.tenavuErrorStatus` wins over it: it is what `tenavu-errors` leaves for the listener's error
+  response, so a 404 it handled ends as `not_found` and `business` (a value that is not a status is
+  ignored, with a warning). When no error left the flow, `vars.tenavuOutcome` set to
   `partial` (exactly; any other value is ignored, with a warning) gives the end that outcome, with the
   category from `vars.tenavuFailedStatuses`. The business key is taken or adopted at the start, as
   on a hand-written one. A flow reached by `flow-ref` writes none.

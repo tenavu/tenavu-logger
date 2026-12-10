@@ -242,4 +242,68 @@ class AutomaticFlowsTest {
     assertTrue(warnings.get(0).contains("tenavuOutcome"));
     assertFalse(warnings.get(0).contains("done"));
   }
+
+  @Test
+  @DisplayName("Request and answer")
+  void requestAndAnswer() {
+    JsonNode end = endWith(Map.of("httpStatus", 201), false);
+    assertEquals("Flow started", line(0).get("body").asText());
+    assertEquals("POST", line(0).get("http.request.method").asText());
+    assertEquals("/orders", line(0).get("http.route").asText());
+    assertEquals("client-1", line(0).get("tenavu.client.id").asText());
+    assertEquals("Flow finished", end.get("body").asText());
+    assertTrue(end.has("tenavu.duration_ms"));
+  }
+
+  @Test
+  @DisplayName("No status")
+  void noStatus() {
+    assertFalse(endWith(Map.of(), false).has("http.response.status_code"));
+    assertFalse(endWith(Map.of(), true).has("http.response.status_code"));
+  }
+
+  @Test
+  @DisplayName("Error propagated")
+  void errorPropagated() {
+    JsonNode end = endWith(Map.of(), true);
+    assertEquals("failure", end.get("tenavu.outcome").asText());
+    assertEquals("technical", end.get("tenavu.outcome_category").asText());
+  }
+
+  @Test
+  @DisplayName("Status of a handled error")
+  void statusOfAHandledError() {
+    JsonNode end = endWith(Map.of("httpStatus", 201, "tenavuErrorStatus", 404), true);
+    assertEquals(404, end.get("http.response.status_code").asInt());
+    assertEquals("not_found", end.get("tenavu.outcome").asText());
+    assertEquals("business", end.get("tenavu.outcome_category").asText());
+  }
+
+  @Test
+  @DisplayName("Handled in a called flow")
+  void handledInACalledFlow() {
+    JsonNode end = endWith(Map.of("tenavuErrorStatus", 409), true);
+    assertEquals(409, end.get("http.response.status_code").asInt());
+    assertEquals("business", end.get("tenavu.outcome_category").asText());
+  }
+
+  @Test
+  @DisplayName("No error left")
+  void noErrorLeft() {
+    JsonNode end = endWith(Map.of("httpStatus", 200, "tenavuErrorStatus", 404), false);
+    assertEquals(200, end.get("http.response.status_code").asInt());
+    assertEquals("success", end.get("tenavu.outcome").asText());
+  }
+
+  @Test
+  @DisplayName("Unusable value")
+  void unusableValue() {
+    JsonNode end = endWith(Map.of("httpStatus", 503, "tenavuErrorStatus", "soon"), true);
+    assertEquals(503, end.get("http.response.status_code").asInt());
+    assertEquals("technical", end.get("tenavu.outcome_category").asText());
+    List<String> warnings = CapturingLogs.messages().stream().filter(message -> message.startsWith("WARN")).toList();
+    assertEquals(1, warnings.size(), warnings.toString());
+    assertTrue(warnings.get(0).contains("tenavuErrorStatus"));
+    assertFalse(warnings.get(0).contains("soon"));
+  }
 }

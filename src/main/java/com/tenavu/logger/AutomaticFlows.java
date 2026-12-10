@@ -229,8 +229,9 @@ final class AutomaticFlows {
   }
 
   /**
-   * The fields of an automatic end, from the variables: httpStatus, and, when no error left the
-   * flow, tenavuOutcome (only partial is read) with tenavuFailedStatuses.
+   * The fields of an automatic end, from the variables: httpStatus, or tenavuErrorStatus when an
+   * error left the flow, and, when none did, tenavuOutcome (only partial is read) with
+   * tenavuFailedStatuses.
    */
   private TracePointFields.Derived derivedEnd(String point, Severity severity, Event event, boolean error,
       FlowStarts.Ended ended, List<String> headers, Warnings warnings) {
@@ -248,6 +249,17 @@ final class AutomaticFlows {
       }
     }
     TypedValue<?> status = event.getVariables().get("httpStatus");
+    // The error connector leaves what the listener answers here; httpStatus may still hold the
+    // success status the flow set before it failed.
+    TypedValue<?> handled = error ? event.getVariables().get("tenavuErrorStatus") : null;
+    if (handled != null && handled.getValue() != null) {
+      if (TracePointFields.usable(handled.getValue()) != null) {
+        status = handled;
+      } else {
+        warnings.warn("tenavuErrorStatus", "value",
+            "vars.tenavuErrorStatus is ignored: not a whole number from 100 to 599");
+      }
+    }
     return context.derive(new TracePointFields.Inputs(point, severity, null,
         LogOperations.held(event.getMessage().getPayload()), error ? Boolean.TRUE : null,
         status == null ? null : status.getValue(), ended.durationMs(), null, headers, null, null, outcome, failed,
