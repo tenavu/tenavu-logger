@@ -685,7 +685,7 @@ final class TracePointFields {
   }
 
   /** The status when it is a whole number from 100 to 599, or a string of three digits in that range. */
-  private static Integer usable(Object value) {
+  static Integer usable(Object value) {
     Integer status = null;
     try {
       if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte

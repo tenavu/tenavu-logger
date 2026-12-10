@@ -74,6 +74,9 @@ what it does; this page is for the person who must know where it stops.
   handler, for every flow).
 - An end logged in an `async` block after the flow ended duplicates the automatic one.
 - An `on-error-continue` that sets no `vars.httpStatus` reads as `success`.
+- When an error leaves a flow, `vars.tenavuErrorStatus` wins over `vars.httpStatus`, also one left
+  by an earlier failure that an `on-error-continue` swallowed. An application whose own handler and
+  listener then answer another status gets the older one on `server.end`.
 - A failure of the listener's response expression and a client that disconnects are not seen. On a
   failed flow that started `async` work, the duration includes it.
 - An application that disables `PIPELINE-MESSAGE` notifications gets no flow events, with no warning.
