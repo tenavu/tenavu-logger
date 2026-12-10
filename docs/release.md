@@ -57,7 +57,7 @@ set -o pipefail; op read 'op://tenavu/GitHub App - tenavu-logger-release/<the .p
 ```bash
 gh api -X PUT repos/tenavu/tenavu-logger/environments/maven-central \
   -F 'reviewers[][type]=User' -F 'reviewers[][id]=<owner user id>' \
-  -f 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+  -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
 gh api -X POST repos/tenavu/tenavu-logger/environments/maven-central/deployment-branch-policies -f name='v*' -f type=tag
 # CENTRAL_USERNAME, CENTRAL_PASSWORD, GPG_PRIVATE_KEY and GPG_PASSPHRASE: `op read ... | gh secret set <NAME> --env maven-central -R tenavu/tenavu-logger`, one for each, from the items of the vault
 ```
