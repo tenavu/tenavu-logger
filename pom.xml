@@ -73,17 +73,17 @@
     <tenavu.warnings>${project.build.directory}/tenavu-warnings.log</tenavu.warnings>
     <!-- The JSON that log-json returned in the suites, one event a line, for EmittedLineIT. -->
     <tenavu.logger.targets>${project.build.directory}/tenavu-logger-targets.log</tenavu.logger.targets>
-    <mule-vm-connector.version>2.0.1</mule-vm-connector.version>
+    <mule-vm-connector.version>2.0.2</mule-vm-connector.version>
     <!-- The connectors of the fields per connector, for the MUnit suites only. DB 1.16.3 and WSC
          2.2.4, the newest public ones, do not deploy on CE 4.9.0 (measured, SW-335, 2026-12-05). -->
-    <mule-db-connector.version>1.16.0</mule-db-connector.version>
+    <mule-db-connector.version>1.16.3</mule-db-connector.version>
     <mule-jms-connector.version>1.10.3</mule-jms-connector.version>
-    <mule-wsc-connector.version>2.1.4</mule-wsc-connector.version>
+    <mule-wsc-connector.version>2.2.4</mule-wsc-connector.version>
     <mule-sftp-connector.version>2.7.3</mule-sftp-connector.version>
     <!-- Their embedded backends: an in-memory database, a broker on vm:// and an SFTP server. -->
-    <h2.version>2.2.224</h2.version>
+    <h2.version>2.5.252</h2.version>
     <activemq.version>5.19.8</activemq.version>
-    <sshd.version>2.12.1</sshd.version>
+    <sshd.version>2.20.1</sshd.version>
   </properties>
 
   <dependencies>
