@@ -97,7 +97,8 @@ class AutomaticCallsTest {
     CompletableFuture<InterceptionEvent> passed = calls.around(request, Map.of(), before, action(failing));
     IllegalStateException own = new IllegalStateException("the call's own");
     failing.completeExceptionally(own);
-    assertSame(own, passed.handle((value, error) -> error.getCause() == null ? error : error.getCause()).join());
+    // As it is, not wrapped: wrapped, the runtime loses the response of a MULE:UNKNOWN (an HTTP 409).
+    assertSame(own, passed.handle((value, error) -> error).join());
   }
 
   @Test
