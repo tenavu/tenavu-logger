@@ -2,6 +2,7 @@ package com.tenavu.logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.concurrent.CompletableFuture;
@@ -26,6 +27,16 @@ class HandlerFlowTest {
       }
       assertNull(HandlerFlow.handed("one", warnings));
     }
+  }
+
+  /** Wrapped, the runtime would lose the response of a failed call inside the scope (SW-386). */
+  @Test
+  void theScopesErrorGoesOnAsItIs() {
+    CompletableFuture<Void> running = new CompletableFuture<>();
+    CompletableFuture<Void> passed = HandlerFlow.handing("three", "error", () -> running);
+    IllegalStateException failure = new IllegalStateException("refused");
+    running.completeExceptionally(failure);
+    assertSame(failure, passed.handle((value, thrown) -> thrown).join());
   }
 
   @Test
