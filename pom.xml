@@ -77,7 +77,7 @@
     <!-- The connectors of the fields per connector, for the MUnit suites only. DB 1.16.3 and WSC
          2.2.4, the newest public ones, do not deploy on CE 4.9.0 (measured, SW-335, 2026-12-05). -->
     <mule-db-connector.version>1.16.0</mule-db-connector.version>
-    <mule-jms-connector.version>1.10.3</mule-jms-connector.version>
+    <mule-jms-connector.version>2.0.0</mule-jms-connector.version>
     <mule-wsc-connector.version>2.1.4</mule-wsc-connector.version>
     <mule-sftp-connector.version>2.7.3</mule-sftp-connector.version>
     <!-- Their embedded backends: an in-memory database, a broker on vm:// and an SFTP server. -->
