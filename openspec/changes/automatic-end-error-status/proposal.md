@@ -11,8 +11,8 @@ contract section 1 "Automatic events" states. Found in the CloudHub run of the f
 
 - `tenavu-contract` first: when an error left the flow, a usable `vars.tenavuErrorStatus` is the
   status of the automatic end, over `vars.httpStatus`.
-- The automatic end reads it. A value that is set and is not a usable status is ignored with one
-  warning, and `vars.httpStatus` decides; usable means what it means for `vars.httpStatus`.
+- The automatic end reads it. When an error left the flow, a value that is set and is not a usable
+  status is ignored with one warning, and `vars.httpStatus` decides; usable means what it means for `vars.httpStatus`.
 - The pinned contract commit moves to that change, which also brings the one merged since the pin
   (SW-385: `UPSTREAM_AUTH`, in the composite response vector).
 - Outcome and category follow from the status by the rules that exist: no requirement of
