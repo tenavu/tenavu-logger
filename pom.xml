@@ -82,7 +82,7 @@
     <mule-sftp-connector.version>2.7.3</mule-sftp-connector.version>
     <!-- Their embedded backends: an in-memory database, a broker on vm:// and an SFTP server. -->
     <h2.version>2.5.252</h2.version>
-    <activemq.version>5.19.8</activemq.version>
+    <activemq.version>5.19.12</activemq.version>
     <sshd.version>2.20.1</sshd.version>
   </properties>
 
