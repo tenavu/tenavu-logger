@@ -6,4 +6,5 @@ documented `http:error-response` sends, while `httpStatus` may still hold the su
 flow set before failing (a `201` set before a call that fails).
 
 A value an earlier handler left, swallowed by an `on-error-continue` before another error leaves the
-flow, is also what that listener block answers, so it stays correct for it.
+flow, also wins. It is what the documented listener block answers; an application whose listener
+reads something else can see the wrong status (accepted limit, proposal).

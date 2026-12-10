@@ -11,7 +11,10 @@ contract section 1 "Automatic events" states. Found in the CloudHub run of the f
 
 - `tenavu-contract` first: when an error left the flow, a usable `vars.tenavuErrorStatus` is the
   status of the automatic end, over `vars.httpStatus`.
-- The automatic end reads it, and the pinned contract commit moves to that change.
+- The automatic end reads it. A value that is set and is not a usable status is ignored with one
+  warning, and `vars.httpStatus` decides; usable means what it means for `vars.httpStatus`.
+- The pinned contract commit moves to that change, which also brings the one merged since the pin
+  (SW-385: `UPSTREAM_AUTH`, in the composite response vector).
 - Outcome and category follow from the status by the rules that exist: no requirement of
   `business-trail` changes.
 
@@ -20,11 +23,13 @@ contract section 1 "Automatic events" states. Found in the CloudHub run of the f
 - Hand-written `server.end` events (`log`, `log-json`), whose status stays the `status` parameter.
 - Any change to `tenavu-errors`, and any other variable or a property that names one.
 - An error handled by the application's own `on-error-propagate` that sets neither variable.
+- Accepted limit, written in `docs/limits.md`: a `vars.tenavuErrorStatus` left by a failure that an
+  `on-error-continue` swallowed still wins when a later error leaves the flow, also if the
+  application's own handler and listener answer another status.
 
 ## Implicit requirements
 
-- Errors and invalid input: a value that is not a whole number from 100 to 599 is ignored and
-  `vars.httpStatus` decides, as today.
+- Errors and invalid input: an unusable value is ignored with a warning, see What Changes.
 - Limits: n/a, one variable read.
 - Repetition and idempotency: n/a, one end per execution already.
 - Concurrency: n/a, the variables are the event's own.
@@ -33,5 +38,5 @@ contract section 1 "Automatic events" states. Found in the CloudHub run of the f
 
 ## Documentation
 
-`README.md` (automatic events); `docs/limits.md` if the CE test finds a case the runtime does not
-give the variable; no vault note.
+`README.md` (automatic events, "`vars.httpStatus` as the only status"); `docs/limits.md` (the limit
+above); `docs/testing.md` (the evidence of the runtime check); no vault note.
