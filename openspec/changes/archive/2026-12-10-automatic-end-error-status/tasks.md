@@ -1,6 +1,6 @@
 ## 1. Contract
 
-- [ ] 1.1 Move `src/test/resources/contract/commit` to the merged contract change; verify with
+- [x] 1.1 Move `src/test/resources/contract/commit` to the merged contract change; verify with
   `scripts/contract-files.sh update` then `check` and `CompositeCauseVectorsTest`
 
 ## 2. Automatic end
