@@ -43,6 +43,20 @@ updates:
         versions: ["[1.12.0,1.12.3]"]
       - dependency-name: "org.mule.runtime.plugins:mule-extensions-maven-plugin"
         versions: ["[1.10,)"]
+      # MUnit only, and these do not deploy on CE 4.9.0: VM 2.0.2 (JAVA_25), DB 1.16.3 and WSC 2.2.4
+      # (SW-335), JMS 2.x (requires Mule 4.10). Only the failing release of the first three is
+      # ignored, so a later one is tried.
+      - dependency-name: "org.mule.connectors:mule-vm-connector"
+        versions: ["2.0.2"]
+      - dependency-name: "org.mule.connectors:mule-db-connector"
+        versions: ["1.16.3"]
+      - dependency-name: "org.mule.connectors:mule-wsc-connector"
+        versions: ["2.2.4"]
+      - dependency-name: "org.mule.connectors:mule-jms-connector"
+        versions: ["[2.0.0,)"]
+      # ActiveMQ 6 is jakarta.jms; the JMS connector 1.x expects javax.jms.
+      - dependency-name: "org.apache.activemq:*"
+        versions: ["[6.0,)"]
     groups:
       # Majors come one by one, so that one that does not fit does not hold the rest.
       build-and-test:
