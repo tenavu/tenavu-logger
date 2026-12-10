@@ -260,12 +260,17 @@ class AutomaticFlowsTest {
   void noStatus() {
     assertFalse(endWith(Map.of(), false).has("http.response.status_code"));
     assertFalse(endWith(Map.of(), true).has("http.response.status_code"));
+    assertFalse(endWith(Map.of("tenavuErrorStatus", 404), false).has("http.response.status_code"));
+    assertFalse(endWith(Map.of("tenavuErrorStatus", "soon"), true).has("http.response.status_code"));
   }
 
   @Test
   @DisplayName("Error propagated")
   void errorPropagated() {
     JsonNode end = endWith(Map.of(), true);
+    assertEquals(2, logger.messages.size());
+    assertEquals("ERROR", end.get("severity_text").asText());
+    assertTrue(end.has("tenavu.duration_ms"));
     assertEquals("failure", end.get("tenavu.outcome").asText());
     assertEquals("technical", end.get("tenavu.outcome_category").asText());
   }
@@ -274,6 +279,8 @@ class AutomaticFlowsTest {
   @DisplayName("Status of a handled error")
   void statusOfAHandledError() {
     JsonNode end = endWith(Map.of("httpStatus", 201, "tenavuErrorStatus", 404), true);
+    assertEquals(2, logger.messages.size());
+    assertEquals("ERROR", end.get("severity_text").asText());
     assertEquals(404, end.get("http.response.status_code").asInt());
     assertEquals("not_found", end.get("tenavu.outcome").asText());
     assertEquals("business", end.get("tenavu.outcome_category").asText());
