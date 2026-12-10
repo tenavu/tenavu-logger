@@ -255,8 +255,7 @@ final class AutomaticCalls {
       return action.proceed();
     }
     Call started = call;
-    // The same result or error goes on: whenComplete changes neither, and nothing is thrown in it.
-    return action.proceed().whenComplete(started::complete);
+    return Completions.after(action.proceed(), started::complete);
   }
 
   /** The HTTP connector's notification of a response; {@code data} has getStatusCode. */

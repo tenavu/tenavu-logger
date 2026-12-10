@@ -245,13 +245,13 @@ public class AutomaticRegistration implements Initialisable, Disposable, Process
       if (scope != null) {
         String ended = scope;
         // Only forgets ids: it cannot throw.
-        proceeding = proceeding.whenComplete((result, thrown) -> tracing.scopeEnded(ended));
+        proceeding = Completions.after(proceeding, (result, thrown) -> tracing.scopeEnded(ended));
       }
       if (routed == null) {
         return proceeding;
       }
       String id = routed;
-      return proceeding.whenComplete((result, thrown) -> {
+      return Completions.after(proceeding, (result, thrown) -> {
         try {
           routing.routed(id);
         } catch (RuntimeException | StackOverflowError | LinkageError e) {

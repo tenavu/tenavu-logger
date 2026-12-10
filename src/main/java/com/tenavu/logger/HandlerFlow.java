@@ -99,7 +99,7 @@ final class HandlerFlow {
         HANDED.remove(eventId);
       }
     }
-    return running.whenComplete((result, thrown) -> HANDED.remove(eventId));
+    return Completions.after(running, (result, thrown) -> HANDED.remove(eventId));
   }
 
   /** The error held for the scope running under this event id; null, with a warning, when none is. */
