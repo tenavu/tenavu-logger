@@ -1,9 +1,9 @@
 # A payment, step by step
 
 One `POST /api/payments` through the example application, and every event it writes. The runnable
-application is [`payments-app` of tenavu-examples](https://github.com/tenavu/tenavu-examples); the data
-here is fictitious. The events come from one run of it, with the automatic events on
-(`tenavu.trace.flows.enabled` and `tenavu.trace.calls.enabled`).
+application is [`tenavu-examples`](https://github.com/tenavu/tenavu-examples); the data here is
+fictitious. The events come from one run of an earlier version of it, whose flows had other names, with
+the automatic events on (`tenavu.trace.flows.enabled` and `tenavu.trace.calls.enabled`).
 
 ```mermaid
 sequenceDiagram
