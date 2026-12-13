@@ -20,8 +20,10 @@ repository variables below are `true`.
    - `gate`: the tag equals the version of the pom, has no `-SNAPSHOT`, is on `main`, and the checks
      required on `main` are green on that very commit;
    - `publish`: in the environment `maven-central` (its reviewer approves), `mvn -Prelease deploy
-     -DskipTests` signs and uploads to the Central Portal and waits until it is published; then it
-     looks for the version on `repo.maven.apache.org`.
+     -DskipTests` signs and uploads to the Central Portal and waits until it is valid. The version stops
+     there: the owner opens [Deployments](https://central.sonatype.com/publishing/deployments), looks at the
+     files and presses Publish, or Drop. The job then looks for the version on `repo.maven.apache.org`
+     for 20 minutes, and only warns when it is not there yet.
 
 A version on Maven Central cannot be removed or replaced. A mistake is fixed by a new version.
 
@@ -37,7 +39,7 @@ None of this is done by a pull request. State on 2026-12-07 is in the last colum
 |---|---|---|
 | 1 | Namespace `com.tenavu` verified in the [Central Portal](https://central.sonatype.com) (a DNS TXT record on `tenavu.com`), and a user token | token in the vault `tenavu` (expires 2027-12-02); verification is shown only by the Portal |
 | 2 | Signing key, its public part on a keyserver Central reads (`keyserver.ubuntu.com`, `keys.openpgp.org` or `pgp.mit.edu`) | done: RSA 4096, no expiry, on `keyserver.ubuntu.com`; private key, passphrase and revocation certificate in the vault |
-| 3 | Release App `tenavu-logger-release`, owned by the organization `tenavu`, installed on this repository alone: Contents, Pull requests and Issues read and write, no webhook | done (App ID 6089991) |
+| 3 | Release App `tenavu-logger-release`, owned by the organization `tenavu`, installed on the three connectors (`tenavu-logger`, `tenavu-errors`, `tenavu-audit`) and on nothing else: Contents, Pull requests and Issues read and write, no webhook. The token of a run is for its own repository | done here (App ID 6089991) |
 | 4 | Environment `release-please`: variable `RELEASE_APP_CLIENT_ID`, secret `RELEASE_APP_PRIVATE_KEY`, branch policy `main` only | open: the branch policy; the rest is done |
 | 5 | Ruleset `tags: v*`: only the App creates the tags, nobody moves or deletes one | done |
 | 6 | Environment `maven-central` with a reviewer, and its four secrets | done, with branch policy `main` and tag policy `v*` |

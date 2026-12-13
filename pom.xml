@@ -176,6 +176,20 @@
   </dependencies>
 
   <build>
+    <!-- The licence goes inside the jar, as META-INF/LICENSE and META-INF/NOTICE. -->
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <resource>
+        <directory>${project.basedir}</directory>
+        <targetPath>META-INF</targetPath>
+        <includes>
+          <include>LICENSE</include>
+          <include>NOTICE</include>
+        </includes>
+      </resource>
+    </resources>
     <pluginManagement>
       <plugins>
         <plugin>
@@ -550,9 +564,10 @@
             <extensions>true</extensions>
             <configuration>
               <publishingServerId>central</publishingServerId>
-              <!-- Nobody looks at the bundle in the Portal: once valid, it is published, and for good. -->
-              <autoPublish>true</autoPublish>
-              <waitUntil>published</waitUntil>
+              <!-- A release stops in the Portal once valid: the owner looks at it and presses Publish there,
+                   because a published version cannot be removed. -->
+              <autoPublish>false</autoPublish>
+              <waitUntil>validated</waitUntil>
             </configuration>
           </plugin>
         </plugins>
