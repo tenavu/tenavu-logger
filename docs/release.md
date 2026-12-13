@@ -27,6 +27,10 @@ repository variables below are `true`.
 
 A version on Maven Central cannot be removed or replaced. A mistake is fixed by a new version.
 
+By then the tag and the GitHub release exist. After a Drop, running the workflow again uploads the same
+commit; a fix in the code needs a new version, because the tag does not move. So look at the local build
+before merging the release pull request.
+
 Locally, nothing needs a credential: `mvn clean verify` and `-Punit` are the tests;
 `mvn clean verify -Prelease -Dgpg.skip -DskipTests` builds the files Central asks for (jar,
 `mule-plugin` jar, sources, javadoc, pom) in `target/`. Do not run `deploy` locally.

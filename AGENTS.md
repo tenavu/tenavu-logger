@@ -29,8 +29,8 @@ Article: none
   job changes the ruleset
 - Run locally: not applicable
 - Deliver and verify: docs/release.md. release-please opens the release pull request, its merge makes
-  the tag, `release.yml` publishes to Maven Central only when the repository variable
-  `MAVEN_CENTRAL_PUBLISH` is true (off until the owner turns it on)
+  the tag, `release.yml` uploads to the Central Portal only when the repository variable
+  `MAVEN_CENTRAL_PUBLISH` is true (off until the owner turns it on), and the owner publishes it there
 
 ## Rules for this repository
 

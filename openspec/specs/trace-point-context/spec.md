@@ -255,6 +255,10 @@ On `error`, a `problem` (JSON text or object, the body of contract section 3) SH
 - **WHEN** `internal` is logged with a `problem`
 - **THEN** the event has no `tenavu.problem.*` and one warning names `problem`
 
+#### Scenario: Members the schema rejects
+- **WHEN** a cause has an empty `referenceId`, or an `upstreamCode` with a space or over 80 characters
+- **THEN** the event has no `tenavu.problem.causes` and one warning that holds no value
+
 ### Requirement: Causes of a problem
 A cause SHALL take `referenceId` and `upstreamCode` as the schema does; an `upstreamCode` a detector in effect would change SHALL be left out of its cause, not masked.
 
@@ -265,10 +269,6 @@ A cause SHALL take `referenceId` and `upstreamCode` as the schema does; an `upst
 #### Scenario: Upstream code a detector would change
 - **WHEN** a cause has an `upstreamCode` that the floor or a detector would change, and a `referenceId`
 - **THEN** that cause keeps its other members, has no `upstreamCode` and records no masked path for it
-
-#### Scenario: Members the schema rejects
-- **WHEN** a cause has an empty `referenceId`, or an `upstreamCode` with a space or over 80 characters
-- **THEN** the event has no `tenavu.problem.causes` and one warning that holds no value
 
 ### Requirement: Severity and status of a problem
 On `error`, a `problem` whose `status` is from 400 to 599 SHALL set the severity, `ERROR` from 500 and `WARN` below, whatever `level` says. `http.response.status_code` SHALL be added from `status` when a `problem` is given and `status` is usable, as on `server.end`.
