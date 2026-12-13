@@ -305,7 +305,7 @@ field has the property of the same meaning). `Shared.load` checks and loads them
 | `AutomaticRegistration` | the object of `registry-bootstrap.properties`: reads the switches, registers the listeners, is the interceptor factory |
 | `Automatic`, `AutomaticEvents` | the `tenavu.trace.*` properties; the contract's table of call operations and the kind of a flow's events |
 | `AutomaticFlows`, `Executions`, `FlowModel` | the flow events; the bounded map of traced executions and their held starts; which flows can log a start or route, and what the XML of a call writes |
-| `AutomaticCalls` | the call events, around the operation |
+| `AutomaticCalls`, `Completions` | the call events, around the operation; what runs when its result arrives |
 | `OutboundCall` | one execution of the scope: its events, the time and the error type |
 | `CallFields`, `Wrapped`, `Targets` | what the scope fills (connector, location, the fields per connector, from the result or the error) and the finding of the operation it wraps, once per scope |
 | `AttributesRule` | whether the attributes after a call are the call's own, from the operation's declared type in the extension model (ADR 9) |
@@ -315,6 +315,7 @@ field has the property of the same meaning). `Shared.load` checks and loads them
 | `Categories` | the logger of an event, by trace point, connector or `loggerCategory`; each looked up once |
 | `EventWriter` | writes the event's JSON line; never touches the thread context |
 | `Policies` | one loaded policy per application; the names of the hash key |
+| `TraceContext` | `trace_id` and `span_id`, from the `traceparent` that the runtime gives |
 | `Severity`, `Warnings` | levels; where warnings go |
 
 `src/main/java/com/tenavu/logger/internal/policy/`:
@@ -343,16 +344,18 @@ A merge in the contract changes nothing here until the commit moves, in a pull r
 1. Put the new commit in `src/test/resources/contract/commit`. It must be on the contract's `main`: the CI refuses
    another one. This page and [Testing](testing.md) name the commit too.
 2. Run `scripts/contract-files.sh update <folder of tenavu-contract>`. Do not edit the copies by hand.
-3. Read what changed in sections 1 and 2 of the contract's `docs/contract.md` between the two commits.
+3. Read what changed in the contract's `docs/contract.md` between the two commits: sections 1 and 2, and what it
+   takes from section 3 ("In the log" and the composite responses).
 4. If a rule changed, change the code, with its test and the spec in `openspec/`.
 5. Run `mvn clean verify` and `openspec validate --all --strict`.
 
-**A green build is not enough.** It does not show a rule that changed only in the text, or a new file of vectors that
-no test reads.
+**A green build is not enough.** It does not show a rule that changed only in the text, a new file in
+`vectors/trace-points/` (it is copied, and needs a test that reads it), or a new file in `vectors/errors/` (add it to
+`scripts/contract-files.sh` first).
 
-**The masking is written here first.** tenavu-errors and tenavu-audit have copies of some classes of
-`internal/policy/` (the detectors and the field names), in their `internal/mask/`: a fix in the original has to be
-taken to both.
+**The original of the masking is here.** tenavu-errors and tenavu-audit have copies of some classes of
+`internal/policy/` (the detectors and the field names), in their `internal/mask/`. A rule changes in the contract first; a
+fix of the code has to be taken to both.
 
 **It reads what tenavu-errors leaves.** An automatic end takes the status of a flow that failed from the variable
 `tenavuErrorStatus`, in `AutomaticFlows`.
@@ -375,7 +378,7 @@ not here: they are in [`tenavu/tenavu-tests`](https://github.com/tenavu/tenavu-t
 ## Sources of truth and limits
 
 - Behaviour: the [contract](https://github.com/tenavu/tenavu-contract/blob/4fd5729/docs/contract.md)
-  sections 1 and 2 and `openspec/`. The `uk` pack, the schemas and the masking, pack, trace point,
+  sections 1 and 2, what it takes from section 3, and `openspec/`. The `uk` pack, the schemas and the masking, pack, trace point,
   call and composite response vectors are copied at a pinned commit (`4fd5729`); the vectors run in the tests.
 - One loaded policy is immutable and shared; per-call state lives in `Masking` and `LogEvent`. The
   start map of `FlowStarts` and the key maps of `BusinessKeys` are the shared mutable state: statics

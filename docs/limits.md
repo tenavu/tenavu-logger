@@ -45,6 +45,8 @@ What the connector does not do, what its limits are and what no test has shown.
   a secret under a key the policy does not know is written; before, the type hid the whole value.
 - `content` and `payload` take expressions. A literal (`content="note"`) is read by Mule as the
   name of a global element, and the operation fails: write `content="#['note']"`.
+- A `loggerCategory` that holds `#[` further on (`orders.#[...]`) is not an expression to Mule: the application
+  deploys, and the value is ignored, with a warning. One that is an expression stops the deployment.
 - Mule hands the numbers of `attributes` over as `double`, so a long decimal can arrive already
   rounded. Pass exact numbers as strings.
 - `tenavu.correlation_id` is not masked (the contract), and Mule can take it from a caller's

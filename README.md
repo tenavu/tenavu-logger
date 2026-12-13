@@ -1,7 +1,7 @@
 # tenavu-logger
 
-A connector for Mule 4 that writes the log of an application as events, one line of JSON each. It fills the
-context of each event, and hides secrets and personal data before the line is written. It is part of
+A connector for Mule 4 that writes what an application does as events, one line of JSON each. It fills the
+context of each event, and masks the secrets and the personal data that it knows before the line is written. It is part of
 [tenavu](https://tenavu.com) and needs no other connector of the family.
 
 **How to use it: [tenavu.com/docs/logger](https://tenavu.com/docs/logger/)**, also
@@ -49,8 +49,9 @@ credential.
 - [Performance](docs/performance.md): what it costs.
 - [A payment, step by step](docs/example-payments.md): what each component of the example writes.
 - [The contract](https://github.com/tenavu/tenavu-contract/blob/main/docs/contract.md), shared by the three
-  connectors, owns in its sections 1 and 2 the fields of an event and the masking. A change to them starts
-  there.
+  connectors, owns the fields of an event (section 1), the masking (section 2) and what the event says of the
+  answer to an error (section 3, "In the log"). A change to them starts there.
+- [Specifications](openspec/specs): what the connector must do.
 - [tenavu-tests](https://github.com/tenavu/tenavu-tests) runs whole applications against the connector.
 - [How to contribute](https://github.com/tenavu/.github/blob/main/CONTRIBUTING.md).
 

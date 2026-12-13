@@ -35,4 +35,4 @@ scope in a handler.
 
 ## Links
 
-[The design](../../openspec/changes/take-the-error-problem/design.md).
+[The design](../../openspec/changes/archive/2026-12-07-take-the-error-problem/design.md).
