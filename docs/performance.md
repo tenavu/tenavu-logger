@@ -2,7 +2,8 @@
 
 What one event costs, measured on 2026-12-04. Two measurements, because they answer different
 questions: JMH says what the connector does for an event; the MUnit loop says what a flow pays in a
-running Mule application, appender included.
+running Mule application, appender included. What a caller waits for is in
+[Across three applications](#across-three-applications).
 
 ## Machine
 
@@ -134,6 +135,40 @@ know which flows can log their own start, on that execution's thread; executions
 same moment wait for it. For the application `automatic-flows` (about 30 flows, now in `tenavu/tenavu-tests`, `src/it/tenavu-logger`) it took
 between 0.7 and 1.7 ms (Mule CE 4.9.0, same machine, a few runs). Not measured for a larger
 application; it grows with the number of components.
+
+## Across three applications
+
+What a caller waits for, which none of the measurements above says. Three APIs that call each other
+(the three of `layers/` in [`tenavu-tests`](https://github.com/tenavu/tenavu-tests)), with the
+SNAPSHOTs of `tenavu-logger`, `tenavu-errors` and `tenavu-audit` together, against copies without them
+that write fixed messages with the core `logger`. Measured on 2026-12-13 on another machine (Apple M3,
+Docker with 8 CPUs, other containers running), Mule CE 4.9.0, the same file appender on both sides,
+one call at a time, after 1,000 calls of warm-up. Times are in milliseconds, median / 95th percentile.
+The failure is a 401 of the system below, which goes up through the three applications.
+
+| Applications | Call | without | with the three connectors |
+|---|---|---|---|
+| warm, no CPU limit, 1,000 calls | success | 4.6 / 8.8 | 8.0 / 12.3 |
+| | failure | 5.9 / 8.8 | 9.2 / 12.7 |
+| warm, 0.5 CPU each, 1,000 calls | success | 5.4 / 67 | 8.7 / 72 |
+| | failure | 6.7 / 45 | 11.2 / 69 |
+
+Reading it:
+
+- **Warm, the three connectors added about 3.3 ms to the median call**, over the three applications
+  together. How much of it is the logger's was not separated: with one part off at a time the
+  differences were within the noise.
+- **With little CPU the slow calls are slow on both sides.** A container that has spent its share of
+  CPU stops until the next period of 100 ms. The connectors use more CPU, so it happens more often:
+  in 255 of 568 periods, against 166 of 415 without them, on success.
+- **The first failure after a start is slower than the next ones**, because the error path is used
+  for the first time. With 0.5 CPU each and two successful requests before it, over six starts, its
+  median was 277 ms, and 195 ms with the preparation that `tenavu-errors` makes at the deployment
+  ([its limits](https://github.com/tenavu/tenavu-errors/blob/main/docs/limits.md#how-it-behaves-at-the-edges));
+  the second failure took about 55 ms. Without the connectors, in another run of five starts, they
+  took 59 and 23 ms. To compare two applications, send failing calls in the warm-up too.
+
+Not measured: CloudHub, concurrent calls, and `tenavu-logger` without the other two.
 
 ## Business keys held
 
