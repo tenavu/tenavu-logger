@@ -138,17 +138,60 @@ application; it grows with the number of components.
 
 ## Across three applications
 
-What a caller waits for, which none of the measurements above says. Three APIs that call each other
-(the three of `layers/` in [`tenavu-tests`](https://github.com/tenavu/tenavu-tests)), with the
-SNAPSHOTs of 2026-12-10 of `tenavu-logger` and `tenavu-errors` and of 2026-12-09 of `tenavu-audit`,
-against copies without them: those write fixed messages with the core `logger`, have no audit and
-leave a failure to Mule's default error handling. The events are at `INFO`, with the automatic events
-and the execution summary on and no payload. The failure is a 401 of the backend, which goes up
-through the three applications; the backend is a mock inside the system API, so these times have no
-real system in them: compare the differences, not the percentages.
+What a caller waits for, which none of the measurements above says: first on CloudHub 2.0, then on
+Mule CE, where more could be looked at. Three APIs that call each other (the three of `layers/` in
+[`tenavu-tests`](https://github.com/tenavu/tenavu-tests)), with `tenavu-logger`, `tenavu-errors` and
+`tenavu-audit`, against copies without them: those write fixed messages with the core `logger`, have
+no audit and leave a failure to Mule's default error handling. The events are at `INFO`, with the
+automatic events and the execution summary on and no payload. The failure is a 401 of the backend,
+which goes up through the three applications; the backend is a mock inside the system API, so these
+times have no real system in them: compare the differences, not the percentages. Times are in
+milliseconds, one call at a time.
+
+### On CloudHub 2.0
+
+Measured on 2026-12-13 in the shared space US East 2, Mule 4.9.17 LTS, Java 17, one replica of 0.1
+vCore for each application. A fourth application, in the same region, makes the calls and writes how long each
+took: the network of a laptop is not in the times, and CloudHub's own network between the applications
+is, on every side. The connectors are the SNAPSHOTs of 2026-12-10 (`tenavu-logger`) and 2026-12-09
+(`tenavu-audit`), and two of `tenavu-errors`: the one of 2026-12-10, and the one of 2026-12-13, which
+prepares its error path at the deployment
+([its limits](https://github.com/tenavu/tenavu-errors/blob/main/docs/limits.md#how-it-behaves-at-the-edges)).
+
+**Warm**: one run, 1,000 calls after 1,000 of warm-up, median / mean / 95th percentile.
+
+| Call | without | with, `tenavu-errors` of 12-10 | with, `tenavu-errors` of 12-13 |
+|---|---|---|---|
+| success | 17 / 31 / 88 | 23 / 43 / 99 | 21 / 41 / 99 |
+| failure | 20 / 28 / 80 | 26 / 39 / 98 | 24 / 38 / 99 |
+
+**After a start**: five starts of each, median.
+
+| Call | without | with, `tenavu-errors` of 12-10 | with, `tenavu-errors` of 12-13 |
+|---|---|---|---|
+| first request | 4,659 | 7,107 | 6,950 |
+| third request | 130 | 173 | 196 |
+| first failure | 155 (112 to 181) | 915 (769 to 1,469) | 544 (369 to 792) |
+| second failure | 50 | 130 | 136 |
+
+- **Warm, the three connectors added 4 to 6 ms to the median call and about 10 ms to the average one**,
+  over the three applications together. The two columns with them differ only in what happens at the
+  deployment, so the 2 ms between them is the noise of the run. All sides were still getting faster:
+  in the last 500 calls the average difference was about 6 ms on success and 8 to 9 on failure.
+- **The first request after a start pays 2.3 to 2.4 s more**, on 4.7 s. It is the largest cost here,
+  and the change of `tenavu-errors` is not about it.
+- **The first failure is the other slow call**, and the `tenavu-errors` of 12-13 makes it about 370 ms
+  shorter at the median (the two ranges just touch). It still takes about 390 ms more than without the connectors.
+- To compare two applications, warm them up with failing calls too.
+
+Not measured: other sizes of vCore, concurrent calls, a private space, and `tenavu-logger` without the
+other two.
+
+### On Mule CE
 
 Measured on 2026-12-13 on another machine (Apple M3, Docker with 8 CPUs, other containers running),
-Mule CE 4.9.0, the same file appender on both sides, one call at a time. Times are in milliseconds.
+Mule CE 4.9.0, the same file appender on both sides. The connectors are the SNAPSHOTs of 2026-12-10
+(`tenavu-logger`, `tenavu-errors`) and 2026-12-09 (`tenavu-audit`).
 
 **Warm**: one run, 1,000 calls after 1,000 of warm-up, median / 95th percentile.
 
@@ -197,13 +240,13 @@ Mule CE 4.9.0, the same file appender on both sides, one call at a time. Times a
   In another run the same day, six starts on each side and two successful requests before the failure
   in place of three, the first failure took 518 ms (288 to 765) without that change and 133 ms (92 to
   223) with it; the second one stayed at about 49 ms.
-- To compare two applications, warm them up with failing calls too.
 
 The runs with one part off used the same applications repackaged without Mule's pre-parsed
 configuration (`artifact.ast`), which makes the first failure faster: compare them with each other and
-not with the tables. Not measured: CloudHub, concurrent calls, and `tenavu-logger` without the other
-two. The scripts are in no repository. The setup differs from `layers/` as published in the broker (in
-memory), the log file, the start command (512 MB of heap, no wrapper) and the architecture (native ARM).
+not with the tables. Not measured: concurrent calls, and `tenavu-logger` without the other two. The
+scripts, of CloudHub too, are in no repository. The setup on CE differs from `layers/` as published in
+the broker (in memory), the log file, the start command (512 MB of heap, no wrapper) and the
+architecture (native ARM).
 
 ## Business keys held
 
