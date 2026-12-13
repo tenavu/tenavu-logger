@@ -1,13 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500" viewBox="0 0 500 500" role="img" aria-labelledby="tenavu-logger-title tenavu-logger-desc" font-family="'Source Sans 3', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500" viewBox="0 0 500 500" role="img" aria-labelledby="tenavu-logger-title tenavu-logger-desc" font-family="'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif">
   <title id="tenavu-logger-title">tenavu-logger</title>
-  <desc id="tenavu-logger-desc">tenavu-logger icon: a t with a moon and two lines of a log.</desc>
+  <desc id="tenavu-logger-desc">tenavu-logger icon: the plug of tenavu with its sign cut out.</desc>
   <rect width="500" height="500" fill="#F6F3EC"/>
-  <g transform="scale(13.157894736842104)">
-    <g transform="translate(3 3) scale(1)" stroke="none">
-      <path d="M11.5 5.75 V21.5 Q11.5 27.35 17.4 27.35 H18.6" fill="none" stroke="#0B6E75" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M7.5 13.2 H18" fill="none" stroke="#0B6E75" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="27.5" cy="9" r="2.8" fill="#E04E17"/>
-      <path d="M24.9 22.8 H30.1 M24.9 28.6 H28.3" fill="none" stroke="#E04E17" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="scale(10)">
+    <g transform="translate(9 9) scale(1)" stroke="none">
+      <path d="M5.5 2 H7.425 V5.6 H8.575 V2 H10.625 V5.6 H11.775 V2 H13.825 V5.6 H14.975 V2 H17.025 V5.6 H18.175 V2 H20.225 V5.6 H21.375 V2 H23.425 V5.6 H24.575 V2 H26.5 Q29.5 2 29.5 5 V21.5 Q29.5 24 27 24 H23.5 V27 Q23.5 30 20.5 30 H11.5 Q8.5 30 8.5 27 V24 H5 Q2.5 24 2.5 21.5 V5 Q2.5 2 5.5 2 Z M10.2 7.1 H21.8 A1.7 1.7 0 0 1 21.8 10.5 H10.2 A1.7 1.7 0 0 1 10.2 7.1 Z M10.2 13.9 H21.8 A1.7 1.7 0 0 1 21.8 17.3 H10.2 A1.7 1.7 0 0 1 10.2 13.9 Z M10.2 20.7 H16.2 A1.7 1.7 0 0 1 16.2 24.1 H10.2 A1.7 1.7 0 0 1 10.2 20.7 Z" fill="#0B6E75" fill-rule="evenodd"/>
     </g>
   </g>
 </svg>
