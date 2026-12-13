@@ -4,6 +4,7 @@
     ".": {
       "release-type": "maven",
       "include-component-in-tag": false,
+      "initial-version": "1.0.0",
       "changelog-path": "CHANGELOG.md"
     }
   }

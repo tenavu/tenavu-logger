@@ -550,7 +550,7 @@
             <extensions>true</extensions>
             <configuration>
               <publishingServerId>central</publishingServerId>
-              <!-- The bundle is validated and published by the workflow's own step, not by default. -->
+              <!-- Nobody looks at the bundle in the Portal: once valid, it is published, and for good. -->
               <autoPublish>true</autoPublish>
               <waitUntil>published</waitUntil>
             </configuration>
