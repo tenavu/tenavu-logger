@@ -11,15 +11,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.tenavu.logger.internal.policy.CapturingLogs;
+
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -222,14 +224,15 @@ class SharedLoadTest {
     MuleContext context = Fakes.proxy(MuleContext.class, Map.of("getExecutionClassLoader", application));
     ConfigurationComponentLocator locator = Fakes.proxy(ConfigurationComponentLocator.class, Map.of());
     Map<String, String> properties = new HashMap<>(Map.of("app.name", "orders"));
-    AtomicInteger prepared = new AtomicInteger();
-    assertThrows(IllegalStateException.class, () -> Shared.of(name -> Optional.ofNullable(properties.get(name)),
-        context, locator, prepared::incrementAndGet));
-    assertEquals(0, prepared.get());
+    String prepared = "DEBUG tenavu-logger: the first event is prepared, 5 built and not written";
+    CapturingLogs.messages().clear();
+    assertThrows(IllegalStateException.class,
+        () -> Shared.of(name -> Optional.ofNullable(properties.get(name)), context, locator));
+    assertFalse(CapturingLogs.messages().contains(prepared));
     properties.put("tenavu.environment.name", "test");
     for (int i = 0; i < 2; i++) {
-      Shared.of(name -> Optional.ofNullable(properties.get(name)), context, locator, prepared::incrementAndGet);
+      Shared.of(name -> Optional.ofNullable(properties.get(name)), context, locator);
     }
-    assertEquals(1, prepared.get());
+    assertEquals(1, Collections.frequency(CapturingLogs.messages(), prepared));
   }
 }

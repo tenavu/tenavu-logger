@@ -271,8 +271,8 @@ First request, median and range in milliseconds:
   connectors overlap.
 - **It still pays about 1.6 s more than without the connectors on CloudHub**, 0.9 on CE. In one start on
   CE, the first request then loaded none of the JSON library's classes (79 to 142 in each application
-  before) and about 10 of the connectors' own; what remains is mostly Mule's: it evaluates the parameters of
-  the operations and runs them for the first time.
+  before) and about 10 of the connectors' own; what remains is probably mostly Mule's, which evaluates the
+  parameters of the operations and runs them for the first time (its share was not timed).
 - **The work moves to the start.** On CE the start used about 1 s more of CPU, over the three
   applications together (31.7 s to 32.8 at the median), less than the starts differ among themselves. On CloudHub no
   difference could be seen in the time until the applications were running (68 to 106 s before, 69 to

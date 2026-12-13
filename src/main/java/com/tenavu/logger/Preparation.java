@@ -1,9 +1,10 @@
 /*
  * Runs one made-up execution through the code of the events, and writes none of them. Why: the
  * first event of a Java process loads a few hundred classes, the JSON library's among them; without
- * this they are loaded while the first caller waits for an answer (docs/performance.md, "After a
- * start"). Everything it uses is its own: no state, setting or policy of the application is read or
- * changed. What can go wrong: a failure is warned about and the application still deploys.
+ * this they are loaded while the first caller waits for an answer (docs/performance.md, "The first
+ * request, with the first event prepared at the deployment"). Everything it uses is its own: no
+ * state, setting or policy of the application is read or changed. What can go wrong: a failure is
+ * warned about and the application still deploys.
  */
 package com.tenavu.logger;
 
@@ -27,6 +28,14 @@ final class Preparation {
   private static final String JSON = "application/json";
   private static final String KEY = "PREPARE-1";
 
+  /**
+   * The event code goes on after a failure and only warns. Nothing made up here should warn, so a
+   * warning stops the preparation, and {@link #run()} says so.
+   */
+  static final Warnings STOPS = (field, rule, message) -> {
+    throw new IllegalStateException(message);
+  };
+
   private Preparation() {
   }
 
@@ -38,7 +47,7 @@ final class Preparation {
   /** {@code events} is what is run, apart so that a test can make it fail. */
   static void run(Supplier<List<String>> events) {
     try {
-      events.get();
+      Shared.LOG.debug("tenavu-logger: the first event is prepared, {} built and not written", events.get().size());
     } catch (RuntimeException | StackOverflowError | LinkageError e) {
       // The class only, as every warning of this extension.
       Shared.warn("tenavu-logger: events are still written, the first one may take longer: preparing for it failed ({})",
@@ -48,9 +57,7 @@ final class Preparation {
 
   /** The lines of the made-up execution: its start, an event, an outbound call and its end with the summary. */
   static List<String> events() {
-    Warnings warnings = (field, rule, message) -> {
-      // A value changed by a rule here is no news to the application.
-    };
+    Warnings warnings = STOPS;
     DataPolicy policy = DataPolicy.core();
     FlowStarts starts = new FlowStarts(System::nanoTime);
     BusinessKeys keys = new BusinessKeys();
@@ -81,7 +88,9 @@ final class Preparation {
         derived(points, TracePoints.SERVER_END, held, 200, ended.durationMs(), warnings), summary));
     keys.end(ID);
     // The functions keep a policy of their own.
-    new TraceFunctions().businessHeaders(KEY);
+    if (new TraceFunctions().businessHeaders(KEY).isEmpty()) {
+      throw new IllegalStateException("the business key could not be sent");
+    }
     return lines;
   }
 

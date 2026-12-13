@@ -6,7 +6,10 @@ package com.tenavu.logger;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.tenavu.logger.internal.policy.CapturingLogs;
 
 import java.util.List;
 
@@ -48,13 +51,30 @@ class PreparationTest {
   }
 
   @Test
-  @DisplayName("A failure while preparing does not stop the deployment")
+  @DisplayName("A failure while preparing is one warning, also when the logging fails, and not a failed deployment")
   void neverFails() {
-    assertDoesNotThrow(() -> Preparation.run(() -> {
-      throw new IllegalStateException("boom");
-    }));
-    assertDoesNotThrow(() -> Preparation.run(() -> {
-      throw new NoClassDefFoundError("boom");
-    }));
+    for (Throwable failure : new Throwable[] {new IllegalStateException("boom"), new NoClassDefFoundError("boom")}) {
+      CapturingLogs.messages().clear();
+      Preparation.run(() -> {
+        if (failure instanceof Error error) {
+          throw error;
+        }
+        throw (RuntimeException) failure;
+      });
+      assertEquals(List.of("WARN tenavu-logger: events are still written, the first one may take longer: "
+          + "preparing for it failed (" + failure.getClass().getName() + ")"), CapturingLogs.messages());
+    }
+    CapturingLogs.failing(true);
+    try {
+      assertDoesNotThrow(() -> Preparation.run());
+    } finally {
+      CapturingLogs.failing(false);
+    }
+  }
+
+  @Test
+  @DisplayName("A failure the event code survives is not hidden")
+  void hidesNoFailure() {
+    assertThrows(IllegalStateException.class, () -> Preparation.STOPS.warn("event", "failed", "boom"));
   }
 }
