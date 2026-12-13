@@ -11,11 +11,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.tenavu.logger.internal.policy.CapturingLogs;
+
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -23,6 +26,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mule.runtime.api.component.location.ConfigurationComponentLocator;
+import org.mule.runtime.core.api.MuleContext;
 
 class SharedLoadTest {
 
@@ -210,5 +215,24 @@ class SharedLoadTest {
   private static <T> T proxy(Class<T> type, Map<String, Object> answers) {
     return type.cast(java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type},
         (self, method, arguments) -> answers.get(method.getName())));
+  }
+
+  @Test
+  @DisplayName("A deployment prepares the first event once, and not when the properties are wrong")
+  void preparesOnce() throws IOException {
+    ClassLoader application = new URLClassLoader(new URL[] {folder.toUri().toURL()}, null);
+    MuleContext context = Fakes.proxy(MuleContext.class, Map.of("getExecutionClassLoader", application));
+    ConfigurationComponentLocator locator = Fakes.proxy(ConfigurationComponentLocator.class, Map.of());
+    Map<String, String> properties = new HashMap<>(Map.of("app.name", "orders"));
+    String prepared = "DEBUG tenavu-logger: the first event is prepared, 5 built and not written";
+    CapturingLogs.messages().clear();
+    assertThrows(IllegalStateException.class,
+        () -> Shared.of(name -> Optional.ofNullable(properties.get(name)), context, locator));
+    assertFalse(CapturingLogs.messages().contains(prepared));
+    properties.put("tenavu.environment.name", "test");
+    for (int i = 0; i < 2; i++) {
+      Shared.of(name -> Optional.ofNullable(properties.get(name)), context, locator);
+    }
+    assertEquals(1, Collections.frequency(CapturingLogs.messages(), prepared));
   }
 }

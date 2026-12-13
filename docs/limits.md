@@ -64,6 +64,11 @@ What the connector does not do, what its limits are and what no test has shown.
 - The operations run on Mule's default thread type for them (CPU light), reading included: an
   input close to 1 MiB takes tens of milliseconds of that thread (estimated from ADR 2).
 - The platform or the application's `log4j2.xml` may add text around the line.
+- The first request after a start takes longer than the next ones. At the deployment the connector builds
+  one made-up execution, with the core policy and state of its own, and writes none of it: its classes are then
+  loaded. What Mule does for the first use of an operation is left to the first request
+  ([performance](performance.md#the-first-request-with-the-first-event-prepared-at-the-deployment)). If
+  this step fails, one warning is written and the application deploys.
 - On CloudHub 2.0, `additivity="false"` on `tenavu.logger` with a console appender of its own lost every event, and
   nothing reported an error (Mule 4.9.17 LTS, 2026-12-04, before the categories). Without both, the events went to
   the root logger and all of them arrived. No other appender was tried with that setting.

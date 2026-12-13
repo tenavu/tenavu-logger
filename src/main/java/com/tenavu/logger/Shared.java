@@ -198,6 +198,7 @@ final class Shared {
           : "the element " + element + " (tenavu-logger:config), and from the properties for the fields it leaves out");
       loadedOnce = loaded;
       loadedFor = context;
+      Preparation.run();
     }
     return loadedOnce;
   }
