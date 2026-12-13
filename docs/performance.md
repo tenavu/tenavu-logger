@@ -154,7 +154,8 @@ milliseconds, one call at a time.
 Measured on 2026-12-13 in the shared space US East 2, Mule 4.9.17 LTS, Java 17, one replica of 0.1
 vCore for each application. A fourth application, in the same region, makes the calls and writes how long each
 took: the network of a laptop is not in the times, and CloudHub's own is, on every side (the
-applications call each other by their public HTTPS address). The connectors are the SNAPSHOTs of 2026-12-10 (`tenavu-logger`) and 2026-12-09
+applications call each other by their public HTTPS address). The queue's broker is in memory, inside
+the process API, and not the ActiveMQ container of `layers/`. The connectors are the SNAPSHOTs of 2026-12-10 (`tenavu-logger`) and 2026-12-09
 (`tenavu-audit`), and two of `tenavu-errors`: the one of 2026-12-10, and the one of 2026-12-13, which
 prepares its error path at the deployment
 ([its limits](https://github.com/tenavu/tenavu-errors/blob/main/docs/limits.md#how-it-behaves-at-the-edges)).
@@ -181,9 +182,10 @@ CloudHub reports them running, three successful requests and then two failures, 
   deployment, so the 2 ms between them is the noise of the run. All sides were still getting faster:
   in the last 500 calls the average difference was about 6 ms on success and 8 to 9 on failure.
 - **The first request after a start pays 2.3 to 2.4 s more**, on 4.7 s. It is the largest cost here,
-  and the change of `tenavu-errors` is not about it. The extra flows do not explain it: on CE, over
-  six starts, it took 3,354 ms with the connectors and the same 13 flows, 3,049 with the 30, and
-  1,492 without the connectors.
+  and the change of `tenavu-errors` is not about it. The extra flows are not the likely
+  reason. This was checked on Mule CE only, in a run of its own (0.5 CPU for each application, six
+  starts, `tenavu-errors` of 12-13): the first request took 3,354 ms with the connectors and the same
+  13 flows, 3,049 with the 30, and 1,492 without the connectors.
 - **The first failure is the other slow call**, and the `tenavu-errors` of 12-13 makes it about 370 ms
   shorter at the median (the two ranges just touch). It still takes about 390 ms more than without the connectors.
 - To compare two applications, warm them up with failing calls too.
