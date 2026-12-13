@@ -345,7 +345,7 @@ appender type or combination was tried. Set only the level of `tenavu.logger`:
 The same goes for a child: give a category its level, with no appender and no `additivity="false"`.
 
 The [example application](https://github.com/tenavu/tenavu-examples) has a
-[`log4j2.xml`](https://github.com/tenavu/tenavu-examples/blob/main/payments-app/src/main/resources/log4j2.xml)
+[`log4j2.xml`](https://github.com/tenavu/tenavu-examples/blob/main/src/main/resources/log4j2.xml)
 written this way.
 
 ## What the connector fills by itself
