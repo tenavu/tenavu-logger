@@ -19,10 +19,13 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mule.runtime.api.component.location.ConfigurationComponentLocator;
+import org.mule.runtime.core.api.MuleContext;
 
 class SharedLoadTest {
 
@@ -210,5 +213,23 @@ class SharedLoadTest {
   private static <T> T proxy(Class<T> type, Map<String, Object> answers) {
     return type.cast(java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type},
         (self, method, arguments) -> answers.get(method.getName())));
+  }
+
+  @Test
+  @DisplayName("A deployment prepares the first event once, and not when the properties are wrong")
+  void preparesOnce() throws IOException {
+    ClassLoader application = new URLClassLoader(new URL[] {folder.toUri().toURL()}, null);
+    MuleContext context = Fakes.proxy(MuleContext.class, Map.of("getExecutionClassLoader", application));
+    ConfigurationComponentLocator locator = Fakes.proxy(ConfigurationComponentLocator.class, Map.of());
+    Map<String, String> properties = new HashMap<>(Map.of("app.name", "orders"));
+    AtomicInteger prepared = new AtomicInteger();
+    assertThrows(IllegalStateException.class, () -> Shared.of(name -> Optional.ofNullable(properties.get(name)),
+        context, locator, prepared::incrementAndGet));
+    assertEquals(0, prepared.get());
+    properties.put("tenavu.environment.name", "test");
+    for (int i = 0; i < 2; i++) {
+      Shared.of(name -> Optional.ofNullable(properties.get(name)), context, locator, prepared::incrementAndGet);
+    }
+    assertEquals(1, prepared.get());
   }
 }

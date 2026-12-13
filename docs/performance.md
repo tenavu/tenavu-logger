@@ -254,6 +254,32 @@ scripts, of CloudHub too, are in no repository. The setup on CE differs from `la
 the broker (in memory), the log file, the start command (512 MB of heap, no wrapper) and the
 architecture (native ARM).
 
+### The first request, with the first event prepared at the deployment
+
+The tables above are from before this. `tenavu-logger` and `tenavu-audit` now build one made-up
+execution at the deployment and write none of it, as `tenavu-errors` does with a failure, so that the
+first request does not wait for their classes to load. Measured on 2026-12-13, six starts on each side, the same
+13 flows on every side, `tenavu-errors` of 12-13 on both sides with connectors; the CloudHub and CE setups are those above.
+First request, median and range in milliseconds:
+
+| Where | without | with, before | with, prepared |
+|---|---|---|---|
+| CloudHub 2.0, 0.1 vCore each | 4,753 (4,442 to 5,514) | 7,410 (6,483 to 7,935) | 6,400 (5,718 to 7,046) |
+| Mule CE, 0.5 CPU each | 1,356 (1,245 to 1,545) | 3,326 (2,830 to 3,410) | 2,291 (2,035 to 2,558) |
+
+- **The first request got about 1 s shorter in both places.** On CloudHub the two ranges with the
+  connectors overlap.
+- **It still pays about 1.6 s more than without the connectors on CloudHub**, 0.9 on CE. In one start on
+  CE, the first request then loaded none of the JSON library's classes (79 to 142 in each application
+  before) and about 10 of the connectors' own; what remains is mostly Mule's: it evaluates the parameters of
+  the operations and runs them for the first time.
+- **The work moves to the start.** On CE the start used about 1 s more of CPU, over the three
+  applications together (31.7 s to 32.8 at the median), less than the starts differ among themselves. On CloudHub no
+  difference could be seen in the time until the applications were running (68 to 106 s before, 69 to
+  103 prepared).
+
+Not measured: other sizes of vCore, and each connector prepared without the other.
+
 ## Business keys held
 
 `BusinessKeys` keeps the key of an execution by its Mule event id, in two bounded maps:

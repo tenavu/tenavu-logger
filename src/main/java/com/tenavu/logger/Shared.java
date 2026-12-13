@@ -188,8 +188,14 @@ final class Shared {
    * The one load of this application: every processor and the registration share it, so what is
    * wrong with the settings is said once. Says at the first load where the settings come from.
    */
-  static synchronized Loaded of(Function<String, Optional<String>> property, MuleContext context,
+  static Loaded of(Function<String, Optional<String>> property, MuleContext context,
       ConfigurationComponentLocator locator) {
+    return of(property, context, locator, Preparation::run);
+  }
+
+  /** {@code prepare} runs once for each application, after a load that did not fail (a hook for tests). */
+  static synchronized Loaded of(Function<String, Optional<String>> property, MuleContext context,
+      ConfigurationComponentLocator locator, Runnable prepare) {
     if (loadedOnce == null || loadedFor != context) {
       String element = elementName(locator.findAllLocations());
       Loaded loaded = load(property, context::getExecutionClassLoader,
@@ -198,6 +204,7 @@ final class Shared {
           : "the element " + element + " (tenavu-logger:config), and from the properties for the fields it leaves out");
       loadedOnce = loaded;
       loadedFor = context;
+      prepare.run();
     }
     return loadedOnce;
   }

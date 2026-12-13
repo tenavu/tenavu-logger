@@ -297,6 +297,7 @@ field has the property of the same meaning). `Shared.load` checks and loads them
 | `TracePoints`, `TracePointFields` | the nine trace points; what each fills from the references it is given (the fields, the outcome and its category, DEBUG extras); which business key an event has |
 | `ContextReader` | reads the attributes of other connectors by getter name, the `Method` cached per class |
 | `Triggers` | `tenavu.trigger` and `messaging.system.name` from the XML name of a flow's source |
+| `Preparation` | one made-up execution at the deployment, built with state of its own and not written, so that the first event finds its classes loaded |
 | `FlowStarts` | the bounded map of starts by Mule event id, for the duration of a flow, and beside each the record of its summary, with the bound across executions |
 | `Summary` | the record of one execution and its limits; `tenavu.summary` from it and the end's error, or the last one logged; the order of the drops for size |
 | `Problem`, `UpstreamBody` | the `problem` of an `error` event (its fields and severity) and the called system's error body |
