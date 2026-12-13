@@ -141,8 +141,9 @@ application; it grows with the number of components.
 What a caller waits for, which none of the measurements above says: first on CloudHub 2.0, then on
 Mule CE, where more could be looked at. Three APIs that call each other (the three of `layers/` in
 [`tenavu-tests`](https://github.com/tenavu/tenavu-tests)), with `tenavu-logger`, `tenavu-errors` and
-`tenavu-audit`, against copies without them: those write fixed messages with the core `logger`, have
-no audit and leave a failure to Mule's default error handling. The events are at `INFO`, with the
+`tenavu-audit`, against copies without them, cut down to the order's path (13 flows in the three
+applications against 30; the others are not called here): those write fixed messages with the core
+`logger`, have no audit and leave a failure to Mule's default error handling. The events are at `INFO`, with the
 automatic events and the execution summary on and no payload. The failure is a 401 of the backend,
 which goes up through the three applications; the backend is a mock inside the system API, so these
 times have no real system in them: compare the differences, not the percentages. Times are in
@@ -152,8 +153,8 @@ milliseconds, one call at a time.
 
 Measured on 2026-12-13 in the shared space US East 2, Mule 4.9.17 LTS, Java 17, one replica of 0.1
 vCore for each application. A fourth application, in the same region, makes the calls and writes how long each
-took: the network of a laptop is not in the times, and CloudHub's own network between the applications
-is, on every side. The connectors are the SNAPSHOTs of 2026-12-10 (`tenavu-logger`) and 2026-12-09
+took: the network of a laptop is not in the times, and CloudHub's own is, on every side (the
+applications call each other by their public HTTPS address). The connectors are the SNAPSHOTs of 2026-12-10 (`tenavu-logger`) and 2026-12-09
 (`tenavu-audit`), and two of `tenavu-errors`: the one of 2026-12-10, and the one of 2026-12-13, which
 prepares its error path at the deployment
 ([its limits](https://github.com/tenavu/tenavu-errors/blob/main/docs/limits.md#how-it-behaves-at-the-edges)).
@@ -165,7 +166,8 @@ prepares its error path at the deployment
 | success | 17 / 31 / 88 | 23 / 43 / 99 | 21 / 41 / 99 |
 | failure | 20 / 28 / 80 | 26 / 39 / 98 | 24 / 38 / 99 |
 
-**After a start**: five starts of each, median.
+**After a start**: the three applications stopped and started five times on each side; 30 s after
+CloudHub reports them running, three successful requests and then two failures, 3 s apart. Median.
 
 | Call | without | with, `tenavu-errors` of 12-10 | with, `tenavu-errors` of 12-13 |
 |---|---|---|---|
@@ -179,7 +181,9 @@ prepares its error path at the deployment
   deployment, so the 2 ms between them is the noise of the run. All sides were still getting faster:
   in the last 500 calls the average difference was about 6 ms on success and 8 to 9 on failure.
 - **The first request after a start pays 2.3 to 2.4 s more**, on 4.7 s. It is the largest cost here,
-  and the change of `tenavu-errors` is not about it.
+  and the change of `tenavu-errors` is not about it. The extra flows do not explain it: on CE, over
+  six starts, it took 3,354 ms with the connectors and the same 13 flows, 3,049 with the 30, and
+  1,492 without the connectors.
 - **The first failure is the other slow call**, and the `tenavu-errors` of 12-13 makes it about 370 ms
   shorter at the median (the two ranges just touch). It still takes about 390 ms more than without the connectors.
 - To compare two applications, warm them up with failing calls too.
