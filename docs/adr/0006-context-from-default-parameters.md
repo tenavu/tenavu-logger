@@ -43,7 +43,7 @@ detail of Mule).
 ## Consequences
 
 - The default expressions are evaluated on every call, even when the level is off. They are plain
-  references; `#[null]` switches each off (README, "Switching the context off").
+  references; `#[null]` switches each off ([Operations](https://tenavu.com/docs/logger/operations/#log)).
 - A flow reached by `flow-ref` gets the duration of its caller's request. If a later runtime changes
   the id format, such an end has no duration and the field is left out, as for any end without a start.
 - An event that never ends holds its entry until 10,000 newer ones push it out; an evicted start gives

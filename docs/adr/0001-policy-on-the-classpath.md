@@ -20,7 +20,7 @@ properties. The engine takes a `ClassLoader` and a property lookup.
 - An extension reads the application's own files and properties at initialisation, and can fail the
   deployment (whole applications on Mule CE 4.9.0, now in `tenavu/tenavu-tests`). The extension asks for
   `secure::tenavu.policy.hash_key`, the form the Secure Configuration Properties module's documentation
-  gives, before the plain property; reading from that module is not verified (see the README).
+  gives, before the plain property; reading from that module is not verified ([Testing](../testing.md#verified-runtimes)).
 - Files of a company jar are **not** visible to the extension's class loader.
 
 ## Company files: the application's class loader

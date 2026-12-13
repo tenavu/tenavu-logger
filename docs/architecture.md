@@ -333,6 +333,32 @@ field has the property of the same meaning). `Shared.load` checks and loads them
 
 `src/main/resources/com/tenavu/logger/packs/uk.yaml` is the shipped pack.
 
+## The contract
+
+`src/test/resources/contract/` has copies of the contract's schemas and vectors, and the shipped `uk` pack is a copy
+too, from the commit in the file `commit`. The tests run against these copies and do not fetch the contract.
+
+A merge in the contract changes nothing here until the commit moves, in a pull request of this repository:
+
+1. Put the new commit in `src/test/resources/contract/commit`. It must be on the contract's `main`: the CI refuses
+   another one. This page and [Testing](testing.md) name the commit too.
+2. Run `scripts/contract-files.sh update <folder of tenavu-contract>`. Do not edit the copies by hand.
+3. Read what changed in sections 1 and 2 of the contract's `docs/contract.md` between the two commits.
+4. If a rule changed, change the code, with its test and the spec in `openspec/`.
+5. Run `mvn clean verify` and `openspec validate --all --strict`.
+
+**A green build is not enough.** It does not show a rule that changed only in the text, or a new file of vectors that
+no test reads.
+
+**The masking is written here first.** tenavu-errors and tenavu-audit have copies of some classes of
+`internal/policy/` (the detectors and the field names), in their `internal/mask/`: a fix in the original has to be
+taken to both.
+
+**It reads what tenavu-errors leaves.** An automatic end takes the status of a flow that failed from the variable
+`tenavuErrorStatus`, in `AutomaticFlows`.
+
+The version that each event carries, `tenavu.contract.version`, is written in `LogEvent`.
+
 ## Tests
 
 | Level | Where | Shows |
