@@ -38,7 +38,7 @@ None of this is done by a pull request. State on 2026-12-07 is in the last colum
 | 1 | Namespace `com.tenavu` verified in the [Central Portal](https://central.sonatype.com) (a DNS TXT record on `tenavu.com`), and a user token | token in the vault `tenavu` (expires 2027-12-02); verification is shown only by the Portal |
 | 2 | Signing key, its public part on a keyserver Central reads (`keyserver.ubuntu.com`, `keys.openpgp.org` or `pgp.mit.edu`) | done: RSA 4096, no expiry, on `keyserver.ubuntu.com`; private key, passphrase and revocation certificate in the vault |
 | 3 | Release App `tenavu-logger-release`, owned by the organization `tenavu`, installed on this repository alone: Contents, Pull requests and Issues read and write, no webhook | done (App ID 6089991) |
-| 4 | Environment `release-please`: variable `RELEASE_APP_CLIENT_ID`, secret `RELEASE_APP_PRIVATE_KEY` | done |
+| 4 | Environment `release-please`: variable `RELEASE_APP_CLIENT_ID`, secret `RELEASE_APP_PRIVATE_KEY`, branch policy `main` only | open: the branch policy; the rest is done |
 | 5 | Ruleset `tags: v*`: only the App creates the tags, nobody moves or deletes one | done |
 | 6 | Environment `maven-central` with a reviewer, and its four secrets | done, with branch policy `main` and tag policy `v*` |
 | 7 | SNAPSHOTs enabled for the namespace in the Portal, a branch policy `main` on `maven-central`, and the variable `MAVEN_SNAPSHOT_PUBLISH` | done: the first SNAPSHOT was published and resolved on 2026-12-07 |
@@ -49,7 +49,9 @@ A pull request or a tag made with `GITHUB_TOKEN` starts no workflow, which is wh
 Steps 4 and 6, with the values read from the vault so that none is typed or printed (the `set -o pipefail` stops the secret from being set empty when `op read` fails):
 
 ```bash
-gh api -X PUT repos/tenavu/tenavu-logger/environments/release-please
+gh api -X PUT repos/tenavu/tenavu-logger/environments/release-please \
+  -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST repos/tenavu/tenavu-logger/environments/release-please/deployment-branch-policies -f name=main -f type=branch
 gh variable set RELEASE_APP_CLIENT_ID --env release-please -R tenavu/tenavu-logger   # the Client ID, from the App's page
 set -o pipefail; op read 'op://tenavu/GitHub App - tenavu-logger-release/<the .pem file of the item>' | gh secret set RELEASE_APP_PRIVATE_KEY --env release-please -R tenavu/tenavu-logger
 ```
@@ -69,9 +71,12 @@ gh variable set RELEASE_PLEASE_ENABLED --body true -R tenavu/tenavu-logger
 gh variable set MAVEN_CENTRAL_PUBLISH --body true -R tenavu/tenavu-logger
 ```
 
-`RELEASE_PLEASE_ENABLED` alone is safe to turn on first: it opens the release pull request to read and
-publishes nothing. Without `MAVEN_CENTRAL_PUBLISH`, a tag runs the gate and
-publishes nothing.
+`RELEASE_PLEASE_ENABLED` alone is safe to turn on first: at the next push to `main` it opens the release
+pull request, to read, and publishes nothing. Setting the variable starts no run.
+
+Do not merge the release pull request before every step above is done and `MAVEN_CENTRAL_PUBLISH` is
+`true`: the merge makes the tag, which nobody can move, and GitHub would announce a version that Maven
+Central does not have.
 
 ## Trying the path with a SNAPSHOT
 

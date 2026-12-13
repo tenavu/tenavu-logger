@@ -7,7 +7,8 @@ context of each event, and masks the secrets and the personal data that it knows
 **How to use it: [tenavu.com/docs/logger](https://tenavu.com/docs/logger/)**, also
 [in Portuguese](https://tenavu.com/pt/docs/logger/).
 
-Version 1.0.0 is not released. What exists is `1.0.0-SNAPSHOT`, to try, and it can change.
+Until 1.0.0 is on Maven Central (`com.tenavu:tenavu-logger-connector`), what exists is `1.0.0-SNAPSHOT`,
+to try, and it can change.
 
 ## In your application
 
