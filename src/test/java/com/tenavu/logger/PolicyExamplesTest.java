@@ -16,7 +16,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** The policy examples of the README: the same files, and the values the README shows. */
+/** Policies as a user writes them, and what each one leaves in the event. */
 class PolicyExamplesTest {
 
   private static String mask(String example) throws Exception {
@@ -35,7 +35,7 @@ class PolicyExamplesTest {
   }
 
   @Test
-  @DisplayName("each policy example of the README masks as the README shows")
+  @DisplayName("each example of a policy masks what it says")
   void examples() throws Exception {
     assertEquals("Masked[value={orderId=A-1001, amount=25.5, nickname=[REDACTED]},"
         + " paths=[content.nickname, content.loyaltyId]]", mask("field"));

@@ -1,7 +1,7 @@
 # Limits
 
-What the connector does not do, what its limits are and what no test has shown. The README says
-what it does; this page is for the person who must know where it stops.
+What the connector does not do, what its limits are and what no test has shown.
+[tenavu.com](https://tenavu.com/docs/logger/) says how to use it; this page is for the person who must know where it stops.
 
 ## Limits of the operations
 
@@ -11,7 +11,7 @@ what it does; this page is for the person who must know where it stops.
   `tenavu.payload`, `tenavu.content`, `exception.stacktrace`, `tenavu.upstream.body` and
   `tenavu.problem.causes` are dropped, in that order, and
   `tenavu.truncated` is `true` (contract section 1, "Size"); then the parts of
-  [`tenavu.summary`](../README.md#execution-summary) go. At `DEBUG` a real stack trace often
+  [`tenavu.summary`](https://tenavu.com/docs/logger/the-event/#the-summary) go. At `DEBUG` a real stack trace often
   passes the limit by itself, and then the `error` event is written without
   `exception.stacktrace` and with `tenavu.truncated`: this is the rule working, not a lost event. The
   rest of the event (`error.type`, `exception.message`, the location) is still there.
@@ -32,10 +32,12 @@ what it does; this page is for the person who must know where it stops.
   recently used one is dropped, with one warning, and its later events have no key) and, apart from
   them, the last 1,000 ended ones. An `async` block that logs after more than 1,000 other executions
   ended finds none. An execution that logs no `server.end` or `consumer.end` stays among the first.
-- A second [execution summary](../README.md#execution-summary), of part of an execution, is possible only from a
+- The starts of flows are kept in memory too, at most 10,000 at once. Past that the eldest is dropped, with one
+  warning, and its end has no duration and no summary.
+- A second [execution summary](https://tenavu.com/docs/logger/the-event/#the-summary), of part of an execution, is possible only from a
   start made when none of that execution's starts is held any more and 1,000 other executions had
   their summary or lost it since.
-- The business key does not cross applications by itself: see [sending it on](../README.md#sending-the-key-on).
+- The business key does not cross applications by itself: see [sending it on](https://tenavu.com/docs/logger/follow-a-record/#send-it-to-the-next-application).
 - The media type decides, so check what a source declares. JSON is `application/json`,
   `text/json` (the type the File connector 1.5.3 gives a `.json` file) and `*+json`; a source
   that declares any other type for JSON, such as `application/x-json`, is `[REDACTED]` as a
@@ -43,6 +45,8 @@ what it does; this page is for the person who must know where it stops.
   a secret under a key the policy does not know is written; before, the type hid the whole value.
 - `content` and `payload` take expressions. A literal (`content="note"`) is read by Mule as the
   name of a global element, and the operation fails: write `content="#['note']"`.
+- A `loggerCategory` that holds `#[` further on (`orders.#[...]`) is not an expression to Mule: the application
+  deploys, and the value is ignored, with a warning. One that is an expression stops the deployment.
 - Mule hands the numbers of `attributes` over as `double`, so a long decimal can arrive already
   rounded. Pass exact numbers as strings.
 - `tenavu.correlation_id` is not masked (the contract), and Mule can take it from a caller's
@@ -60,6 +64,9 @@ what it does; this page is for the person who must know where it stops.
 - The operations run on Mule's default thread type for them (CPU light), reading included: an
   input close to 1 MiB takes tens of milliseconds of that thread (estimated from ADR 2).
 - The platform or the application's `log4j2.xml` may add text around the line.
+- On CloudHub 2.0, `additivity="false"` on `tenavu.logger` with a console appender of its own lost every event, and
+  nothing reported an error (Mule 4.9.17 LTS, 2026-12-04, before the categories). Without both, the events went to
+  the root logger and all of them arrived. No other appender was tried with that setting.
 
 ## Limits of the automatic events
 

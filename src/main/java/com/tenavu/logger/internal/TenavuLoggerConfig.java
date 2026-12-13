@@ -53,7 +53,7 @@ public class TenavuLoggerConfig {
   @Example("${tenavu.service.version}")
   String serviceVersion;
 
-  /** The API-led layer of the application: experience, process or system; see the README's API layer. */
+  /** The API-led layer of the application: experience, process or system (contract section 1, "API layer"). */
   @Parameter
   @Optional
   @Expression(ExpressionSupport.NOT_SUPPORTED)
