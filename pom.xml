@@ -490,6 +490,12 @@
     </repository>
   </repositories>
   <pluginRepositories>
+    <!-- Maven Central first: the build plugins that live there (central-publishing-maven-plugin among them)
+         do not wait on the MuleSoft repositories, which only hold the Mule plugins. -->
+    <pluginRepository>
+      <id>central</id>
+      <url>https://repo.maven.apache.org/maven2</url>
+    </pluginRepository>
     <pluginRepository>
       <id>mulesoft-releases</id>
       <url>https://repository.mulesoft.org/releases/</url>
