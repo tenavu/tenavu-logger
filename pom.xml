@@ -59,7 +59,7 @@
     <!-- 1.12.0 to 1.12.2 bring mule-sockets-connector 1.2.9, which declares Java 25, and CE 4.9.0
          cannot read it; 1.12.3 asks for sockets 1.2.10, which no public repository of this build has
          (both measured, 2026-12-04). -->
-    <mule-http-connector.version>1.11.3</mule-http-connector.version>
+    <mule-http-connector.version>1.12.4</mule-http-connector.version>
     <snakeyaml-engine.version>3.2</snakeyaml-engine.version>
     <jackson-core.version>2.23.0</jackson-core.version>
     <slf4j.version>2.0.17</slf4j.version>
@@ -323,7 +323,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
-        <version>3.6.1</version>
+        <version>3.7.0</version>
         <configuration>
           <failIfNoTests>true</failIfNoTests>
           <systemPropertyVariables>
@@ -461,7 +461,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>
-        <version>3.6.1</version>
+        <version>3.7.0</version>
         <executions>
           <execution>
             <goals>
